@@ -86,6 +86,8 @@ No phase, no commitment.
   flow, token in the OS keychain) for people who do not want the GitHub CLI
 - Chat with AI providers (API key or through the CLI subscription you already pay)
 - More service pills: Vercel, n8n, …
+- **A test channel** — a version reaches whoever asked to test it before it
+  reaches everyone (#84)
 - Diff of the edits already applied, per file, in the session detail
 
 ## Shipped
