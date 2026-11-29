@@ -52,9 +52,10 @@ are doing.
   and a dot in the session's color), at most four, the most urgent first.
   The glyphs are Cortex's own (#195), drawn to recall each maker's mark
   without copying it: a burst of rays for Claude Code, a six-petalled flower
-  for Codex, a four-pointed spark for Gemini, a cell for any other agent (whose name
-  is then written in the rows of the cards waiting). The makers' logos are
-  their trademarks and are never shown as they are; the agent's name is the tag's label, for a pointer and a screen reader. The
+  for Codex, a four-pointed spark for Gemini, a cell for any other agent
+  (whose name is then written in the rows of the cards waiting). The makers'
+  logos are their trademarks and are never shown as they are; the agent's
+  name is the tag's label, for a pointer and a screen reader. The
   rest is a counter ("+2"). Then the pull request count, the update chip and
   the gear to Settings.
 - One color per meaning, on the mascot and the island's border at once: gray
