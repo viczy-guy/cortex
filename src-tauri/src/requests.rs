@@ -5,20 +5,19 @@
 //!
 //! Claude Code reaches the island through Ferlo's hooks for the run (each
 //! permission a card); Codex, which runs in its own sandbox and cannot ask,
-//! through the events it prints, which this module turns into the same
-//! session events.
+//! through the events it prints, which become the same session events.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cortex_core::requests::{
-    self as core, Agent, Last, Record, RunState, Saved, Start, Update, MAX_LOG, MAX_RUNNING,
+    self as core, Agent, Last, Record, RunState, Saved, Start, Update, MAX_RUNNING, MAX_WAITING,
 };
-use cortex_core::HookEvent;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -38,14 +37,23 @@ const CODEX_MODELS: usize = 4;
 const STDERR_KEEP: usize = 4096;
 /// A longer output line is not one of the events this reads: skipped.
 const MAX_LINE: usize = 4 << 20;
+/// The saved file read at launch, at most.
+const MAX_FILE: u64 = 4 << 20;
 /// A run is told about at most this often while it works; its end, always.
 const EMIT_EVERY: Duration = Duration::from_millis(250);
 /// Stopped, an agent gets this long to end before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
+/// The CLI ended: what it started may still hold its output open. Its last
+/// lines get this long, and are never waited on beyond.
+const DRAIN: Duration = Duration::from_secs(2);
 
-/// What `requests_start` answers when it does not start: the island words it.
+/// Why a request did not start or failed, for the island to word: a code,
+/// never an English sentence.
 pub const UNTRUSTED: &str = "untrusted";
 pub const MISSING_AGENT: &str = "missing-agent";
+pub const MISSING_RELAY: &str = "missing-relay";
+pub const FOLDER_CHANGED: &str = "folder-changed";
+pub const BUSY: &str = "busy";
 pub const INVALID: &str = "invalid";
 
 #[derive(Default)]
@@ -56,6 +64,8 @@ pub struct RequestsState {
 #[derive(Default)]
 struct Inner {
     saved: Saved,
+    /// Each request out of the queue, from the moment it leaves it: a stop or
+    /// Ferlo quitting reaches it even before its process exists.
     running: HashMap<String, Running>,
     queue: VecDeque<Job>,
     /// Where each agent's CLI is: looked up when the box opens.
@@ -65,7 +75,8 @@ struct Inner {
 }
 
 struct Running {
-    pid: u32,
+    /// `None` while its process is being started.
+    pid: Option<u32>,
     stopped: bool,
 }
 
@@ -101,8 +112,12 @@ impl RequestsState {
     pub fn load() -> Self {
         let saved = file_path()
             .ok()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .map(|text| core::saved_from_json(&text, now_ms()))
+            .and_then(|path| std::fs::File::open(path).ok())
+            .and_then(|file| {
+                let mut text = String::new();
+                file.take(MAX_FILE).read_to_string(&mut text).ok()?;
+                Some(core::saved_from_json(&text, now_ms()))
+            })
             .unwrap_or_default();
         Self {
             inner: Mutex::new(Inner {
@@ -164,13 +179,29 @@ fn emit_view(app: &AppHandle) {
     let _ = app.emit(REQUESTS_EVENT, state.view());
 }
 
-/// The box opened: find the agents again, read Codex's models once.
-#[tauri::command]
-pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> RequestsView {
-    let found: HashMap<Agent, Option<PathBuf>> = [Agent::ClaudeCode, Agent::Codex]
+/// At launch, off the main thread: the login shell's `PATH` and the CLIs,
+/// so the box opens at once.
+pub fn warm(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let found = found_now();
+        app.state::<RequestsState>().lock().found = found;
+    });
+}
+
+fn found_now() -> HashMap<Agent, Option<PathBuf>> {
+    [Agent::ClaudeCode, Agent::Codex]
         .into_iter()
         .map(|agent| (agent, find(agent)))
-        .collect();
+        .collect()
+}
+
+/// The box opened: find the agents again, read Codex's models until they
+/// come. Off the main thread (`async`): a slow login shell must not freeze
+/// the island.
+#[tauri::command(async)]
+pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> RequestsView {
+    let found = found_now();
     let codex = found.get(&Agent::Codex).cloned().flatten();
     let read_models = {
         let mut inner = state.lock();
@@ -184,7 +215,9 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
     if let (true, Some(codex)) = (read_models, codex) {
         std::thread::spawn(move || {
             let models = codex_catalog(&codex);
-            app.state::<RequestsState>().lock().codex_models = Some(models);
+            // None read: asked again the next time the box opens.
+            app.state::<RequestsState>().lock().codex_models =
+                (!models.is_empty()).then_some(models);
             emit_view(&app);
         });
     }
@@ -193,7 +226,7 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
 
 /// Start a request (ADR 0006): only from the island's box, only in a folder
 /// you trusted, only with an agent Ferlo found. Answers its id, or why not.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn requests_start(
     app: AppHandle,
     agent: String,
@@ -208,11 +241,15 @@ pub fn requests_start(
     }
     let prompt = core::clean_prompt(&prompt).ok_or(INVALID)?;
     let folder = folder_of(&folder)?;
+    let path = find(agent);
     let state = app.state::<RequestsState>();
     let id = {
         let mut inner = state.lock();
         if !inner.saved.is_trusted(&folder) {
             return Err(UNTRUSTED.into());
+        }
+        if inner.queue.len() >= MAX_WAITING {
+            return Err(BUSY.into());
         }
         // Only a conversation this log started, with the same agent, there.
         if let Some(session) = &resume {
@@ -223,12 +260,6 @@ pub fn requests_start(
                 return Err(INVALID.into());
             }
         }
-        let path = inner
-            .found
-            .get(&agent)
-            .cloned()
-            .flatten()
-            .or_else(|| find(agent));
         if path.is_none() {
             return Err(MISSING_AGENT.into());
         }
@@ -242,7 +273,7 @@ pub fn requests_start(
             &prompt,
             now_ms(),
         ));
-        trim_log(&mut inner.saved);
+        inner.saved.trim();
         let last = &mut inner.saved.last;
         last.agent = Some(agent);
         last.folder = Some(folder.clone());
@@ -266,30 +297,8 @@ pub fn requests_start(
     Ok(id)
 }
 
-/// Dev aid: `CORTEX_DEV_ASK="agent|folder|what to ask"` trusts the folder
-/// and asks, a few seconds after launch.
-#[cfg(debug_assertions)]
-pub fn dev_ask(app: &AppHandle) {
-    let Ok(spec) = std::env::var("CORTEX_DEV_ASK") else {
-        return;
-    };
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(4));
-        let mut parts = spec.splitn(3, '|');
-        let (Some(agent), Some(folder), Some(prompt)) = (parts.next(), parts.next(), parts.next()) else {
-            return;
-        };
-        let trusted = requests_trust(app.state::<RequestsState>(), folder.to_owned());
-        let started = trusted.and_then(|folder| {
-            requests_start(app.clone(), agent.to_owned(), String::new(), folder, prompt.to_owned(), None)
-        });
-        eprintln!("cortex: dev ask: {started:?}");
-    });
-}
-
 /// "Trust this folder?" answered yes: requests may run there from now on.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn requests_trust(state: State<'_, RequestsState>, folder: String) -> Result<String, String> {
     let folder = folder_of(&folder)?;
     let mut inner = state.lock();
@@ -299,8 +308,9 @@ pub fn requests_trust(state: State<'_, RequestsState>, folder: String) -> Result
 }
 
 /// Stop a request: one waiting its turn goes; a running one is asked to end,
-/// and killed if it has not after a few seconds.
-#[tauri::command]
+/// and killed if it has not after a few seconds; one being started is
+/// killed as soon as it exists.
+#[tauri::command(async)]
 pub fn requests_stop(app: AppHandle, id: String) -> bool {
     let state = app.state::<RequestsState>();
     let mut inner = state.lock();
@@ -312,13 +322,16 @@ pub fn requests_stop(app: AppHandle, id: String) -> bool {
         persist(&inner.saved);
         drop(inner);
         emit_view(&app);
+        emit_done(&app, &id);
         return true;
     }
     let Some(running) = inner.running.get_mut(&id) else {
         return false;
     };
     running.stopped = true;
-    let pid = running.pid;
+    let Some(pid) = running.pid else {
+        return true;
+    };
     drop(inner);
     kill_tree(pid, false);
     let later = app.clone();
@@ -336,13 +349,16 @@ pub fn requests_stop(app: AppHandle, id: String) -> bool {
     true
 }
 
-/// Ferlo is closing: every running request ends with it (ADR 0006).
+/// Ferlo is closing: every request ends with it (ADR 0006), the ones being
+/// started too.
 pub fn stop_all(app: &AppHandle) {
     let state = app.state::<RequestsState>();
     let mut inner = state.lock();
     for running in inner.running.values_mut() {
         running.stopped = true;
-        kill_tree(running.pid, true);
+        if let Some(pid) = running.pid {
+            kill_tree(pid, true);
+        }
     }
     let now = now_ms();
     let open: Vec<String> = inner
@@ -359,7 +375,7 @@ pub fn stop_all(app: &AppHandle) {
 }
 
 /// A request's card waited [`core::CARD_WAIT_MS`] for nobody: it counted as
-/// a "no", and the island says so.
+/// a "no" (Claude's own result counts the refusal), and the island says so.
 pub fn unanswered(app: &AppHandle, id: &str) {
     let state = app.state::<RequestsState>();
     {
@@ -368,26 +384,14 @@ pub fn unanswered(app: &AppHandle, id: &str) {
             return;
         };
         record.unanswered = record.unanswered.saturating_add(1);
-        record.refused = record.refused.saturating_add(1);
+        persist(&inner.saved);
     }
     let _ = app.emit(UNANSWERED_EVENT, id);
     emit_view(app);
 }
 
-/// The log keeps [`MAX_LOG`]; a request still running or waiting is never
-/// the one dropped.
-fn trim_log(saved: &mut Saved) {
-    while saved.log.len() > MAX_LOG {
-        match saved.log.iter().position(|r| r.state.is_over()) {
-            Some(at) => {
-                saved.log.remove(at);
-            }
-            None => break,
-        }
-    }
-}
-
-/// Start what waits, while fewer than [`MAX_RUNNING`] run.
+/// Start what waits, while fewer than [`MAX_RUNNING`] run. A request is
+/// counted as running from the moment it leaves the queue.
 fn pump(app: &AppHandle) {
     loop {
         let job = {
@@ -399,6 +403,13 @@ fn pump(app: &AppHandle) {
             let Some(job) = inner.queue.pop_front() else {
                 return;
             };
+            inner.running.insert(
+                job.id.clone(),
+                Running {
+                    pid: None,
+                    stopped: false,
+                },
+            );
             job
         };
         spawn(app, job);
@@ -408,16 +419,24 @@ fn pump(app: &AppHandle) {
 fn spawn(app: &AppHandle, job: Job) {
     let state = app.state::<RequestsState>();
     let path = state.lock().found.get(&job.agent).cloned().flatten();
-    let started = path
-        .ok_or_else(|| "not installed".to_owned())
-        .and_then(|path| start_process(&path, &job));
+    let started = match path {
+        None => Err(MISSING_AGENT.to_owned()),
+        // The folder you trusted, still: not another one a link now points at.
+        Some(_) if folder_of(&job.folder).as_deref() != Ok(job.folder.as_str()) => {
+            Err(FOLDER_CHANGED.to_owned())
+        }
+        Some(path) => start_process(&path, &job),
+    };
     let mut child = match started {
         Ok(child) => child,
         Err(error) => {
             let mut inner = state.lock();
+            let stopped = inner.running.remove(&job.id).is_some_and(|r| r.stopped);
             if let Some(record) = inner.saved.log.iter_mut().find(|r| r.id == job.id) {
-                record.error = Some(error);
-                record.finish(now_ms(), false, "");
+                if !stopped {
+                    record.error = Some(error);
+                }
+                record.finish(now_ms(), stopped, "");
             }
             persist(&inner.saved);
             drop(inner);
@@ -429,13 +448,16 @@ fn spawn(app: &AppHandle, job: Job) {
     app.state::<AppState>().open_request(&job.id);
     {
         let mut inner = state.lock();
-        inner.running.insert(
-            job.id.clone(),
-            Running {
-                pid: child.id(),
-                stopped: false,
-            },
-        );
+        let stopped = match inner.running.get_mut(&job.id) {
+            Some(running) => {
+                running.pid = Some(child.id());
+                running.stopped
+            }
+            None => true,
+        };
+        if stopped {
+            kill_tree(child.id(), true);
+        }
         if let Some(record) = inner.saved.log.iter_mut().find(|r| r.id == job.id) {
             record.state = RunState::Running;
             if let Some(session) = &job.resume {
@@ -443,6 +465,7 @@ fn spawn(app: &AppHandle, job: Job) {
             }
         }
     }
+    emit_view(app);
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -456,40 +479,80 @@ fn spawn(app: &AppHandle, job: Job) {
             });
         }
         let errors = stderr.map(|pipe| std::thread::spawn(move || tail(pipe)));
-        if let Some(stdout) = stdout {
-            let mut reader = BufReader::new(stdout);
-            let mut line = Vec::new();
-            loop {
-                line.clear();
-                match (&mut reader)
-                    .take(MAX_LINE as u64 + 1)
-                    .read_until(b'\n', &mut line)
-                {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) if line.len() > MAX_LINE => {
-                        // Skip the rest of a line too long to be an event.
-                        let mut rest = Vec::new();
-                        if reader.read_until(b'\n', &mut rest).is_err() {
-                            break;
-                        }
-                    }
-                    Ok(_) => {
-                        let text = String::from_utf8_lossy(&line);
-                        let updates = match job.agent {
-                            Agent::ClaudeCode => core::read_claude(text.trim()),
-                            Agent::Codex => core::read_codex(text.trim()),
-                        };
-                        if !updates.is_empty() {
-                            on_updates(&app, &job, &updates);
-                        }
-                    }
+        let reader = stdout.map(|pipe| {
+            let app = app.clone();
+            let job = job.clone();
+            std::thread::spawn(move || follow(&app, &job, pipe))
+        });
+        let _ = child.wait();
+        let said = errors
+            .and_then(|t| join_within(t, DRAIN))
+            .unwrap_or_default();
+        if let Some(reader) = reader {
+            join_within(reader, DRAIN);
+        }
+        finish(&app, &job, &said);
+    });
+}
+
+/// Every output line, through the agent's reader, into the record.
+fn follow(app: &AppHandle, job: &Job, pipe: impl Read) {
+    let mut reader = BufReader::new(pipe);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match (&mut reader)
+            .take(MAX_LINE as u64 + 1)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) | Err(_) => return,
+            // Too long to be an event: the rest of it is skipped unread.
+            Ok(_) if line.len() > MAX_LINE => {
+                if line.last() != Some(&b'\n') && !skip_line(&mut reader) {
+                    return;
+                }
+            }
+            Ok(_) => {
+                let text = String::from_utf8_lossy(&line);
+                let updates = match job.agent {
+                    Agent::ClaudeCode => core::read_claude(text.trim()),
+                    Agent::Codex => core::read_codex(text.trim()),
+                };
+                if !updates.is_empty() {
+                    on_updates(app, job, &updates);
                 }
             }
         }
-        let _ = child.wait();
-        let said = errors.and_then(|t| t.join().ok()).unwrap_or_default();
-        finish(&app, &job, &said);
-    });
+    }
+}
+
+/// Consume up to the next line break, keeping nothing. `false` at the end.
+fn skip_line(reader: &mut impl BufRead) -> bool {
+    loop {
+        let (found, used) = match reader.fill_buf() {
+            Ok([]) | Err(_) => return false,
+            Ok(buf) => match buf.iter().position(|b| *b == b'\n') {
+                Some(at) => (true, at + 1),
+                None => (false, buf.len()),
+            },
+        };
+        reader.consume(used);
+        if found {
+            return true;
+        }
+    }
+}
+
+/// The thread's result if it ends within `wait`; else it is left behind.
+fn join_within<T>(handle: JoinHandle<T>, wait: Duration) -> Option<T> {
+    let started = Instant::now();
+    while !handle.is_finished() {
+        if started.elapsed() >= wait {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    handle.join().ok()
 }
 
 fn start_process(path: &Path, job: &Job) -> Result<std::process::Child, String> {
@@ -501,14 +564,10 @@ fn start_process(path: &Path, job: &Job) -> Result<std::process::Child, String> 
         Agent::ClaudeCode => {
             let relay = crate::hooks::hook_binary_path()?;
             if !relay.is_file() {
-                return Err("Ferlo's relay is missing: restart Ferlo".into());
+                return Err(MISSING_RELAY.into());
             }
-            let command = format!(
-                "{} --request {}",
-                cortex_core::hooks::command_for(&relay.to_string_lossy()),
-                job.id
-            );
-            let settings = cortex_core::hooks::request_settings(&command).to_string();
+            let settings =
+                cortex_core::hooks::request_settings(&relay.to_string_lossy(), &job.id).to_string();
             core::claude_args(&job.model, start, &settings)
         }
         Agent::Codex => core::codex_args(&job.model, &job.folder, start),
@@ -541,28 +600,37 @@ fn start_process(path: &Path, job: &Job) -> Result<std::process::Child, String> 
 }
 
 /// What one line of output said: into the record, and for Codex onto the
-/// island as session events.
+/// island as session events. A request already over takes nothing more.
 fn on_updates(app: &AppHandle, job: &Job, updates: &[Update]) {
     let state = app.state::<RequestsState>();
-    let mut events: Vec<HookEvent> = Vec::new();
+    let mut events = Vec::new();
     let emit = {
         let mut inner = state.lock();
         let Some(record) = inner.saved.log.iter_mut().find(|r| r.id == job.id) else {
             return;
         };
+        if record.state.is_over() {
+            return;
+        }
         for update in updates {
             record.apply(update);
             if job.agent == Agent::Codex {
-                events.extend(codex_events(job, record.session.as_deref(), update));
+                events.extend(core::codex_events(
+                    &job.id,
+                    &job.folder,
+                    &job.prompt,
+                    record.session.as_deref(),
+                    update,
+                ));
             }
         }
-        let terminal = updates.iter().any(|u| {
+        let telling = updates.iter().any(|u| {
             matches!(
                 u,
                 Update::Result { .. } | Update::Error(_) | Update::Session(_)
             )
         });
-        terminal || inner.last_emit.is_none_or(|at| at.elapsed() >= EMIT_EVERY)
+        telling || inner.last_emit.is_none_or(|at| at.elapsed() >= EMIT_EVERY)
     };
     if !events.is_empty() {
         let board = app.state::<AppState>();
@@ -576,55 +644,12 @@ fn on_updates(app: &AppHandle, job: &Job, updates: &[Update]) {
     }
 }
 
-/// Codex prints its own events: the island sees them as a session's.
-fn codex_events(job: &Job, thread: Option<&str>, update: &Update) -> Vec<HookEvent> {
-    let Some(thread) = thread else {
-        return Vec::new();
-    };
-    let event = |name: &str, extra: serde_json::Value| {
-        let mut value = serde_json::json!({
-            "hook_event_name": name,
-            "session_id": thread,
-            "cortex_agent": Agent::Codex.id(),
-            "cortex_request": job.id,
-            "cwd": job.folder,
-        });
-        if let (Some(target), Some(fields)) = (value.as_object_mut(), extra.as_object()) {
-            target.extend(fields.clone());
-        }
-        HookEvent::parse(&value.to_string()).ok()
-    };
-    match update {
-        Update::Session(_) => [
-            event("SessionStart", serde_json::json!({})),
-            event(
-                "UserPromptSubmit",
-                serde_json::json!({ "prompt": job.prompt }),
-            ),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
-        Update::Tool { name, detail } => event(
-            "PreToolUse",
-            serde_json::json!({ "tool_name": name, "tool_input": { "command": detail } }),
-        )
-        .into_iter()
-        .collect(),
-        Update::Result { .. } => event("Stop", serde_json::json!({})).into_iter().collect(),
-        Update::Error(reason) => event("StopFailure", serde_json::json!({ "message": reason }))
-            .into_iter()
-            .collect(),
-        Update::File(_) | Update::Text(_) => Vec::new(),
-    }
-}
-
 fn finish(app: &AppHandle, job: &Job, said: &str) {
     let state = app.state::<RequestsState>();
-    let thread = {
+    let session = {
         let mut inner = state.lock();
         let stopped = inner.running.remove(&job.id).is_some_and(|r| r.stopped);
-        let thread = match inner.saved.log.iter_mut().find(|r| r.id == job.id) {
+        let session = match inner.saved.log.iter_mut().find(|r| r.id == job.id) {
             Some(record) => {
                 record.finish(now_ms(), stopped, said);
                 record.session.clone()
@@ -632,21 +657,13 @@ fn finish(app: &AppHandle, job: &Job, said: &str) {
             None => None,
         };
         persist(&inner.saved);
-        thread
+        session
     };
-    app.state::<AppState>().close_request(&job.id);
-    if job.agent == Agent::Codex {
-        if let Some(thread) = thread {
-            let line = serde_json::json!({
-                "hook_event_name": "SessionEnd",
-                "session_id": thread,
-                "cortex_agent": Agent::Codex.id(),
-            });
-            if let Ok(event) = HookEvent::parse(&line.to_string()) {
-                app.state::<AppState>().apply_event(&event);
-                crate::server::emit_state(app);
-            }
-        }
+    let board = app.state::<AppState>();
+    board.close_request(&job.id);
+    if let Some(event) = session.and_then(|s| core::session_end(job.agent, &s)) {
+        board.apply_event(&event);
+        crate::server::emit_state(app);
     }
     emit_view(app);
     emit_done(app, &job.id);
@@ -704,6 +721,10 @@ fn folder_of(raw: &str) -> Result<String, String> {
 /// Stop an agent and what it started: its process group on macOS and Linux
 /// (asked to end, or killed), its process tree on Windows.
 fn kill_tree(pid: u32, hard: bool) {
+    // 0 would be Ferlo's own group.
+    if pid == 0 {
+        return;
+    }
     #[cfg(unix)]
     {
         let signal = if hard { "-KILL" } else { "-TERM" };
@@ -777,7 +798,8 @@ fn read_login_path() -> Option<String> {
     None
 }
 
-/// Where the agent's CLI is: your `PATH` (the login shell's too), the usual
+/// Where the agent's CLI is: your `PATH` (the login shell's too, absolute
+/// entries only: never the folder Ferlo happens to run in), the usual
 /// install folders and, for Claude Code, the one your editor's extension
 /// carries. Only a real executable: on Windows an `.exe`, never a script a
 /// shell would have to read.
@@ -790,7 +812,7 @@ fn find(agent: Agent) -> Option<PathBuf> {
         };
         if let Some(path) = std::env::var_os(var)
             .map(PathBuf::from)
-            .filter(|p| p.is_file())
+            .filter(|p| is_executable(p))
         {
             return Some(path);
         }
@@ -810,6 +832,7 @@ fn find(agent: Agent) -> Option<PathBuf> {
     if let Some(path) = login_path() {
         dirs.extend(std::env::split_paths(path));
     }
+    dirs.retain(|dir| dir.is_absolute());
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
     let home = home();
     if let Some(home) = &home {
@@ -831,6 +854,7 @@ fn home() -> Option<PathBuf> {
     std::env::var_os(var)
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
+        .filter(|h| h.is_absolute())
 }
 
 /// Claude Code inside an editor's extension, the newest first.
@@ -868,6 +892,9 @@ fn is_executable(path: &Path) -> bool {
     #[cfg(not(unix))]
     {
         path.is_file()
+            && path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
     }
 }
 
@@ -907,7 +934,9 @@ fn codex_catalog(codex: &Path) -> Vec<String> {
             }
         }
     }
-    let text = reader.and_then(|r| r.join().ok()).unwrap_or_default();
+    let text = reader
+        .and_then(|r| join_within(r, DRAIN))
+        .unwrap_or_default();
     core::codex_models(&text, CODEX_MODELS)
 }
 
@@ -927,6 +956,36 @@ fn random_u128() -> u128 {
         hasher.finish()
     };
     (u128::from(half()) << 64) | u128::from(half())
+}
+
+/// Dev aid: `CORTEX_DEV_ASK="agent|folder|what to ask"` trusts the folder
+/// and asks, a few seconds after launch (debug builds only).
+#[cfg(debug_assertions)]
+pub fn dev_ask(app: &AppHandle) {
+    let Ok(spec) = std::env::var("CORTEX_DEV_ASK") else {
+        return;
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        let mut parts = spec.splitn(3, '|');
+        let (Some(agent), Some(folder), Some(prompt)) = (parts.next(), parts.next(), parts.next())
+        else {
+            return;
+        };
+        let trusted = requests_trust(app.state::<RequestsState>(), folder.to_owned());
+        let started = trusted.and_then(|folder| {
+            requests_start(
+                app.clone(),
+                agent.to_owned(),
+                String::new(),
+                folder,
+                prompt.to_owned(),
+                None,
+            )
+        });
+        eprintln!("cortex: dev ask: {started:?}");
+    });
 }
 
 #[cfg(test)]
@@ -960,47 +1019,27 @@ mod tests {
     }
 
     #[test]
-    fn the_log_never_drops_a_request_still_going() {
-        let mut saved = Saved::default();
-        let mut running = Record::new(core::new_id(1), Agent::Codex, "", "/w", "x", 0);
-        running.state = RunState::Running;
-        saved.log.push(running);
-        for i in 2..(MAX_LOG as u128 + 5) {
-            let mut done = Record::new(core::new_id(i), Agent::Codex, "", "/w", "x", 0);
-            done.state = RunState::Done;
-            saved.log.push(done);
-        }
-        trim_log(&mut saved);
-        assert_eq!(saved.log.len(), MAX_LOG);
-        assert_eq!(saved.log[0].state, RunState::Running);
+    fn a_line_too_long_is_skipped_and_the_next_one_still_read() {
+        let long = "x".repeat(64);
+        let input = format!("{long}\nnext\n");
+        let mut reader = BufReader::with_capacity(8, input.as_bytes());
+        // As `follow` does after reading the first bytes of the long line.
+        let mut start = vec![0; 9];
+        reader.read_exact(&mut start).unwrap();
+        assert!(skip_line(&mut reader));
+        let mut next = String::new();
+        reader.read_line(&mut next).unwrap();
+        assert_eq!(next, "next\n");
+        assert!(!skip_line(&mut BufReader::new(&b"no break"[..])));
     }
 
     #[test]
-    fn codex_events_carry_the_request_and_the_thread() {
-        let job = Job {
-            id: core::new_id(7),
-            agent: Agent::Codex,
-            model: String::new(),
-            folder: "/w".into(),
-            prompt: "fix it".into(),
-            resume: None,
-        };
-        assert!(codex_events(&job, None, &Update::Session("t".into())).is_empty());
-        let start = codex_events(&job, Some("t"), &Update::Session("t".into()));
-        assert_eq!(start.len(), 2);
-        assert_eq!(start[1].prompt.as_deref(), Some("fix it"));
-        assert!(start
-            .iter()
-            .all(|e| e.request.as_deref() == Some(job.id.as_str()) && e.agent.as_str() == "codex"));
-        let tool = codex_events(
-            &job,
-            Some("t"),
-            &Update::Tool {
-                name: "Bash".into(),
-                detail: "ls".into(),
-            },
-        );
-        assert_eq!(tool[0].tool_input.as_ref().unwrap()["command"], "ls");
-        assert!(codex_events(&job, Some("t"), &Update::Text("x".into())).is_empty());
+    fn a_thread_still_running_is_left_behind() {
+        let quick = std::thread::spawn(|| 7);
+        assert_eq!(join_within(quick, Duration::from_secs(1)), Some(7));
+        let slow = std::thread::spawn(|| std::thread::sleep(Duration::from_secs(2)));
+        let started = Instant::now();
+        assert_eq!(join_within(slow, Duration::from_millis(100)), None);
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

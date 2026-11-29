@@ -118,11 +118,12 @@ pub fn command_for(hook_path: &str) -> String {
 pub const REQUEST_TIMEOUT: u64 = 600;
 
 /// The settings Ferlo hands `claude -p --settings` for a request asked from
-/// the island: the installer's hooks, calling `hook_command` (the relay with
-/// the request's id), a permission waiting up to [`REQUEST_TIMEOUT`]. The
-/// hooks you installed see the run's mark and stay silent, so each event
-/// reaches Ferlo once, installed or not.
-pub fn request_settings(hook_command: &str) -> Value {
+/// the island: the installer's events, each calling the relay at `relay`
+/// with `--request <id>`, a permission waiting up to [`REQUEST_TIMEOUT`]. In
+/// the exec form (`command` and `args`): no shell reads the path or the id,
+/// on any system (checked with Claude Code 2.1.326). The hooks you installed
+/// see the run's mark and stay silent, so each event reaches Ferlo once.
+pub fn request_settings(relay: &str, request: &str) -> Value {
     let hooks: Map<String, Value> = SPECS
         .iter()
         .map(|spec| {
@@ -131,14 +132,20 @@ pub fn request_settings(hook_command: &str) -> Value {
             } else {
                 spec.timeout
             };
-            let spec = HookSpec { timeout, ..*spec };
-            (
-                spec.event.to_owned(),
-                Value::Array(vec![new_group(&spec, hook_command)]),
-            )
+            let handler = json!({
+                "type": "command",
+                "command": relay,
+                "args": ["--request", request],
+                "timeout": timeout,
+            });
+            let group = match spec.matcher {
+                Some(matcher) => json!({ "matcher": matcher, "hooks": [handler] }),
+                None => json!({ "hooks": [handler] }),
+            };
+            (spec.event.to_owned(), Value::Array(vec![group]))
         })
         .collect();
-    serde_json::json!({ "hooks": hooks })
+    json!({ "hooks": hooks })
 }
 
 /// Return `settings` with Cortex hooks merged in.
@@ -299,9 +306,8 @@ mod tests {
 
     #[test]
     fn a_request_gets_every_hook_and_a_permission_waits_longer_than_the_card() {
-        let settings = request_settings(
-            "\"/d/bin/cortex-hook\" --request 0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d",
-        );
+        let id = "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d";
+        let settings = request_settings("/d i r/$(x)/cortex-hook", id);
         let hooks = settings["hooks"].as_object().unwrap();
         assert_eq!(hooks.len(), SPECS.len());
         let entry = |event: &str| hooks[event][0]["hooks"][0].clone();
@@ -310,10 +316,9 @@ mod tests {
         assert_eq!(entry("Stop")["timeout"], TIMEOUT_FAST);
         assert_eq!(hooks["PreToolUse"][0]["matcher"], "*");
         assert!(hooks["Stop"][0].get("matcher").is_none());
-        assert!(entry("SessionStart")["command"]
-            .as_str()
-            .unwrap()
-            .ends_with("--request 0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d"));
+        // The exec form: the path as it is, the id as an argument, no shell.
+        assert_eq!(entry("SessionStart")["command"], "/d i r/$(x)/cortex-hook");
+        assert_eq!(entry("SessionStart")["args"], json!(["--request", id]));
         // Nothing else: no permission mode, no allowed tools.
         assert_eq!(settings.as_object().unwrap().len(), 1);
     }

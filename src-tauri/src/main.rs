@@ -1018,6 +1018,8 @@ fn main() {
             if std::env::var_os("CORTEX_DEV_OPEN_SETTINGS").is_some() {
                 spawn_open_settings(handle.clone(), false);
             }
+            // The CLIs found off the main thread, so the box opens at once.
+            requests::warm(&handle);
             // Dev aid: a request asked at launch, for checks without a click.
             #[cfg(debug_assertions)]
             requests::dev_ask(&handle);

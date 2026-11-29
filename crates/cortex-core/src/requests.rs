@@ -6,8 +6,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::event::HookEvent;
+
 /// Requests running at once; the next ones wait their turn (ADR 0006).
 pub const MAX_RUNNING: usize = 3;
+/// Requests waiting their turn; beyond, the box says "busy". With the ones
+/// running they all fit in the island's list of the last ten.
+pub const MAX_WAITING: usize = 5;
 /// What you write, in characters.
 pub const MAX_PROMPT_CHARS: usize = 20_000;
 /// Requests kept in the private log.
@@ -184,7 +189,6 @@ pub fn codex_args(model: &str, folder: &str, start: Start<'_>) -> Vec<String> {
                 "--skip-git-repo-check",
                 "--sandbox",
                 "workspace-write",
-                "-C",
             ]
             .map(String::from),
         ),
@@ -202,8 +206,9 @@ pub fn codex_args(model: &str, folder: &str, start: Start<'_>) -> Vec<String> {
             );
         }
     }
+    args.extend(CODEX_POLICY.map(String::from));
     if let Start::New(_) = start {
-        args.push(folder.to_owned());
+        args.extend(["-C".into(), folder.to_owned()]);
     }
     if !model.is_empty() {
         args.extend(["-m".into(), model.to_owned()]);
@@ -211,6 +216,21 @@ pub fn codex_args(model: &str, folder: &str, start: Start<'_>) -> Vec<String> {
     args.push("-".into());
     args
 }
+
+/// The sandbox's terms, whatever your Codex settings say (ADR 0006): nobody
+/// to approve anything (not even Codex's own reviewer), no network, no
+/// folder beyond the request's and the temporary ones, and none of your MCP
+/// servers, which would run outside the sandbox with nobody to ask.
+const CODEX_POLICY: [&str; 8] = [
+    "-c",
+    "approval_policy=\"never\"",
+    "-c",
+    "sandbox_workspace_write.network_access=false",
+    "-c",
+    "sandbox_workspace_write.writable_roots=[]",
+    "-c",
+    "mcp_servers={}",
+];
 
 /// What one line of an agent's output says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,6 +241,10 @@ pub enum Update {
     Tool { name: String, detail: String },
     /// A file the agent changed.
     File(String),
+    /// Claude asked to change a file: it counts once the change went through.
+    Editing { id: String, path: String },
+    /// A tool call's result: whether it went through.
+    ToolResult { id: String, ok: bool },
     /// Text the agent wrote; the last one is its answer.
     Text(String),
     /// The end of the run: whether it went through, Claude's own answer, and
@@ -251,6 +275,21 @@ pub fn read_claude(line: &str) -> Vec<Update> {
             .into_iter()
             .flatten()
             .flat_map(claude_block)
+            .collect(),
+        Some("user") => value
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
+            .filter_map(|b| {
+                let id = b.get("tool_use_id")?.as_str()?;
+                let failed = b.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                Some(Update::ToolResult {
+                    id: cap(id, 100),
+                    ok: !failed,
+                })
+            })
             .collect(),
         Some("result") => {
             let ok = value.get("is_error") == Some(&Value::Bool(false))
@@ -298,8 +337,12 @@ fn claude_block(block: &Value) -> Vec<Update> {
                 detail: cap(detail, MAX_LINE_CHARS),
             }];
             if matches!(name, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
-                if let Some(path) = arg("file_path").or_else(|| arg("notebook_path")) {
-                    updates.push(Update::File(cap(path, 1000)));
+                let path = arg("file_path").or_else(|| arg("notebook_path"));
+                if let (Some(id), Some(path)) = (field("id"), path) {
+                    updates.push(Update::Editing {
+                        id: cap(id, 100),
+                        path: cap(path, 1000),
+                    });
                 }
             }
             updates
@@ -336,7 +379,7 @@ pub fn read_codex(line: &str) -> Vec<Update> {
                 .filter(|t| !t.trim().is_empty())
                 .map(|t| vec![Update::Text(cap(t, MAX_ANSWER_CHARS))])
                 .unwrap_or_default(),
-            Some("file_change") => item
+            Some("file_change") if item_text("status") != Some("failed") => item
                 .and_then(|i| i.get("changes"))
                 .and_then(Value::as_array)
                 .into_iter()
@@ -440,6 +483,9 @@ pub struct Record {
     /// The run said it went through (Claude's `result`, Codex's turn).
     #[serde(skip)]
     pub succeeded: bool,
+    /// Claude's file changes asked for and not answered yet: (call, path).
+    #[serde(skip)]
+    pub editing: Vec<(String, String)>,
 }
 
 impl Record {
@@ -468,6 +514,7 @@ impl Record {
             error: None,
             current: None,
             succeeded: false,
+            editing: Vec::new(),
         }
     }
 
@@ -484,9 +531,18 @@ impl Record {
                     cap(&format!("{name} · {detail}"), MAX_LINE_CHARS)
                 });
             }
-            Update::File(path) => {
-                if self.files.len() < MAX_FILES && !self.files.contains(path) {
-                    self.files.push(path.clone());
+            Update::File(path) => self.changed(path),
+            Update::Editing { id, path } => {
+                if self.editing.len() < MAX_FILES {
+                    self.editing.push((id.clone(), path.clone()));
+                }
+            }
+            Update::ToolResult { id, ok } => {
+                if let Some(at) = self.editing.iter().position(|(call, _)| call == id) {
+                    let (_, path) = self.editing.remove(at);
+                    if *ok {
+                        self.changed(&path);
+                    }
                 }
             }
             Update::Text(text) => self.answer = text.clone(),
@@ -507,6 +563,12 @@ impl Record {
             Update::Error(reason) => {
                 self.error.get_or_insert_with(|| reason.clone());
             }
+        }
+    }
+
+    fn changed(&mut self, path: &str) {
+        if self.files.len() < MAX_FILES && !self.files.iter().any(|f| f == path) {
+            self.files.push(path.to_owned());
         }
     }
 
@@ -531,6 +593,63 @@ impl Record {
             self.error = Some(cap(said.trim(), MAX_LINE_CHARS));
         }
     }
+}
+
+/// Codex prints its own events, and sends no hook events in this mode: the
+/// island sees them as a session's, marked with the request.
+pub fn codex_events(
+    request: &str,
+    folder: &str,
+    prompt: &str,
+    thread: Option<&str>,
+    update: &Update,
+) -> Vec<HookEvent> {
+    let Some(thread) = thread else {
+        return Vec::new();
+    };
+    let event = |name: &str, extra: Value| {
+        let mut value = serde_json::json!({
+            "hook_event_name": name,
+            "session_id": thread,
+            "cortex_agent": Agent::Codex.id(),
+            "cortex_request": request,
+            "cwd": folder,
+        });
+        if let (Some(target), Some(fields)) = (value.as_object_mut(), extra.as_object()) {
+            target.extend(fields.clone());
+        }
+        HookEvent::parse(&value.to_string()).ok()
+    };
+    let events = match update {
+        Update::Session(_) => vec![
+            event("SessionStart", serde_json::json!({})),
+            event("UserPromptSubmit", serde_json::json!({ "prompt": prompt })),
+        ],
+        Update::Tool { name, detail } => vec![event(
+            "PreToolUse",
+            serde_json::json!({ "tool_name": name, "tool_input": { "command": detail } }),
+        )],
+        Update::Result { .. } => vec![event("Stop", serde_json::json!({}))],
+        Update::Error(reason) => vec![event(
+            "StopFailure",
+            serde_json::json!({ "message": reason }),
+        )],
+        Update::File(_) | Update::Text(_) | Update::Editing { .. } | Update::ToolResult { .. } => {
+            Vec::new()
+        }
+    };
+    events.into_iter().flatten().collect()
+}
+
+/// A request's session leaves the island when the request ends: Claude's own
+/// `SessionEnd` never comes when its run was killed, and Codex sends none.
+pub fn session_end(agent: Agent, session: &str) -> Option<HookEvent> {
+    let line = serde_json::json!({
+        "hook_event_name": "SessionEnd",
+        "session_id": session,
+        "cortex_agent": agent.id(),
+    });
+    HookEvent::parse(&line.to_string()).ok()
 }
 
 /// The first line of an answer, for a notice: no Markdown marks, at most
@@ -655,6 +774,19 @@ pub fn saved_to_json(saved: &Saved) -> String {
 }
 
 impl Saved {
+    /// Keep [`MAX_LOG`] requests; one still running or waiting is never the
+    /// one dropped.
+    pub fn trim(&mut self) {
+        while self.log.len() > MAX_LOG {
+            match self.log.iter().position(|r| r.state.is_over()) {
+                Some(at) => {
+                    self.log.remove(at);
+                }
+                None => break,
+            }
+        }
+    }
+
     pub fn is_trusted(&self, folder: &str) -> bool {
         self.trusted.iter().any(|f| f == folder)
     }
@@ -789,39 +921,35 @@ mod tests {
     #[test]
     fn codex_runs_in_its_own_sandbox_in_the_folder_reading_standard_input() {
         let args = codex_args("", "/work/api", Start::New(ID));
+        let policy = |args: &[String]| CODEX_POLICY.iter().all(|p| args.iter().any(|a| a == p));
         assert_eq!(
-            args,
+            &args[..5],
             [
                 "exec",
                 "--json",
                 "--skip-git-repo-check",
                 "--sandbox",
-                "workspace-write",
-                "-C",
-                "/work/api",
-                "-"
+                "workspace-write"
             ]
         );
+        assert!(policy(&args));
+        assert_eq!(&args[args.len() - 3..], ["-C", "/work/api", "-"]);
         let resumed = codex_args("gpt-a", "/work/api", Start::Resume("thread-1"));
-        assert_eq!(
-            resumed,
-            [
-                "exec",
-                "resume",
-                "thread-1",
-                "--json",
-                "--skip-git-repo-check",
-                "-c",
-                "sandbox_mode=\"workspace-write\"",
-                "-m",
-                "gpt-a",
-                "-"
-            ]
-        );
+        assert_eq!(&resumed[..3], ["exec", "resume", "thread-1"]);
+        assert!(resumed
+            .iter()
+            .any(|a| a == "sandbox_mode=\"workspace-write\""));
+        assert!(policy(&resumed));
+        assert_eq!(&resumed[resumed.len() - 3..], ["-m", "gpt-a", "-"]);
+        assert!(!resumed.contains(&"-C".to_owned()));
+        // Each override is a `-c` setting: never the dangerous switches.
+        assert!(CODEX_POLICY.chunks(2).all(|pair| pair[0] == "-c"));
         assert!(!args
             .iter()
             .chain(&resumed)
-            .any(|a| a.contains("dangerously") || a == "danger-full-access"));
+            .any(|a| a.contains("dangerously")
+                || a == "danger-full-access"
+                || a.contains("network_access=true")));
     }
 
     #[test]
@@ -830,8 +958,8 @@ mod tests {
         assert_eq!(read_claude(init), [Update::Session("s-1".into())]);
         let assistant = r#"{"type":"assistant","message":{"content":[
             {"type":"text","text":"Running the tests."},
-            {"type":"tool_use","name":"Bash","input":{"command":"cargo test"}},
-            {"type":"tool_use","name":"Edit","input":{"file_path":"/w/src/lib.rs","old_string":"a","new_string":"b"}}
+            {"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test"}},
+            {"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/w/src/lib.rs","old_string":"a","new_string":"b"}}
         ]}}"#;
         assert_eq!(
             read_claude(assistant),
@@ -845,7 +973,27 @@ mod tests {
                     name: "Edit".into(),
                     detail: "/w/src/lib.rs".into()
                 },
-                Update::File("/w/src/lib.rs".into()),
+                Update::Editing {
+                    id: "t2".into(),
+                    path: "/w/src/lib.rs".into()
+                },
+            ]
+        );
+        let results = r#"{"type":"user","message":{"content":[
+            {"type":"tool_result","tool_use_id":"t1","content":"ok"},
+            {"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"denied"}
+        ]}}"#;
+        assert_eq!(
+            read_claude(results),
+            [
+                Update::ToolResult {
+                    id: "t1".into(),
+                    ok: true
+                },
+                Update::ToolResult {
+                    id: "t2".into(),
+                    ok: false
+                },
             ]
         );
         let result = r#"{"type":"result","subtype":"success","is_error":false,"result":"All green.","permission_denials":[{"tool_name":"Bash"}]}"#;
@@ -871,6 +1019,37 @@ mod tests {
         ] {
             assert!(read_claude(noise).is_empty(), "{noise}");
         }
+    }
+
+    #[test]
+    fn a_file_counts_as_changed_only_once_its_edit_went_through() {
+        let mut record = Record::new(ID.into(), Agent::ClaudeCode, "", "/w", "x", 0);
+        for update in [
+            Update::Editing {
+                id: "a".into(),
+                path: "/w/a.rs".into(),
+            },
+            Update::Editing {
+                id: "b".into(),
+                path: "/w/b.rs".into(),
+            },
+            Update::ToolResult {
+                id: "b".into(),
+                ok: false,
+            },
+            Update::ToolResult {
+                id: "a".into(),
+                ok: true,
+            },
+            Update::ToolResult {
+                id: "unknown".into(),
+                ok: true,
+            },
+        ] {
+            record.apply(&update);
+        }
+        assert_eq!(record.files, ["/w/a.rs"]);
+        assert!(record.editing.is_empty());
     }
 
     #[test]
@@ -916,6 +1095,50 @@ mod tests {
         assert!(
             matches!(read_codex(quoted).as_slice(), [Update::Tool { detail, .. }] if detail.starts_with("/bin/zsh"))
         );
+    }
+
+    #[test]
+    fn codex_events_carry_the_request_and_the_thread() {
+        let events = |thread: Option<&str>, update: &Update| {
+            codex_events(ID, "/w", "fix it", thread, update)
+        };
+        assert!(events(None, &Update::Session("t".into())).is_empty());
+        let start = events(Some("t"), &Update::Session("t".into()));
+        assert_eq!(start.len(), 2);
+        assert_eq!(start[1].prompt.as_deref(), Some("fix it"));
+        assert!(start.iter().all(|e| e.request.as_deref() == Some(ID)
+            && e.agent.as_str() == "codex"
+            && e.cwd.as_deref() == Some("/w")));
+        let tool = events(
+            Some("t"),
+            &Update::Tool {
+                name: "Bash".into(),
+                detail: "ls".into(),
+            },
+        );
+        assert_eq!(tool[0].tool_input.as_ref().unwrap()["command"], "ls");
+        assert!(events(Some("t"), &Update::Text("x".into())).is_empty());
+        let end = session_end(Agent::ClaudeCode, "s-1").unwrap();
+        assert_eq!(
+            (end.kind.clone(), end.agent.as_str()),
+            (crate::event::EventKind::SessionEnd, "claude-code")
+        );
+    }
+
+    #[test]
+    fn the_log_never_drops_a_request_still_going() {
+        let mut saved = Saved::default();
+        let mut running = Record::new(new_id(1), Agent::Codex, "", "/w", "x", 0);
+        running.state = RunState::Running;
+        saved.log.push(running);
+        for i in 2..(MAX_LOG as u128 + 5) {
+            let mut done = Record::new(new_id(i), Agent::Codex, "", "/w", "x", 0);
+            done.state = RunState::Done;
+            saved.log.push(done);
+        }
+        saved.trim();
+        assert_eq!(saved.log.len(), MAX_LOG);
+        assert_eq!(saved.log[0].state, RunState::Running);
     }
 
     #[test]

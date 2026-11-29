@@ -154,7 +154,7 @@ impl SessionBoard {
             session.cwd = Some(cwd.clone());
         }
         if let Some(request) = &ev.request {
-            session.request.get_or_insert_with(|| request.clone());
+            session.request = Some(request.clone());
         }
 
         match &ev.kind {

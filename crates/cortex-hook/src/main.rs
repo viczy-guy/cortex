@@ -70,7 +70,7 @@ fn run() -> Option<()> {
     if raw.len() > MAX_STDIN {
         return None;
     }
-    let marked_run = std::env::var_os(REQUEST_ENV).is_some_and(|v| !v.is_empty());
+    let marked_run = std::env::var(REQUEST_ENV).is_ok_and(|v| is_request_id(&v));
     if stays_silent(marked_run, request.as_deref()) {
         return None;
     }
@@ -122,15 +122,19 @@ fn parse_request_arg(mut args: impl Iterator<Item = String>) -> Option<String> {
     while let Some(arg) = args.next() {
         if arg == "--request" {
             let id = args.next()?;
-            let valid = id.len() == 36
-                && id.bytes().enumerate().all(|(i, b)| match i {
-                    8 | 13 | 18 | 23 => b == b'-',
-                    _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
-                });
-            return valid.then_some(id);
+            return is_request_id(&id).then_some(id);
         }
     }
     None
+}
+
+/// Must stay in sync with `cortex_core::requests::is_request_id`.
+fn is_request_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+        })
 }
 
 /// Inside a run Ferlo started, the hooks you installed stay silent: Ferlo
@@ -349,6 +353,8 @@ mod tests {
     #[test]
     fn inside_a_run_ferlo_started_only_its_own_hooks_speak() {
         let id = Some("0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d");
+        assert!(is_request_id("0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d"));
+        assert!(!is_request_id("1"));
         assert!(stays_silent(true, None));
         assert!(!stays_silent(true, id));
         assert!(!stays_silent(false, None));
