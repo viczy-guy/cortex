@@ -50,11 +50,11 @@ are doing.
   missing — that is when "Connect Claude Code" must be seen.
 - The bar shows one tag per session (the agent's glyph on its own color,
   and a dot in the session's color), at most four, the most urgent first.
-  The glyphs are Cortex's own (#195): angle brackets for Claude Code, a
-  prompt for Codex, the twins' sign for Gemini, a cell for any other agent
-  (whose name is then written in the rows of the cards waiting). The
-  makers' logos are their trademarks and are not shown or imitated; the
-  agent's name is the tag's label, for a pointer and a screen reader. The
+  The glyphs are Cortex's own (#195), drawn to recall each maker's mark
+  without copying it: a burst of rays for Claude Code, a prompt for Codex,
+  a four-pointed spark for Gemini, a cell for any other agent (whose name
+  is then written in the rows of the cards waiting). The makers' logos are
+  their trademarks and are never shown as they are; the agent's name is the tag's label, for a pointer and a screen reader. The
   rest is a counter ("+2"). Then the pull request count, the update chip and
   the gear to Settings.
 - One color per meaning, on the mascot and the island's border at once: gray

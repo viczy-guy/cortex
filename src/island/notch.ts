@@ -49,23 +49,22 @@ export function byUrgency(sessions: SessionView[], tone: (s: SessionView) => Ton
 
 /**
  * The agents Cortex knows by name, each with its own glyph on a 16-point
- * grid, one stroked path (#195). The glyphs are ours: the makers' logos are
- * their trademarks, and neither Anthropic's nor OpenAI's rules let another
- * app show them, or anything drawn to look like them, without written
- * permission. The names, in plain text, they do allow.
+ * grid, one path (#195). The glyphs are ours, drawn to recall each maker's
+ * mark without copying it (the maintainer's call): the makers' logos are
+ * their trademarks, and are never shown as they are. `solid` fills the path.
  */
-const KNOWN: Record<string, { name: string; glyph: string }> = {
-  // Code, between its angle brackets.
-  "claude-code": { name: "Claude Code", glyph: "M6 4.5L2.5 8L6 11.5M10 4.5L13.5 8L10 11.5" },
+const KNOWN: Record<string, { name: string; glyph: string; solid?: true }> = {
+  // A burst of eight rays.
+  "claude-code": { name: "Claude Code", glyph: "M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" },
   // A prompt and its cursor.
   codex: { name: "Codex", glyph: "M3 4.5L7 8L3 11.5M8.5 12h4.5" },
-  // The twins, as the zodiac draws them: two pillars under one lintel.
-  gemini: { name: "Gemini", glyph: "M3.5 3.5h9M3.5 12.5h9M6 3.5v9M10 3.5v9" },
+  // A four-pointed spark.
+  gemini: { name: "Gemini", glyph: "M8 2.5C8 6 10 8 13.5 8C10 8 8 10 8 13.5C8 10 6 8 2.5 8C6 8 8 6 8 2.5z", solid: true },
 };
 /** Any other agent: a cell of its own color. */
 const ANY_GLYPH = "M8 3l4.3 2.5v5L8 13l-4.3-2.5v-5z";
 const PALETTE = 6;
-const known = (agent: string): { name: string; glyph: string } | undefined => (Object.hasOwn(KNOWN, agent) ? KNOWN[agent] : undefined);
+const known = (agent: string): (typeof KNOWN)[string] | undefined => (Object.hasOwn(KNOWN, agent) ? KNOWN[agent] : undefined);
 
 /** One of the agents drawn with a glyph of its own; the others share one, and are told apart by name. */
 export const agentKnown = (agent: string): boolean => known(agent) !== undefined;
@@ -89,7 +88,7 @@ export function agentIcon(agent: string, label = agentName(agent)): HTMLElement 
   node.setAttribute("aria-label", label);
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("class", "tag-icon");
+  svg.setAttribute("class", known(agent)?.solid ? "tag-icon solid" : "tag-icon");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(SVG, "path");
   path.setAttribute("d", known(agent)?.glyph ?? ANY_GLYPH);
