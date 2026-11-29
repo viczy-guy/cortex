@@ -494,8 +494,9 @@ unavailable and update through the package manager.
   every 2 seconds to read the clock, the lock and the idle time, to know
   whether anybody is looking (#157).
 - Working set under ~120 MB on all three platforms (about 45 MB measured on
-  macOS). A downloaded update waiting for its restart is held in memory, which
-  on Linux adds the size of the AppImage until the restart (#72).
+  macOS). A downloaded update waits for the click in a private file in the data
+  folder (`update-package`, at most 256 MB), not in memory: its size is added
+  only while it downloads and while it installs (#72).
 - `cortex-hook`: exits < 50 ms when the app is not running.
 
 ## Limits
