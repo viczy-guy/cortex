@@ -15,7 +15,7 @@ body {
 body.waiting { visibility: hidden; }
 /* The opening lands on it (#192): a squash inside its own window, which is no bigger than the island. */
 @media (prefers-reduced-motion: no-preference) {
-  body.arrive .island { animation: arrive 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+  body.arrive .island { transform-origin: 50% 0; animation: arrive 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
 }
 @keyframes arrive {
   0% { opacity: 0; transform: scale(0.6, 0.4); }

@@ -7,6 +7,13 @@ follows [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **A new opening** (#192). Opening Cortex by hand plays a short journey:
+  the Earth, a flight along a road, a cloud, a flying saucer, and your
+  mascot landing with the others behind it, to the sound "Aurora". It asks
+  "What are we doing today?" and waits for **Time to work!** or **What's
+  new?**, a minute at most; a click skips the animation, and a click on
+  another mascot makes it yours. After an update, a parcel drops instead,
+  the mascot springs out of it, and What's new opens only if you ask.
 - **Nine new mascots** (#193): the Sticker, the Sticker with a bandana, the
   Bolt, the Ferret, Pixel, the Neon sign, the Cursor, the F lying down and
   the Firefly. The ones with a body keep its colors, and the island's color
