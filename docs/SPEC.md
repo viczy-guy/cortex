@@ -365,9 +365,10 @@ invalid question among them. Anything else is left to the terminal.
 ## Asking from the island (#86, ADR 0006)
 
 - **The box.** A click on the mascot opens the box (a nudge anywhere else on
-  the island stays a nudge). On top, who answers: Claude Code, and the Codex
-  greyed with "soon". Below, what you write; under it, one quiet line with the
-  model and the folder, each a click to change. Enter sends, Esc closes. The
+  the island stays a nudge). On top, who answers: Claude Code, the Codex and
+  the terminal, each with its icon, a CLI Ferlo did not find greyed with
+  "install". Below, what you write; under it, one quiet line with the model,
+  the folder and the experimental reviewer, each a click to change. Enter sends, Esc closes. The
   box takes the keyboard only after a click inside it; a click outside gives
   it back. In 0.11.0 the box is the row ("Fileira"); "One field" and "Fan"
   come later, as a choice in Personalization.
@@ -384,6 +385,15 @@ invalid question among them. Anything else is left to the terminal.
 - **Requests**, a tab in the island's list: the last 10, each with what you
   asked, the answer and **Stop** while it runs. Up to 3 run at a time; a
   fourth waits its turn. Quitting with requests running asks first.
+- **Codex** runs in its own sandbox: it writes in the folder and in the
+  system's temporary folders, has no network and never asks (no cards).
+- **The reviewer** (experimental, off by default): after a Claude Code request
+  that changed files, a second read-only run lists what it found, as a card
+  with **Ask to fix**, **Ignore** and **Copy**. Its settings (name, color, what
+  it looks at, how strict, which model, one instruction of up to 300
+  characters) are in Settings → Agents.
+- **The terminal**: your login shell in your home folder, inside the box, with
+  a button to make the box bigger. It ends when the box closes.
 - **Kept:** the last 50 requests, in a private file in the data folder.
 - **No `claude`:** the box says how to install it; Settings → Claude Code shows
   which one Ferlo found.
