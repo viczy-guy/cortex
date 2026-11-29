@@ -85,7 +85,7 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, s
   cast.inert = true;
   acts.inert = true;
 
-  root.className = updated ? "opening upd" : "opening";
+  root.className = `opening${updated ? " upd" : ""}${still ? " still" : ""}`;
   const [x, y] = FLY[position];
   root.style.setProperty("--fly-x", x);
   root.style.setProperty("--fly-y", y);

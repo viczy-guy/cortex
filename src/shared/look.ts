@@ -14,11 +14,15 @@ const IN_BRAND: ReadonlySet<string> = new Set(MASCOTS.slice(0, MASCOTS.indexOf("
 /** A picked main color paints every mascot at rest; the app's own, only the ones drawn with it. */
 export const restsInBrand = (prefs: IslandPrefs, mascot: Mascot): boolean => prefs.main_picked || IN_BRAND.has(mascot);
 
-/** The ready-made colors of each row, the app's own first; any other comes from the system's picker. */
+/**
+ * The ready-made colors of each row, after the app's own (`own_colors`, from
+ * Rust); any other comes from the system's picker. Data for the user to pick
+ * from, not colors the app draws itself with.
+ */
 export const PALETTES: Record<LookColor, readonly string[]> = {
-  main: ["#5eead4", "#60a5fa", "#a78bfa", "#f9a8d4", "#fb923c", "#fde047", "#86efac", "#f5f6fa"],
-  body: ["#0b0d11", "#ffffff", "#1e293b", "#3b1d4a", "#134e4a"],
-  bandana: ["#fb7a59", "#f5f6fa", "#fde047", "#a78bfa"],
+  main: ["#60a5fa", "#a78bfa", "#f9a8d4", "#fb923c", "#fde047", "#86efac", "#f5f6fa"],
+  body: ["#ffffff", "#1e293b", "#3b1d4a", "#134e4a"],
+  bandana: ["#f5f6fa", "#fde047", "#a78bfa"],
 };
 
 export function applyLook(prefs: IslandPrefs): void {
@@ -27,11 +31,12 @@ export function applyLook(prefs: IslandPrefs): void {
   // Without a pick, the tokens of `tokens.css` stand.
   if (prefs.main_picked) style.setProperty("--brand", prefs.color_main);
   else style.removeProperty("--brand");
-  if (restsInBrand(prefs, prefs.mascot)) style.setProperty("--mascot", "var(--brand)");
-  else style.removeProperty("--mascot");
+  // Read by the mascot alone (island.css, splash.css): `--mascot` stays what else is drawn with.
+  if (restsInBrand(prefs, prefs.mascot)) style.setProperty("--mascot-rest", "var(--brand)");
+  else style.removeProperty("--mascot-rest");
   // The brand's shades: the app's own as drawn, a picked color mixed toward black.
   for (const [token, share] of [["--brand-hill", 88], ["--brand-ground", 60], ["--brand-road", 45]] as const) {
-    if (prefs.main_picked) style.setProperty(token, `color-mix(in srgb, ${prefs.color_main} ${share}%, #000)`);
+    if (prefs.main_picked) style.setProperty(token, `color-mix(in srgb, ${prefs.color_main} ${share}%, var(--notch))`);
     else style.removeProperty(token);
   }
   style.setProperty("--mascot-body", prefs.body_shown);

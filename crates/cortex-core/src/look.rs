@@ -10,6 +10,8 @@ pub const BODY: &str = "#0b0d11";
 pub const BANDANA: &str = "#fb7a59";
 const BLACK: &str = "#0b0d11";
 const WHITE: &str = "#ffffff";
+/// The island's own black (`--notch`), which never changes.
+const ISLAND: &str = "#000000";
 /// Below this contrast (WCAG's ratio) the eyes vanish into the body.
 const MIN_CONTRAST: f64 = 2.2;
 
@@ -25,15 +27,30 @@ pub struct Colors {
     /// The user picked the main color: it then paints every mascot at rest,
     /// not only the ones drawn with it.
     pub main_picked: bool,
+    /// "black" or "white" when `body_shown` is not the pick.
+    pub body_fallback: Option<&'static str>,
+}
+
+/// A main color the black island would hide (black itself, a very dark
+/// blue) is not taken: the mascot at rest is drawn in it.
+pub fn shows_on_island(color: &str) -> bool {
+    is_color(color) && contrast(color, ISLAND) >= MIN_CONTRAST
 }
 
 pub fn colors(main: Option<&str>, body: Option<&str>, bandana: Option<&str>) -> Colors {
     let pick =
         |color: Option<&str>, own: &str| color.filter(|c| is_color(c)).unwrap_or(own).to_owned();
+    let main = main.filter(|c| shows_on_island(c));
     let (shown_main, picked_body) = (pick(main, MAIN), pick(body, BODY));
+    let body_shown = shown_body(&shown_main, &picked_body);
     Colors {
-        body_shown: shown_body(&shown_main, &picked_body).to_owned(),
-        main_picked: main.is_some_and(is_color),
+        body_fallback: match body_shown {
+            _ if body_shown == picked_body => None,
+            WHITE => Some("white"),
+            _ => Some("black"),
+        },
+        body_shown: body_shown.to_owned(),
+        main_picked: main.is_some(),
         main: shown_main,
         body: picked_body,
         bandana: pick(bandana, BANDANA),
@@ -87,7 +104,9 @@ mod tests {
         for good in ["#5eead4", "#FFFFFF", "#000000"] {
             assert!(is_color(good), "{good}");
         }
+        // "#aé123" is seven bytes long: refused before any slicing.
         for bad in [
+            "#aé123",
             "5eead4",
             "#fff",
             "#5eead4ff",
@@ -114,7 +133,27 @@ mod tests {
         assert!(picked.main_picked);
         assert_eq!(picked.body, "#ffffff");
         assert_eq!(picked.body_shown, BLACK);
+        assert_eq!(picked.body_fallback, Some("black"));
         assert_eq!(picked.bandana, BANDANA);
+        assert_eq!(own.body_fallback, None);
+        // Dark eyes, yet seen on the island: the dark body would hide them.
+        let dark = colors(Some("#474747"), None, None);
+        assert!(dark.main_picked);
+        assert_eq!(dark.body_fallback, Some("white"));
+    }
+
+    #[test]
+    fn a_main_color_the_black_island_would_hide_is_not_taken() {
+        for dark in ["#000000", "#0b0d11", "#1e293b"] {
+            assert!(!shows_on_island(dark), "{dark}");
+            let shown = colors(Some(dark), None, None);
+            assert_eq!(shown.main, MAIN, "{dark}");
+            assert!(!shown.main_picked, "{dark}");
+        }
+        for seen in [MAIN, "#f5f6fa", "#a78bfa", "#fb923c"] {
+            assert!(shows_on_island(seen), "{seen}");
+        }
+        assert!(!shows_on_island("blue"));
     }
 
     #[test]

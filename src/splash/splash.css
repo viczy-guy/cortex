@@ -22,7 +22,7 @@ body {
   place-items: center;
   width: 56px;
   height: 34px;
-  color: var(--mascot);
+  color: var(--mascot-rest, var(--mascot));
 }
 
 .splash-mascot { width: 100%; height: 100%; overflow: visible; }
@@ -291,6 +291,8 @@ details.news-fixes, details.news-version {
 @media (prefers-reduced-motion: reduce) {
   .opening :is(.land, .orbit, .stars circle) { animation: none; }
 }
+/* The opening turned off (#194): what still shows, after an update, stands still. */
+.opening.still, .opening.still * { animation: none !important; transition: none !important; }
 
 @keyframes opening-land { to { transform: translateX(-96px); } }
 @keyframes opening-spin { to { transform: rotate(360deg); } }

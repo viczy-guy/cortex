@@ -209,10 +209,12 @@ window) and **Time to work!**.
 - **The mascots.** The one in front is the island's, when it is one of the
   nine drawn as stickers; otherwise the Sticker stands there, and the
   island's mascot stays as it is. A click on a follower brings it forward
-  and makes it the island's mascot.
+  and makes it the island's mascot, unless the swap is off in
+  Personalization.
 - **The sound** is "Aurora": a low bed that swells along the flight and one
   long open chord when the mascot lands, played with a low-pass and a
-  limiter (`src/shared/sounds.ts`). Silent with the sounds off.
+  limiter (`src/shared/sounds.ts`). Silent with the sounds off, or with
+  the opening's own sound off in Personalization.
 - **A click during the animation** skips to its last frame. The window never
   takes the keyboard.
 - **It waits for a click, a minute at most.** Then, or on **Time to work!**,
@@ -353,8 +355,8 @@ sidebar of pages (#151); the arrow keys move through it. A new Settings
 window opens on the Overview.
 
 - **Overview** has one line per subject (Claude Code, Always rules, GitHub,
-  Island, Sounds, Updates, Open at login) with its state; a click opens its
-  page.
+  Island, Mascot, Sounds, Updates, Open at login) with its state; a click
+  opens its page.
 - **Agents**: **Claude Code** shows hook status and offers reviewed
   installation or removal, with the exact diff and a dated backup before
   writing. **Create an agent** is a disabled card that says it comes in a new
@@ -376,7 +378,11 @@ window opens on the Overview.
     nine drawn in it, while the older ones rest in white as before. The
     island stays black and each notice keeps its color. Eyes that would
     vanish into the body (a contrast under 2.2) get a black or a white body
-    instead, and the page says so (`cortex_core::look`).
+    instead, and the page says so (`cortex_core::look`); a main color the
+    black island would hide is refused. While a notice shows, the Sticker's
+    body on the island is the dark one, whatever was picked, so the notice's
+    color reads on it. A color from the picker is saved once the picker
+    rests, and the rows are never redrawn under it.
   - **Opening**: its animation, its sound and its mascot swap, each on or
     off. With the animation off a manual launch shows no opening, and the
     one after an update stands still; with the swap off the followers are

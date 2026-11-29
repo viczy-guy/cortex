@@ -475,44 +475,88 @@ function mascotChoice(prefs: IslandPrefs, mascot: Mascot, sub?: string): HTMLBut
   return choice;
 }
 
-/** A row of ready-made colors and the system's picker for any other. */
-function colorRow(prefs: IslandPrefs, which: LookColor): HTMLElement {
-  const shown = prefs[`color_${which}`];
-  const [own, ...others] = PALETTES[which];
+/**
+ * A row of ready-made colors, the app's own first, and the system's picker
+ * for any other. Built once and updated in place: a redraw that replaced the
+ * `<input type="color">` would take its open picker away.
+ */
+interface ColorControl {
+  row: HTMLElement;
+  swatches: [color: string | null, dot: HTMLButtonElement][];
+  picker: HTMLInputElement;
+}
+const colorControls = new Map<LookColor, ColorControl>();
+let pickTimer: number | undefined;
+
+function colorControl(which: LookColor): ColorControl {
+  const built = colorControls.get(which);
+  if (built) return built;
   const row = el("div", "status-row color-row");
   const palette = el("span", "palette");
-  const swatch = (color: string): HTMLButtonElement => {
-    // The app's own color is no pick: it keeps following the app.
-    const dot = islandChoice("", color === shown, () => api.lookSetColor(which, color === own ? null : color));
-    dot.className = color === shown ? "swatch selected" : "swatch";
-    dot.style.background = color;
-    dot.title = color;
-    dot.setAttribute("aria-label", t("look.color", color));
-    return dot;
-  };
-  palette.append(...[own, ...others, ...(PALETTES[which].includes(shown) ? [] : [shown])].filter((c): c is string => c !== undefined).map(swatch));
+  // `null` first: the app's own color, which is no pick. Last: a pick from outside the row.
+  const swatches = [null, ...PALETTES[which], ""].map((color): [string | null, HTMLButtonElement] => {
+    const dot = el("button", "swatch");
+    dot.type = "button";
+    dot.addEventListener("click", () => void changeIsland(() => api.lookSetColor(which, color === null ? null : dot.dataset.color ?? null)));
+    palette.append(dot);
+    return [color, dot];
+  });
   const other = el("label", "swatch swatch-other", "+");
   other.title = t("look.other");
   const picker = el("input");
   picker.type = "color";
-  picker.value = shown;
-  picker.disabled = islandBusy;
   picker.setAttribute("aria-label", t("look.other"));
-  // `change`, not `input`: once per pick, not at every move inside the picker.
-  picker.addEventListener("change", () => void changeIsland(() => api.lookSetColor(which, picker.value)));
+  // A picker tells of every move (`input`), or only of the pick (`change`):
+  // saved once it rests, and never through a redraw of this row.
+  const pick = (): void => {
+    window.clearTimeout(pickTimer);
+    pickTimer = window.setTimeout(() => {
+      api.lookSetColor(which, picker.value).then(() => { islandError = null; }).catch((error: unknown) => { islandError = String(error); }).finally(renderIsland);
+    }, 250);
+  };
+  picker.addEventListener("input", pick);
+  picker.addEventListener("change", pick);
   other.append(picker);
   palette.append(other);
   row.append(el("span", "color-name", t(`look.${which}`)), palette);
+  const control = { row, swatches, picker };
+  colorControls.set(which, control);
+  return control;
+}
+
+function showColor(prefs: IslandPrefs, which: LookColor): HTMLElement {
+  const { row, swatches, picker } = colorControl(which);
+  const shown = prefs[`color_${which}`];
+  const own = prefs.own_colors[which];
+  const listed = shown === own || PALETTES[which].includes(shown);
+  for (const [preset, dot] of swatches) {
+    const color = preset === null ? own : preset === "" ? shown : preset;
+    dot.hidden = preset === "" && listed;
+    dot.dataset.color = color;
+    dot.style.background = color;
+    dot.title = color;
+    dot.setAttribute("aria-label", t("look.color", color));
+    dot.setAttribute("aria-pressed", String(color === shown));
+    dot.classList.toggle("selected", color === shown);
+    dot.disabled = islandBusy;
+  }
+  // While its picker is open, the input is the one that knows the color.
+  if (document.activeElement !== picker) picker.value = shown;
   return row;
 }
+
+const lookSample = el("div", "status-row color-row");
+const lookWeak = el("div", "note");
 
 function renderLook(): void {
   const prefs = island;
   mascotBlock.replaceChildren(el("div", "note", t("island.note")));
-  lookColorsBlock.replaceChildren(el("div", "note", t("look.colorsNote")));
   openingBlock.replaceChildren();
   if (islandError) mascotBlock.append(el("div", "note note-error", fromRust(islandError)));
-  if (!prefs) return;
+  if (!prefs) {
+    lookColorsBlock.replaceChildren(el("div", "note", t("look.colorsNote")));
+    return;
+  }
   applyLook(prefs);
 
   const mains = el("div", "mascot-gallery mascot-mains");
@@ -521,16 +565,18 @@ function renderLook(): void {
   for (const mascot of MASCOTS) if (!MAIN_MASCOTS.includes(mascot)) gallery.append(mascotChoice(prefs, mascot));
   mascotBlock.append(mains, gallery);
 
+  // The rows stay the same nodes: only the first drawing puts them in.
+  if (!lookSample.isConnected) {
+    lookColorsBlock.replaceChildren(el("div", "note", t("look.colorsNote")), ...LOOK_COLORS.map((which) => colorControl(which).row), lookSample, lookWeak);
+  }
+  for (const which of LOOK_COLORS) showColor(prefs, which);
   // The bandana's color, only for who wears it.
-  for (const which of LOOK_COLORS) if (which !== "bandana" || prefs.mascot === "bandana") lookColorsBlock.append(colorRow(prefs, which));
-  const sample = el("div", "status-row color-row");
+  colorControl("bandana").row.hidden = prefs.mascot !== "bandana";
   const figure = el("span", "look-sample");
   figure.append(mascotSvg(prefs.mascot === "bandana" ? "bandana" : "sticker") ?? "", el("b", undefined, t("opening.work")));
-  sample.append(el("span", "color-name", t("look.sample")), figure);
-  lookColorsBlock.append(sample);
-  if (prefs.body_shown !== prefs.color_body) {
-    lookColorsBlock.append(el("div", "note", t(prefs.body_shown === "#ffffff" ? "look.weakWhite" : "look.weakBlack")));
-  }
+  lookSample.replaceChildren(el("span", "color-name", t("look.sample")), figure);
+  lookWeak.hidden = prefs.body_fallback === null;
+  lookWeak.textContent = prefs.body_fallback === null ? "" : t(prefs.body_fallback === "white" ? "look.weakWhite" : "look.weakBlack");
 
   for (const which of OPENING_SWITCHES) {
     const on = which === "animation" ? prefs.opening : prefs[`opening_${which}`];
@@ -621,6 +667,7 @@ createBlock.append(createRow);
 // place: rebuilding would drop the keyboard focus on every status event.
 const overviewRows = ([
   ["agents", t("block.claude")], ["agents", t("block.rules")], ["github", t("nav.github")], ["island", t("nav.island")],
+  ["look", t("look.mascot")],
   ["notices", t("block.sounds")], ["general", t("block.updates")], ["general", t("block.startup")],
 ] as const).map(([id, name]) => {
   const row = el("button", "overview-row");
@@ -668,7 +715,8 @@ function renderOverview(): void {
     status ? [hooksLabel(status), status.installed] : pending(flow.phase === "error"),
     rulesLoad === "done" ? [count, null] : pending(rulesLoad === "failed"),
     github ? [githubLabel(github) + (github.state === "ok" && github.accounts.length > 1 ? t("github.accounts", github.accounts.length) : ""), github.state === "ok"] : pending(githubError),
-    island ? [`${mascotName(island.mascot)} · ${positionName(island.position)}${island.lively ? t("island.livelyShort") : ""}`, null] : pending(islandError),
+    island ? [`${positionName(island.position)}${island.lively ? t("island.livelyShort") : ""}`, null] : pending(islandError),
+    island ? [mascotName(island.mascot), null] : pending(islandError),
     island ? [island.sound ? t("common.on") : t("common.off"), island.sound] : pending(islandError),
     updates ? [updatesLabel(updates), updates.state === "idle" || updates.state === "ready"] : pending(updatesError),
     startup ? [startupLabel(startup), startup.enabled] : pending(startupError),

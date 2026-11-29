@@ -163,7 +163,10 @@ export interface IslandPrefs {
   color_bandana: string;
   /** The body as drawn: black or white when the eyes would vanish into the pick. */
   body_shown: string;
+  body_fallback: "black" | "white" | null;
   main_picked: boolean;
+  /** The app's own colors: the first of each row in Personalization. */
+  own_colors: Record<LookColor, string>;
   /** The opening's animation, its sound and its mascot swap. */
   opening: boolean;
   opening_sound: boolean;

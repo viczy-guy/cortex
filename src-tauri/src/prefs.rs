@@ -29,11 +29,22 @@ pub struct IslandPrefs {
     pub color_bandana: String,
     /// The body as drawn: black or white when the eyes would vanish in the pick.
     pub body_shown: String,
+    /// "black" or "white" when the body drawn is not the pick.
+    pub body_fallback: Option<&'static str>,
     pub main_picked: bool,
+    /// The app's own colors: the first of each row in Personalization.
+    pub own_colors: OwnColors,
     /// The opening's animation, its sound and its mascot swap.
     pub opening: bool,
     pub opening_sound: bool,
     pub opening_swap: bool,
+}
+
+#[derive(serde::Serialize, Clone)]
+pub struct OwnColors {
+    pub main: &'static str,
+    pub body: &'static str,
+    pub bandana: &'static str,
 }
 
 impl From<&Prefs> for IslandPrefs {
@@ -57,7 +68,13 @@ impl From<&Prefs> for IslandPrefs {
             color_body: colors.body,
             color_bandana: colors.bandana,
             body_shown: colors.body_shown,
+            body_fallback: colors.body_fallback,
             main_picked: colors.main_picked,
+            own_colors: OwnColors {
+                main: cortex_core::look::MAIN,
+                body: cortex_core::look::BODY,
+                bandana: cortex_core::look::BANDANA,
+            },
             opening: prefs.opening.unwrap_or(true),
             opening_sound: prefs.opening_sound.unwrap_or(true),
             opening_swap: prefs.opening_swap.unwrap_or(true),
@@ -113,6 +130,14 @@ pub fn look_set_color(app: AppHandle, which: String, color: Option<String>) -> R
         .is_some_and(|c| !cortex_core::look::is_color(c))
     {
         return Err("Not a color.".into());
+    }
+    // The mascot at rest is drawn in it, on the island's black.
+    if which == "main"
+        && color
+            .as_deref()
+            .is_some_and(|c| !cortex_core::look::shows_on_island(c))
+    {
+        return Err("Too dark to show on the island.".into());
     }
     let color = color.map(|c| c.to_ascii_lowercase());
     let prefs = match which.as_str() {
