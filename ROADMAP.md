@@ -43,10 +43,12 @@ picture, with drawings, is in [docs/visao](docs/visao/README.md) (in Portuguese)
       pull requests at once.
 - [x] **A2g · v0.9.0 — English and Portuguese.** Every text in the app in
       both languages, chosen in Settings and following the system by default.
-- [ ] **A3 · v0.10.0 — Updates itself.** A stable version installs with no
-      click when nothing is waiting; a test channel before the stable one; new
-      features ship switched off. (A new product name waits for the
-      maintainer, #85.)
+- [x] **A3 · v0.10.0 — Ferlo.** The new name in every text the app draws
+      (the installed app's own name moves later, with its migration, #85), a
+      new icon, nine mascots, Personalization (colors, the opening), a new
+      opening with sound, and an icon in place of each agent's initials.
+      (Installing with no click was dropped by the maintainer: the button is
+      enough. A test channel moved to Ideas.)
 - [ ] **A4 · v0.11.0 — Ask from the island.** A prompt box in the island: pick
       the agent, the model and the folder. It runs through the CLIs you already
       have installed and signed in; everything the agent wants to do still goes
