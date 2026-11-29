@@ -40,7 +40,7 @@ import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis";
 import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
 import { githubCard, shownAccounts } from "./github";
-import { agentShort, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
+import { agentIcon, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively } from "./lively";
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
@@ -1061,7 +1061,7 @@ function nextUp(rest: PendingApproval[]): HTMLElement {
   for (const approval of rest.slice(0, 3)) {
     const row = el("div", "next-row");
     row.append(
-      el("span", "tag-short", agentShort(approval.session.agent)),
+      agentIcon(approval.session.agent),
       el("span", "next-text", approval.questions.length > 0 ? t("island.asks") : t("island.wants", approval.tool_name, approval.detail)),
     );
     node.append(row);

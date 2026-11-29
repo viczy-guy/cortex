@@ -20,6 +20,13 @@ follows [Semantic Versioning](https://semver.org).
   goes to the eyes, or to the firefly's light. The Sticker is the mascot of a
   new install; whoever already uses Cortex keeps the mascot they have.
 
+### Changed
+- **An icon in place of each agent's initials** (#195), across the island:
+  angle brackets for Claude Code, a prompt for Codex, twin rings for Gemini,
+  a cell for any other agent, each on the agent's color. They are Cortex's
+  own drawings: the makers' logos are their trademarks. The agent's name
+  shows on hover and is read by a screen reader.
+
 ### Fixed
 - A downloaded update no longer waits in memory for your click (up to 82 MB
   on Linux): it waits in a private file in Cortex's data folder, and its

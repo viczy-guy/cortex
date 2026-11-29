@@ -47,30 +47,57 @@ export function byUrgency(sessions: SessionView[], tone: (s: SessionView) => Ton
   return [...sessions].sort((a, b) => RANK[tone(b)] - RANK[tone(a)] || b.last_event_ms - a.last_event_ms);
 }
 
-const KNOWN = new Map([["claude-code", "CC"], ["codex", "CX"], ["gemini", "GM"]]);
+/**
+ * The agents Cortex knows by name, each with its own glyph on a 16-point
+ * grid, one stroked path (#195). The glyphs are ours: the makers' logos are
+ * their trademarks, and neither Anthropic's nor OpenAI's rules let another
+ * app show them, or anything drawn to look like them, without written
+ * permission. The names, in plain text, they do allow.
+ */
+const KNOWN: Record<string, { name: string; glyph: string }> = {
+  // Code, between its angle brackets.
+  "claude-code": { name: "Claude Code", glyph: "M6 4.5L2.5 8L6 11.5M10 4.5L13.5 8L10 11.5" },
+  // A prompt and its cursor.
+  codex: { name: "Codex", glyph: "M3 4.5L7 8L3 11.5M8.5 12h4.5" },
+  // The twins.
+  gemini: { name: "Gemini", glyph: "M2.8 8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M8.8 8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0" },
+};
+/** Any other agent: a cell of its own color. */
+const ANY_GLYPH = "M8 3l4.3 2.5v5L8 13l-4.3-2.5v-5z";
 const PALETTE = 6;
+const known = (agent: string): { name: string; glyph: string } | undefined => (Object.hasOwn(KNOWN, agent) ? KNOWN[agent] : undefined);
 
-/** "CC" for claude-code, "IAC" for infra-as-code, "MY" for mytool. */
-export function agentShort(agent: string): string {
-  const known = KNOWN.get(agent);
-  if (known) return known;
-  const words = agent.split("-").filter(Boolean);
-  const short = words.length > 1 ? words.map((w) => w[0]).join("").slice(0, 3) : agent.slice(0, 2);
-  return short.toUpperCase();
-}
+/** "Claude Code" for claude-code; any other agent goes by the name it gave. */
+export const agentName = (agent: string): string => known(agent)?.name ?? agent;
 
 /** A stable color per agent name: known agents have their own, others share a palette. */
 export function agentColorClass(agent: string): string {
-  if (KNOWN.has(agent)) return `agent-${agent}`;
+  if (known(agent)) return `agent-${agent}`;
   let hash = 0;
   for (const ch of agent) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   return `agent-c${hash % PALETTE}`;
 }
 
+/** The agent's glyph on its color, in place of its initials (#195): its name is the label, for a pointer and a screen reader. */
+export function agentIcon(agent: string, label = agentName(agent)): HTMLElement {
+  const node = el("span", `tag ${agentColorClass(agent)}`);
+  node.title = label;
+  node.setAttribute("role", "img");
+  node.setAttribute("aria-label", label);
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", "tag-icon");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG, "path");
+  path.setAttribute("d", known(agent)?.glyph ?? ANY_GLYPH);
+  svg.append(path);
+  node.append(svg);
+  return node;
+}
+
 export function agentTag(session: SessionView, tone: Tone, label: string): HTMLElement {
-  const node = el("span", `tag ${agentColorClass(session.key.agent)}`);
-  node.title = `${session.key.agent} · ${label}`;
-  node.append(el("span", "tag-short", agentShort(session.key.agent)), el("span", `tag-dot tone-${tone}`));
+  const node = agentIcon(session.key.agent, `${agentName(session.key.agent)} · ${label}`);
+  node.append(el("span", `tag-dot tone-${tone}`));
   return node;
 }
 
