@@ -2,13 +2,15 @@
 # of "Cortex" 0.10.0, is there one install, under the new name, with what the
 # old one saved? Prints every check and fails if any did not hold.
 #
-#   probe-rename.ps1 -Installer nsis|msi [-AfterLaunch]
+#   probe-rename.ps1 -Installer nsis|msi [-Started]
 #
-# -AfterLaunch also checks "open at login", which the .msi leaves for the app
-# to refresh on its first launch.
+# -Started: the installer was asked to start the app, as the updater asks. The
+# app must then be running from the new folder and answer through the relay
+# the old install left, with the rule saved before; and "open at login", which
+# the .msi leaves for the app to refresh on launch, must point at it.
 param(
   [Parameter(Mandatory)][ValidateSet('nsis', 'msi')][string]$Installer,
-  [switch]$AfterLaunch
+  [switch]$Started
 )
 
 $failed = $false
@@ -25,19 +27,22 @@ Check (@($listed).Count -eq 1 -and $listed.DisplayName -eq 'Ferlo') 'the install
 
 if ($Installer -eq 'nsis') {
   $old = "$env:LOCALAPPDATA\Cortex"; $new = "$env:LOCALAPPDATA\Ferlo"
-  $menus = @([Environment]::GetFolderPath('Programs'))
+  $places = 'Programs', 'Desktop'
 } else {
   $old = "$env:ProgramFiles\Cortex"; $new = "$env:ProgramFiles\Ferlo"
-  $menus = @([Environment]::GetFolderPath('CommonPrograms'), [Environment]::GetFolderPath('Programs'))
+  $places = 'CommonPrograms', 'Programs', 'CommonDesktopDirectory', 'Desktop'
 }
 Check (Test-Path "$new\cortex-app.exe") "the app is in $new"
 Check (-not (Test-Path "$old\cortex-app.exe")) "the old app is gone from $old"
 Check (-not (Test-Path "$old\uninstall.exe")) 'the old uninstaller is gone'
 
-$links = Get-ChildItem $menus -Recurse -Filter *.lnk -ErrorAction SilentlyContinue
-"Start menu: " + (($links | Where-Object { $_.Name -match 'Cortex|Ferlo' } | ForEach-Object FullName) -join ', ')
-Check ([bool]($links | Where-Object Name -eq 'Ferlo.lnk')) 'the Start menu has Ferlo'
-Check (-not ($links | Where-Object Name -eq 'Cortex.lnk')) 'the Start menu has no Cortex'
+# The old install was a silent one, which puts a shortcut on the desktop too.
+$links = Get-ChildItem ($places | ForEach-Object { [Environment]::GetFolderPath($_) }) -Recurse -Filter *.lnk -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -match 'Cortex|Ferlo' }
+"Shortcuts: " + (($links | ForEach-Object FullName) -join ', ')
+Check ([bool]($links | Where-Object { $_.Name -eq 'Ferlo.lnk' -and $_.FullName -match 'Start Menu' })) 'the Start menu has Ferlo'
+Check ([bool]($links | Where-Object { $_.Name -eq 'Ferlo.lnk' -and $_.FullName -match 'Desktop' })) 'the desktop has Ferlo, as it had Cortex'
+Check (-not ($links | Where-Object Name -match 'Cortex')) 'no shortcut is left under the old name'
 $shell = New-Object -ComObject WScript.Shell
 foreach ($link in $links | Where-Object Name -eq 'Ferlo.lnk') {
   $target = $shell.CreateShortcut($link.FullName).TargetPath
@@ -50,7 +55,29 @@ foreach ($file in 'prefs.json', 'rules.json', 'bin\cortex-hook.exe') {
 
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Cortex
 "Open at login: $run"
-if ($Installer -eq 'nsis' -or $AfterLaunch) {
+if ($Started) {
+  $deadline = (Get-Date).AddSeconds(45)
+  do {
+    Start-Sleep 2
+    $app = Get-Process cortex-app -ErrorAction SilentlyContinue | Where-Object Path -eq "$new\cortex-app.exe"
+  } until ($app -or (Get-Date) -gt $deadline)
+  Check ([bool]$app) 'the installer started the new app'
+  $relay = "$data\bin\cortex-hook.exe"
+  # The app copies its relay and opens its pipe a moment after it starts.
+  $answer = ''
+  for ($try = 0; $try -lt 15 -and "$answer" -notmatch '"behavior":"allow"'; $try++) {
+    Start-Sleep 2
+    if (-not (Test-Path $relay)) { continue }
+    '{"hook_event_name":"SessionStart","session_id":"probe"}' | & $relay | Out-Null
+    $answer = '{"hook_event_name":"PermissionRequest","session_id":"probe","tool_name":"Bash","tool_input":{"command":"cargo test"}}' | & $relay
+  }
+  Check ("$answer" -match '"behavior":"allow"') "the app answers through the old relay, with the rule saved before: $answer"
+  Start-Sleep 5
+  Check ([bool](Get-Process cortex-app -ErrorAction SilentlyContinue)) 'the app is still running'
+  $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Cortex
+  "Open at login, after the launch: $run"
+}
+if ($Installer -eq 'nsis' -or $Started) {
   Check ($run -eq "`"$new\cortex-app.exe`" --autostart") 'open at login starts the new app'
 } else {
   Check ([bool]$run) 'open at login is still on (the app refreshes its path on launch)'

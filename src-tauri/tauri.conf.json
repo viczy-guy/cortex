@@ -53,7 +53,11 @@
         "displayLanguageSelector": false,
         "installerHooks": "windows/hooks.nsh"
       },
-      "wix": { "upgradeCode": "b572ea82-1e5e-5248-98b6-f1fb8ebb55a2" }
+      "wix": {
+        "upgradeCode": "b572ea82-1e5e-5248-98b6-f1fb8ebb55a2",
+        "fragmentPaths": ["windows/old-name.wxs"],
+        "componentRefs": ["OldNameShortcuts"]
+      }
     },
     "icon": [
       "icons/32x32.png",
