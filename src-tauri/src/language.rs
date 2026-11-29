@@ -12,9 +12,9 @@ pub fn current(prefs: &Prefs) -> &'static str {
 /// The Settings window's title.
 pub fn settings_title(lang: &str) -> &'static str {
     if lang == "pt" {
-        "Ajustes do Cortex"
+        "Ajustes do Ferlo"
     } else {
-        "Cortex Settings"
+        "Ferlo Settings"
     }
 }
 
@@ -22,9 +22,9 @@ pub fn settings_title(lang: &str) -> &'static str {
 #[cfg(target_os = "macos")]
 pub fn menu_texts(lang: &str) -> (&'static str, &'static str) {
     if lang == "pt" {
-        ("Ajustes…", "Encerrar o Cortex")
+        ("Ajustes…", "Encerrar o Ferlo")
     } else {
-        ("Settings…", "Quit Cortex")
+        ("Settings…", "Quit Ferlo")
     }
 }
 

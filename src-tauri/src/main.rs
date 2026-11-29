@@ -68,7 +68,7 @@ fn rule_remove(
 
 /// The rules in memory changed but the file did not.
 fn not_saved(error: String) -> String {
-    format!("{error}. The removed rules come back when Cortex restarts.")
+    format!("{error}. The removed rules come back when Ferlo restarts.")
 }
 
 /// Forget every Always rule.
@@ -444,7 +444,7 @@ fn show_splash(app: &AppHandle, query: Option<&str>) -> Result<(), String> {
             None => "splash.html".into(),
         };
         tauri::WebviewWindowBuilder::new(app, "splash", tauri::WebviewUrl::App(page.into()))
-            .title("Cortex")
+            .title("Ferlo")
             .inner_size(SPLASH_WIDTH, SPLASH_HEIGHT)
             .resizable(false)
             .decorations(false)

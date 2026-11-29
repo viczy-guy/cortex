@@ -143,7 +143,7 @@ fn hook_output(kind: Blocking, event: &Value, response: &Value) -> Option<Value>
         (Blocking::Permission, "deny") => Some(serde_json::json!({
             "hookSpecificOutput": {
                 "hookEventName": "PermissionRequest",
-                "decision": { "behavior": "deny", "message": "Denied from Cortex." }
+                "decision": { "behavior": "deny", "message": "Denied from Ferlo." }
             }
         })),
         (Blocking::Question, "allow") => {

@@ -14,7 +14,7 @@ follows [Semantic Versioning](https://semver.org).
   system's color picker; the island stays black and each notice keeps its
   color, and eyes that would vanish into the body get a black or a white one.
   Turn the opening's animation, its sound and its mascot swap on or off.
-- **A new opening** (#192). Opening Cortex by hand plays a short journey:
+- **A new opening** (#192). Opening Ferlo by hand plays a short journey:
   the Earth, a flight along a road, a cloud, a flying saucer, and your
   mascot landing with the others behind it, to the sound "Aurora". It asks
   "What are we doing today?" and waits for **Time to work!** or **What's
@@ -25,20 +25,27 @@ follows [Semantic Versioning](https://semver.org).
   Bolt, the Ferret, Pixel, the Neon sign, the Cursor, the F lying down and
   the Firefly. The ones with a body keep its colors, and the island's color
   goes to the eyes, or to the firefly's light. The Sticker is the mascot of a
-  new install; whoever already uses Cortex keeps the mascot they have.
+  new install; whoever already uses Ferlo keeps the mascot they have.
 
 ### Changed
+- **The app is now called Ferlo** (#85). Every text the app draws says so:
+  Settings, the menu-bar item, the opening, the notices, what an agent reads
+  when you deny it. The installed app keeps its old name for now, so your
+  system still shows Cortex in a few places (the Dock and the app menu on
+  macOS, the Start menu and the startup apps on Windows, the installer), and
+  its data folder and hooks are untouched: updates and approvals go on
+  exactly as before.
 - **A new app icon** (#196): the Sticker, dark with a white outline and
   turquoise eyes, on turquoise. It is the same whatever mascot you pick.
 - **An icon in place of each agent's initials** (#195), across the island:
   angle brackets for Claude Code, a prompt for Codex, the twins' sign for
-  Gemini, a cell for any other agent, each on the agent's color. They are Cortex's
+  Gemini, a cell for any other agent, each on the agent's color. They are Ferlo's
   own drawings: the makers' logos are their trademarks. The agent's name
   shows on hover and is read by a screen reader.
 
 ### Fixed
 - A downloaded update no longer waits in memory for your click (up to 82 MB
-  on Linux): it waits in a private file in Cortex's data folder, and its
+  on Linux): it waits in a private file in Ferlo's data folder, and its
   signature is checked again before it installs. A package changed or gone
   since the download is downloaded again, and the download stops past
   256 MB. (#72)
