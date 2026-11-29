@@ -13,6 +13,7 @@ pub mod event;
 pub mod gaze;
 pub mod github;
 pub mod hooks;
+pub mod look;
 pub mod notices;
 pub mod placement;
 pub mod prefs;

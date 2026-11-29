@@ -1,5 +1,6 @@
 //! Versioned, opt-in application preferences.
 use crate::github::{is_valid_login, MAX_ACCOUNTS};
+use crate::look::is_color;
 use crate::placement::{is_offset, is_position, CENTER};
 use serde_json::Value;
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -26,6 +27,16 @@ pub struct Prefs {
     /// The language of every text (#154), one of [`LANGUAGES`]; `None`
     /// follows the system.
     pub language: Option<String>,
+    /// Personalization (#194): the main color, the mascot's body and the
+    /// bandana, each "#rrggbb"; `None` is the app's own (`look`).
+    pub color_main: Option<String>,
+    pub color_body: Option<String>,
+    pub color_bandana: Option<String>,
+    /// The opening's animation, its sound and its mascot swap (#194); `None`
+    /// means on.
+    pub opening: Option<bool>,
+    pub opening_sound: Option<bool>,
+    pub opening_swap: Option<bool>,
 }
 
 /// English and Portuguese, for now (#154).
@@ -134,6 +145,13 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
         .and_then(Value::as_str)
         .filter(|m| is_mascot(m))
         .map(str::to_owned);
+    // A look too: a broken color is the app's own again.
+    let color = |key: &str| {
+        v[key]
+            .as_str()
+            .filter(|c| is_color(c))
+            .map(str::to_ascii_lowercase)
+    };
     Some(Prefs {
         github: v["github"].as_bool()?,
         github_hidden,
@@ -162,11 +180,17 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .as_str()
             .filter(|s| is_language(s))
             .map(str::to_owned),
+        color_main: color("color_main"),
+        color_body: color("color_body"),
+        color_bandana: color("color_bandana"),
+        opening: v.get("opening").and_then(Value::as_bool),
+        opening_sound: v.get("opening_sound").and_then(Value::as_bool),
+        opening_swap: v.get("opening_swap").and_then(Value::as_bool),
     })
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap})
         .to_string()
 }
 #[cfg(test)]
@@ -291,6 +315,42 @@ mod tests {
             let json = format!(r#"{{"version":1,"github":false,"mascot":"{name}"}}"#);
             assert_eq!(prefs_from_json(&json).mascot.as_deref(), Some(name));
         }
+    }
+
+    #[test]
+    fn the_look_round_trips_and_a_broken_color_keeps_the_rest() {
+        let p = Prefs {
+            github: true,
+            color_main: Some("#f9a8d4".into()),
+            color_body: Some("#1e293b".into()),
+            color_bandana: Some("#fde047".into()),
+            opening: Some(false),
+            opening_sound: Some(false),
+            opening_swap: Some(true),
+            ..Prefs::default()
+        };
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        let json = r##"{"version":1,"github":true,"color_main":"red","color_body":"#FFF000","color_bandana":7,"opening":"no"}"##;
+        let broken = prefs_from_json(json);
+        assert!(broken.github);
+        assert_eq!(broken.color_main, None);
+        // Saved as the color input gives it: lowercase.
+        assert_eq!(broken.color_body.as_deref(), Some("#fff000"));
+        assert_eq!(broken.color_bandana, None);
+        assert_eq!(broken.opening, None);
+        // The file stays under what `load` reads, with everything set.
+        let full = Prefs {
+            github_hidden: (0..crate::github::MAX_ACCOUNTS)
+                .map(|i| format!("{}{i}", "a".repeat(37)))
+                .collect(),
+            mascot: Some("monogram".into()),
+            island_position: Some("bottom-right".into()),
+            island_screen: Some("é".repeat(128)),
+            last_version: Some("10.10.10-beta.10".into()),
+            language: Some("pt".into()),
+            ..p
+        };
+        assert!(prefs_to_json(&full).len() < 4096);
     }
 
     #[test]

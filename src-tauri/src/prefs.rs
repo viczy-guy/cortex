@@ -23,10 +23,26 @@ pub struct IslandPrefs {
     pub language: String,
     /// The one picked in Settings; `None` follows the system.
     pub language_choice: Option<String>,
+    /// Personalization (#194): the picks, or the app's own.
+    pub color_main: String,
+    pub color_body: String,
+    pub color_bandana: String,
+    /// The body as drawn: black or white when the eyes would vanish in the pick.
+    pub body_shown: String,
+    pub main_picked: bool,
+    /// The opening's animation, its sound and its mascot swap.
+    pub opening: bool,
+    pub opening_sound: bool,
+    pub opening_swap: bool,
 }
 
 impl From<&Prefs> for IslandPrefs {
     fn from(prefs: &Prefs) -> Self {
+        let colors = cortex_core::look::colors(
+            prefs.color_main.as_deref(),
+            prefs.color_body.as_deref(),
+            prefs.color_bandana.as_deref(),
+        );
         Self {
             mascot: prefs.mascot.as_deref().unwrap_or(DEFAULT_MASCOT).to_owned(),
             position: prefs.island_position.as_deref().unwrap_or("top").to_owned(),
@@ -37,6 +53,14 @@ impl From<&Prefs> for IslandPrefs {
             lively: prefs.lively.unwrap_or(true),
             language: crate::language::current(prefs).into(),
             language_choice: prefs.language.clone(),
+            color_main: colors.main,
+            color_body: colors.body,
+            color_bandana: colors.bandana,
+            body_shown: colors.body_shown,
+            main_picked: colors.main_picked,
+            opening: prefs.opening.unwrap_or(true),
+            opening_sound: prefs.opening_sound.unwrap_or(true),
+            opening_swap: prefs.opening_swap.unwrap_or(true),
         }
     }
 }
@@ -81,6 +105,39 @@ pub fn island_set_sound(app: AppHandle, enabled: bool) -> Result<(), String> {
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }
+/// Personalization (#194): one of the three colors, or `None` for the app's own.
+#[tauri::command]
+pub fn look_set_color(app: AppHandle, which: String, color: Option<String>) -> Result<(), String> {
+    if color
+        .as_deref()
+        .is_some_and(|c| !cortex_core::look::is_color(c))
+    {
+        return Err("Not a color.".into());
+    }
+    let color = color.map(|c| c.to_ascii_lowercase());
+    let prefs = match which.as_str() {
+        "main" => update(|p| p.color_main = color),
+        "body" => update(|p| p.color_body = color),
+        "bandana" => update(|p| p.color_bandana = color),
+        _ => return Err("Unknown color.".into()),
+    }?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// Personalization (#194): the opening's animation, its sound, its mascot swap.
+#[tauri::command]
+pub fn look_set_opening(app: AppHandle, which: String, enabled: bool) -> Result<(), String> {
+    let prefs = match which.as_str() {
+        "animation" => update(|p| p.opening = Some(enabled)),
+        "sound" => update(|p| p.opening_sound = Some(enabled)),
+        "swap" => update(|p| p.opening_swap = Some(enabled)),
+        _ => return Err("Unknown switch.".into()),
+    }?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
 #[tauri::command]
 pub fn island_set_lively(app: AppHandle, enabled: bool) -> Result<(), String> {
     let prefs = update(|p| p.lively = Some(enabled))?;

@@ -802,6 +802,7 @@ fn main() {
     let island = prefs::IslandPrefs::from(&prefs);
     gaze::set_lively(&prefs);
     let (last_version, launch_at_login) = (prefs.last_version.clone(), prefs.launch_at_login);
+    let opening = prefs.opening.unwrap_or(true);
     builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::with_rules(rules::load()))
@@ -844,6 +845,8 @@ fn main() {
             island_set_screen,
             prefs::island_set_sound,
             prefs::island_set_lively,
+            prefs::look_set_color,
+            prefs::look_set_opening,
             prefs::language_set,
             gaze::island_gaze_origin,
             splash_done,
@@ -921,6 +924,7 @@ fn main() {
                     launch_at_login,
                     &version,
                 ),
+                opening,
             );
             use std::sync::atomic::Ordering::Release;
             FIRST_LAUNCH.store(first_launch && screen == OpeningScreen::Welcome, Release);
