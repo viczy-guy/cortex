@@ -196,20 +196,43 @@ Notices & sounds.
 
 ## Opening screen
 
-On manual launch, a small centered window shows a growing colored dot,
-"Welcome", then the selected mascot and "Let's get to work?" with the app
-version at the bottom. It closes after about 6 seconds. A click skips it
-(it never takes the keyboard). With reduced motion, it shows the final
-frame without animation for 3 seconds. Launches at login (`--autostart`)
-skip it. Rust closes the window after 10 seconds if it is still open.
+On manual launch, a small centered window (460 × 300 points) plays the
+opening (#192): the Earth in its real colors, a zoom into it, a flight
+straight ahead along a road (mountains, trees, then a city pass by on both
+sides), a cloud that covers the screen, a flying saucer, and the mascot
+landing in the middle of the road. Only then the app's color takes the
+scene, spreading in a circle from the mascot. The other mascots line up
+behind it, and after about 7 seconds a bubble asks "What are we doing
+today?" over two buttons: **What's new?** (the list below, in the same
+window) and **Time to work!**.
 
-The island waits for this screen (and for "Update complete") and appears
-when it closes, or when it grows into What's new (below); it never stays
-hidden more than 12 seconds (#152). On a new install (no saved version and
+- **The mascots.** The one in front is the island's, when it is one of the
+  nine drawn as stickers; otherwise the Sticker stands there, and the
+  island's mascot stays as it is. A click on a follower brings it forward
+  and makes it the island's mascot.
+- **The sound** is "Aurora": a low bed that swells along the flight and one
+  long open chord when the mascot lands, played with a low-pass and a
+  limiter (`src/shared/sounds.ts`). Silent with the sounds off.
+- **A click during the animation** skips to its last frame. The window never
+  takes the keyboard.
+- **It waits for a click, a minute at most.** Then, or on **Time to work!**,
+  the mascots hop, the scene shrinks toward the island, the window closes
+  and the island lands with a small squash.
+- **Reduced motion:** the last frame at once, no hop and no shrinking.
+- Launches at login (`--autostart`) skip it. Rust closes the window after 10
+  seconds if its page never answers, and 90 seconds after its answer
+  otherwise (the page's own way out takes under 70).
+
+The island waits for this screen and appears when it closes, or when it
+grows into What's new (below); a card never waits for it, and it never
+stays hidden more than 110 seconds (#152). It lands with the squash only
+when the opening's own way out ran. On macOS the check that the island is
+really drawn (#115) runs again 30 seconds after it appears. On a new install (no saved version and
 no "open at login" answer), Settings then opens on the Overview with **Get
 started**: **Connect Claude Code** (the reviewed installer, on Agents) and
 **Connect GitHub** (optional). Each line goes once it is done; later
-launches do not open Settings.
+launches do not open Settings. It waits for the window to close, What's
+new included when the opening grew into it.
 
 The same window shows the updates (#127):
 
@@ -217,24 +240,26 @@ The same window shows the updates (#127):
   opens it with the mascot, a moving bar (the package is already downloaded
   and checked: there is no percentage to show) and "0.3.1 → 0.3.2". The
   install starts after about a second, so the screen is seen.
-- **Update complete, let's get to work?**: the new copy shows it at its
-  first launch, with the mascot green and the version at the bottom, even at
-  login or after a recovery restart (an update restart keeps the old
-  arguments). It closes after about 4 seconds, or on a click, unless it
-  grows into What's new (below). Each launch saves its version in the
-  preferences (`last_version`); another one there means an update, however
-  it was installed. 0.3.0 and 0.3.1 saved none: a saved "open at login"
-  answer then tells an update from a new install.
-- **What's new in vX** (#180): when the versions since the one used last
-  have something to see, "Update complete" shows for 2 seconds and the same
-  window grows (560 points wide, as tall as its content up to 560,
-  centered): one card per novelty (picture, title, one sentence), the fixes
+- **After an update** the new copy shows the short opening at its first
+  launch, even at login or after a recovery restart (an update restart keeps
+  the old arguments): no journey, a parcel drops where the mascot stands and
+  it springs out with a **NEW** stamp, to the chord alone. The bubble says
+  "We got an update! Want to see what's new?" over **Not now** and **See
+  what's new**; with nothing to show for the versions since the one used
+  last, it says "Update complete, let's get to work?" over **Time to work!**
+  alone. It waits and closes as the opening does. Each launch saves its
+  version in the preferences (`last_version`); another one there means an
+  update, however it was installed. 0.3.0 and 0.3.1 saved none: a saved
+  "open at login" answer then tells an update from a new install.
+- **What's new in vX** (#180): the opening's **What's new?** and the
+  update's **See what's new** grow the same window (560 points wide, as
+  tall as its content up to 560, centered); it no longer opens by itself.
+  One card per novelty (picture, title, one sentence), the fixes
   folded, and each version skipped before it in a folded section of its own,
   the last 5 at most. It stays until **Let's get to work** or the X: no
   timer, no click elsewhere, and it never takes the keyboard. The island
-  appears as it grows, so cards keep coming. A version with fixes only keeps
-  "Update complete" as it was, with a small **What changed** that opens the
-  list. Settings → About → **What's new** opens the same list (unless an
+  appears as it grows, so cards keep coming. Settings → About → **What's
+  new** opens the same list (unless an
   update screen is up); **See it on GitHub** in it opens the running
   version's release notes, shown when the list starts with that version. The
   texts and pictures ship inside the app, in English and Portuguese

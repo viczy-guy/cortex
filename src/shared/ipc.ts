@@ -228,7 +228,10 @@ export const api = {
   islandGazeOrigin: (x: number, y: number) => invoke<void>("island_gaze_origin", { x, y }),
   autostartStatus: () => invoke<AutostartStatus>("autostart_status"),
   autostartSet: (enabled: boolean) => invoke<AutostartStatus>("autostart_set", { enabled }),
-  splashDone: () => invoke<void>("splash_done"),
+  /** `landed`: the opening shrank toward the island, which then lands (#192). */
+  splashDone: (landed = false) => invoke<void>("splash_done", { landed }),
+  /** The opening drew and waits for a click (#192). */
+  splashWaits: () => invoke<void>("splash_waits"),
   /** What's new (#180): the screen grows and stays until its buttons; the island appears. */
   splashNews: (height: number) => invoke<void>("splash_news", { height }),
   /** Settings → About → What's new (#180). */
