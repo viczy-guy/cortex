@@ -517,6 +517,7 @@ body {
   min-width: 0;
 }
 .next-row .tag { padding: 2px 4px; }
+.next-name { flex: none; max-width: 40%; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .next-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -730,11 +731,11 @@ body {
   padding: 0;
 }
 
+/* A glyph and a dot do not shrink as initials did: the tag keeps its size. */
 .cutout-row .tag {
   gap: 3px;
   padding-inline: 3px;
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
 }
 
 .cutout-row .tag-dot { flex: none; }

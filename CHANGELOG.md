@@ -22,8 +22,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Changed
 - **An icon in place of each agent's initials** (#195), across the island:
-  angle brackets for Claude Code, a prompt for Codex, twin rings for Gemini,
-  a cell for any other agent, each on the agent's color. They are Cortex's
+  angle brackets for Claude Code, a prompt for Codex, the twins' sign for
+  Gemini, a cell for any other agent, each on the agent's color. They are Cortex's
   own drawings: the makers' logos are their trademarks. The agent's name
   shows on hover and is read by a screen reader.
 

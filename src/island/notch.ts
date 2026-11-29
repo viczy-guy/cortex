@@ -59,13 +59,16 @@ const KNOWN: Record<string, { name: string; glyph: string }> = {
   "claude-code": { name: "Claude Code", glyph: "M6 4.5L2.5 8L6 11.5M10 4.5L13.5 8L10 11.5" },
   // A prompt and its cursor.
   codex: { name: "Codex", glyph: "M3 4.5L7 8L3 11.5M8.5 12h4.5" },
-  // The twins.
-  gemini: { name: "Gemini", glyph: "M2.8 8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M8.8 8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0" },
+  // The twins, as the zodiac draws them: two pillars under one lintel.
+  gemini: { name: "Gemini", glyph: "M3.5 3.5h9M3.5 12.5h9M6 3.5v9M10 3.5v9" },
 };
 /** Any other agent: a cell of its own color. */
 const ANY_GLYPH = "M8 3l4.3 2.5v5L8 13l-4.3-2.5v-5z";
 const PALETTE = 6;
 const known = (agent: string): { name: string; glyph: string } | undefined => (Object.hasOwn(KNOWN, agent) ? KNOWN[agent] : undefined);
+
+/** One of the agents drawn with a glyph of its own; the others share one, and are told apart by name. */
+export const agentKnown = (agent: string): boolean => known(agent) !== undefined;
 
 /** "Claude Code" for claude-code; any other agent goes by the name it gave. */
 export const agentName = (agent: string): string => known(agent)?.name ?? agent;
