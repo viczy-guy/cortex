@@ -362,6 +362,42 @@ appears only when it can show every question whole: at most 1000 characters
 per question and 300 per label, no two questions with the same text, and no
 invalid question among them. Anything else is left to the terminal.
 
+## Asking from the island (#86, ADR 0006)
+
+- **The box.** A click on the mascot opens the box (a nudge anywhere else on
+  the island stays a nudge). On top, who answers: Claude Code, the Codex and
+  the terminal, each with its icon, a CLI Ferlo did not find greyed with
+  "install". Below, what you write; under it, one quiet line with the model,
+  the folder and the experimental reviewer, each a click to change. Enter sends, Esc closes. The
+  box takes the keyboard only after a click inside it; a click outside gives
+  it back. In 0.11.0 the box is the row ("Fileira"); "One field" and "Fan"
+  come later, as a choice in Personalization.
+- **Model:** default (the one your Claude Code uses), Fable, Opus, Sonnet,
+  Haiku. The box remembers the last one.
+- **Folder:** the last one used, the folders of recent sessions, and
+  "Choose…", the system's folder picker. A folder never used from the island
+  asks "Trust this folder?" before the request goes.
+- **After Enter** the request is a session like any other: the island shows
+  the agent's icon and what it does. A permission is a card marked "asked from
+  the island", which waits up to 9 minutes; unanswered, it is a "no", with an
+  amber notice. When the agent finishes, a green notice shows the first line
+  of its answer.
+- **Requests**, a tab in the island's list: the last 10, each with what you
+  asked, the answer and **Stop** while it runs. Up to 3 run at a time; a
+  fourth waits its turn. Quitting with requests running asks first.
+- **Codex** runs in its own sandbox: it writes in the folder and in the
+  system's temporary folders, has no network and never asks (no cards).
+- **The reviewer** (experimental, off by default): after a Claude Code request
+  that changed files, a second read-only run lists what it found, as a card
+  with **Ask to fix**, **Ignore** and **Copy**. Its settings (name, color, what
+  it looks at, how strict, which model, one instruction of up to 300
+  characters) are in Settings → Agents.
+- **The terminal**: your login shell in your home folder, inside the box, with
+  a button to make the box bigger. It ends when the box closes.
+- **Kept:** the last 50 requests, in a private file in the data folder.
+- **No `claude`:** the box says how to install it; Settings → Claude Code shows
+  which one Ferlo found.
+
 ## Hook installer
 
 When the hooks are missing, the idle island offers **Connect Claude Code**. It
