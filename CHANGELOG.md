@@ -28,6 +28,10 @@ follows [Semantic Versioning](https://semver.org).
   new install; whoever already uses Cortex keeps the mascot they have.
 
 ### Changed
+- **The app is now called Ferlo** (#85). Every text says so: Settings, the
+  menu-bar item, the opening, the notices, what an agent reads when you deny
+  it. The installed app, its data folder and its hooks keep the names they
+  have for now, so updates and approvals go on exactly as before.
 - **A new app icon** (#196): the Sticker, dark with a white outline and
   turquoise eyes, on turquoise. It is the same whatever mascot you pick.
 

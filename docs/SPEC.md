@@ -3,6 +3,13 @@
 Short, normative description of how the app behaves. When code and spec diverge,
 one of them is wrong — fix that one.
 
+**The name (#85).** The app is being renamed **Ferlo**, in steps. From 0.10.0
+every text a person reads in the app says Ferlo. What other programs point at
+still carries the old name: the installed app and its identifier, the data
+folder, the relay in the agents' hooks, the socket, the entry that opens it at
+login. This document, the code and the repository say Cortex until those
+move, each with its migration.
+
 In one line: Cortex is the local gatekeeper of your coding agents. It shows what
 each session is doing and lets you approve and answer without leaving what you
 are doing.
@@ -396,7 +403,7 @@ window opens on the Overview.
   also picks the language (see [Language](#language)).
 - **About** shows the app version, **What's new** (the list of the update
   screen, see [Opening screen](#opening-screen)), its local-only policy, and
-  Quit Cortex.
+  Quit Ferlo.
 
 On macOS, Cortex also has a menu-bar item with **Settings…** and **Quit
 Cortex** (**Ajustes…** and **Encerrar o Cortex** in Portuguese). It is a native menu, so it still quits when the island's web view

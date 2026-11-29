@@ -105,8 +105,8 @@ export const RELEASES: Release[] = [
         image: islandPt,
         title: { en: "English and Portuguese", pt: "Inglês e português" },
         text: {
-          en: "Cortex speaks Portuguese when your system does; Settings → General → Language picks one for good.",
-          pt: "O Cortex fala português quando o seu sistema fala; em Ajustes → Geral → Idioma você escolhe de vez.",
+          en: "Ferlo speaks Portuguese when your system does; Settings → General → Language picks one for good.",
+          pt: "O Ferlo fala português quando o seu sistema fala; em Ajustes → Geral → Idioma você escolhe de vez.",
         },
       },
     ],

@@ -47,7 +47,7 @@ pub fn apply(enabled: bool) -> Result<(), String> {
     if !enabled {
         return platform::remove();
     }
-    let entry = entry_for_this_app().ok_or("This copy of Cortex cannot open at login.")?;
+    let entry = entry_for_this_app().ok_or("This copy of Ferlo cannot open at login.")?;
     platform::write(&entry)
 }
 
