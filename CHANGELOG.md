@@ -20,6 +20,10 @@ follows [Semantic Versioning](https://semver.org).
   goes to the eyes, or to the firefly's light. The Sticker is the mascot of a
   new install; whoever already uses Cortex keeps the mascot they have.
 
+### Changed
+- **A new app icon** (#196): the Sticker, dark with a white outline and
+  turquoise eyes, on turquoise. It is the same whatever mascot you pick.
+
 ### Fixed
 - A downloaded update no longer waits in memory for your click (up to 82 MB
   on Linux): it waits in a private file in Cortex's data folder, and its
