@@ -4,13 +4,21 @@ Short, normative description of how the app behaves. When code and spec diverge,
 one of them is wrong — fix that one.
 
 **The name (#85).** The app is being renamed **Ferlo**, in steps. From 0.10.0
-every text the app itself draws says Ferlo. What the system draws from the
-installed app still says Cortex (the Dock and the app menu on macOS, the
-Start menu and the startup apps on Windows, the installers, the release's
-title), and so does what other programs point at: the app's identifier, the
-data folder, the relay in the agents' hooks, the socket, the entry that
-opens it at login. This document, the code and the repository say Cortex
-until those move, each with its migration.
+every text the app itself draws says Ferlo. From the version after it the
+installed app is Ferlo too: the installers and their packages, the Start
+menu and the installed apps on Windows, the application menu and the
+package on Linux, `Ferlo.app` on macOS. An update from an install made under
+the old name leaves one install, with what it saved: on Windows the
+installers know an install by the product's name, so the `.msi` keeps its
+upgrade code and removes the old shortcuts, and the setup removes the old
+install first, by its own uninstaller, then puts back its shortcuts and its
+"open at login" entry (`src-tauri/windows/`); the `.deb` and the `.rpm`
+replace the `cortex` package. On macOS the updater swaps the app's contents
+in place, so an updated app keeps the folder name `Cortex.app` until it is
+installed again. What other programs point at still says Cortex: the app's
+identifier, the data folder, the relay in the agents' hooks, the socket, the
+entry that opens it at login. This document, the code and the repository say
+Cortex until those move, each with its migration.
 
 In one line: Cortex is the local gatekeeper of your coding agents. It shows what
 each session is doing and lets you approve and answer without leaving what you

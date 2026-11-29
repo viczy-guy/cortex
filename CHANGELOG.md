@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+- **The installed app is called Ferlo too** (#85): the installers and their
+  files (`Ferlo_<version>_…`), the Start menu and the installed apps on
+  Windows, the application menu and the package on Linux, `Ferlo.app` on
+  macOS. An update from Cortex leaves one app, with your preferences, your
+  rules and your hooks as they were. On macOS an updated app keeps the folder
+  name `Cortex.app` until you install it again from the `.dmg`. On Linux the
+  `.deb` and the `.rpm` replace the `cortex` package.
+
 ## [0.10.0] - 2026-11-29
 
 ### Added

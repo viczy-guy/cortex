@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The app was called Cortex up to 0.10. An upgrade leaves the shortcuts where
+  they are (the installer's own choice, so that what the user pinned survives)
+  and writes the new ones under the new name: the old ones would stay in the
+  Start menu and on the desktop, opening nothing (#85). This removes them.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Directory Id="OldNameProgramsFolder" Name="Cortex" />
+    </DirectoryRef>
+    <DirectoryRef Id="OldNameProgramsFolder">
+      <Component Id="OldNameShortcuts" Guid="C4E6AEC4-3E76-4E85-9287-86B832398AB0">
+        <RemoveFile Id="OldNameStartMenuShortcut" Name="Cortex.lnk" On="install" />
+        <RemoveFolder Id="OldNameProgramsFolderRemoval" On="install" />
+        <RemoveFile Id="OldNameDesktopShortcut" Directory="DesktopFolder" Name="Cortex.lnk" On="install" />
+        <RegistryValue Root="HKCU" Key="Software\github\Ferlo" Name="Old name removed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>
