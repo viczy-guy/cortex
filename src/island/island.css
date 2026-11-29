@@ -122,6 +122,12 @@ body {
   padding-bottom: 10px;
 }
 
+/* At rest the mascot, and the dot that stands for it, take the look's color
+   (#194): the brand's for the mascots drawn in it, or the user's own. */
+.island.tone-gray :is(.mascot, .brand-dot) { --tone: var(--mascot-rest, var(--mascot)); }
+/* A notice's color must read on the mascot: while one shows, the Sticker's
+   body is the dark one, whatever was picked (#194). */
+.island:not(.tone-gray) { --mascot-body: var(--mascot-ink); }
 /* The color stays on the mascot and the border until the user acts. */
 .island.tone-green { --tone: var(--tone-green); }
 .island.tone-blue { --tone: var(--tone-blue); }

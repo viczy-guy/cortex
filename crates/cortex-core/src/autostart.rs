@@ -37,11 +37,17 @@ pub enum OpeningScreen {
 }
 
 /// A launch at login or a recovery restart (#115) shows nothing, unless
-/// this is the first launch of a new version.
-pub fn opening_screen(autostart: bool, recovered: bool, updated: bool) -> OpeningScreen {
+/// this is the first launch of a new version; nor does a launch with the
+/// opening turned off (#194), which still hears of an update.
+pub fn opening_screen(
+    autostart: bool,
+    recovered: bool,
+    updated: bool,
+    opening: bool,
+) -> OpeningScreen {
     if updated {
         OpeningScreen::Updated
-    } else if autostart || recovered {
+    } else if autostart || recovered || !opening {
         OpeningScreen::Nothing
     } else {
         OpeningScreen::Welcome
@@ -169,8 +175,11 @@ mod tests {
             (true, false, true, Updated),
             (false, true, true, Updated),
         ] {
-            assert_eq!(opening_screen(autostart, recovered, updated), screen);
+            assert_eq!(opening_screen(autostart, recovered, updated, true), screen);
         }
+        // Turned off (#194): a manual launch shows nothing, an update still tells.
+        assert_eq!(opening_screen(false, false, false, false), Nothing);
+        assert_eq!(opening_screen(false, false, true, false), Updated);
     }
 
     #[test]

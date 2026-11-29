@@ -7,6 +7,13 @@ follows [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **Personalization** (#194), a new page in Settings. The mascot moved here
+  from Island, with the Sticker and the Bolt in front. Pick the **main
+  color** (the mascot at rest, the highlights and the opening), the
+  **Sticker's body** and the **bandana**, from ready-made colors or your
+  system's color picker; the island stays black and each notice keeps its
+  color, and eyes that would vanish into the body get a black or a white one.
+  Turn the opening's animation, its sound and its mascot swap on or off.
 - **A new opening** (#192). Opening Cortex by hand plays a short journey:
   the Earth, a flight along a road, a cloud, a flying saucer, and your
   mascot landing with the others behind it, to the sound "Aurora". It asks

@@ -23,6 +23,8 @@
   --mascot-ink: #0b0d11;
   --mascot-white: #f5f6fa;
   --mascot-bandana: #fb7a59;
+  /* The Sticker's body: the user's pick (#194), set by `applyLook`. */
+  --mascot-body: var(--mascot-ink);
   --mascot-steel: #4a5162;
   --mascot-fur: #6b4d3a;
   --mascot-fur-light: #a07a5e;
@@ -31,6 +33,11 @@
   --opening-sky-low: #d6efff;
   --opening-paper: #fff;
   --opening-stamp: #fde047;
+  /* The brand's color in shade: the opening's hills, ground and road once the
+     mascot lands. `applyLook` mixes them again from a picked main color (#194). */
+  --brand-hill: #4bdcc4;
+  --brand-ground: #178f80;
+  --brand-road: #0f6b60;
 
   /* One meaning per color, on the mascot and the border (#78). */
   --tone-green: #34d399;

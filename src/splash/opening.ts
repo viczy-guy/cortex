@@ -42,6 +42,10 @@ export interface Opening {
   position: IslandPosition;
   /** Off, or unknown: a silent opening. */
   sound: boolean;
+  /** A click on a follower makes it the island's mascot (#194). */
+  swap: boolean;
+  /** The opening is turned off (#194): after an update, its last frame at once. */
+  still: boolean;
   /** Opens What's new in this window; `null` with nothing to show. */
   news: (() => void) | null;
 }
@@ -58,8 +62,8 @@ function layer(className: string, ...templates: string[]): HTMLElement {
   return node;
 }
 
-export function opening(root: HTMLElement, { updated, mascot, position, sound, news }: Opening): void {
-  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export function opening(root: HTMLElement, { updated, mascot, position, sound, swap, still, news }: Opening): void {
+  const calm = still || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let lead: Member = CAST.find((member) => member === mascot) ?? "sticker";
   let timer: number | undefined;
   let leaving = false;
@@ -81,14 +85,14 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, n
   cast.inert = true;
   acts.inert = true;
 
-  root.className = updated ? "opening upd" : "opening";
+  root.className = `opening${updated ? " upd" : ""}${still ? " still" : ""}`;
   const [x, y] = FLY[position];
   root.style.setProperty("--fly-x", x);
   root.style.setProperty("--fly-y", y);
   root.replaceChildren(sky, layer("ring"), bubble, cast, acts);
   if (updated) root.append(layer("box", "opening-box"), el("div", "badge", t("opening.new")));
   else root.prepend(layer("world", "opening-world"));
-  if (!updated) root.append(el("p", "hint", t("opening.hint")));
+  if (!updated && swap) root.append(el("p", "hint", t("opening.hint")));
   draw(false);
 
   // A click during the animation skips to its last frame.
@@ -141,7 +145,7 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, n
     window.clearTimeout(timer);
     root.classList.remove("play");
     root.classList.add("rest");
-    cast.inert = false;
+    cast.inert = !swap;
     acts.inert = false;
     timer = window.setTimeout(work, WAIT_MS);
   }

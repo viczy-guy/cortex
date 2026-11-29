@@ -52,11 +52,10 @@ const r = (x: number, y: number, width: number, height: number, rx: number): Rec
 const c = (cx: number, cy: number, radius: number): Record<string, number> => ({ cx, cy, r: radius });
 
 // From `tokens.css`: `var()` is read in an SVG presentation attribute as in a style.
-const INK = "var(--mascot-ink)";
 const WHITE = "var(--mascot-white)";
 const BANDANA = "var(--mascot-bandana)";
 /** The sticker's body, filled and then outlined: the bandana goes between the two. */
-const STICKER_FILL: Shape = ["c", "rect", { ...r(12.3, 1.2, 15.4, 21.6, 7.7), fill: INK }];
+const STICKER_FILL: Shape = ["c", "rect", { ...r(12.3, 1.2, 15.4, 21.6, 7.7), fill: "var(--mascot-body)" }];
 const STICKER_EDGE: Shape = ["c", "rect", { ...r(12.3, 1.2, 15.4, 21.6, 7.7), fill: "none", stroke: WHITE, "stroke-width": 1.7 }];
 const STICKER_EYES: Shape[] = [["f", "rect", r(15.9, 9.9, 2.9, 7.5, 1.45)], ["f", "rect", r(21.2, 9.9, 2.9, 7.5, 1.45)]];
 const crisp = (x: number, y: number, width: number, height: number): Record<string, string | number> => ({ x, y, width, height, "shape-rendering": "crispEdges" });
