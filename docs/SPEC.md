@@ -209,16 +209,20 @@ window) and **Time to work!**.
 - **The mascots.** The one in front is the island's, when it is one of the
   nine drawn as stickers; otherwise the Sticker stands there, and the
   island's mascot stays as it is. A click on a follower brings it forward
-  and makes it the island's mascot.
+  and makes it the island's mascot, unless the swap is off in
+  Personalization.
 - **The sound** is "Aurora": a low bed that swells along the flight and one
   long open chord when the mascot lands, played with a low-pass and a
-  limiter (`src/shared/sounds.ts`). Silent with the sounds off.
+  limiter (`src/shared/sounds.ts`). Silent with the sounds off, or with
+  the opening's own sound off in Personalization.
 - **A click during the animation** skips to its last frame. The window never
   takes the keyboard.
 - **It waits for a click, a minute at most.** Then, or on **Time to work!**,
   the mascots hop, the scene shrinks toward the island, the window closes
   and the island lands with a small squash.
-- **Reduced motion:** the last frame at once, no hop and no shrinking.
+- **Reduced motion**, or the opening turned off in Personalization (the
+  screen after an update only: a manual launch then shows nothing): the last
+  frame at once, no hop and no shrinking.
 - Launches at login (`--autostart`) skip it. Rust closes the window after 10
   seconds if its page never answers, and 90 seconds after its answer
   otherwise (the page's own way out takes under 70).
@@ -351,18 +355,38 @@ sidebar of pages (#151); the arrow keys move through it. A new Settings
 window opens on the Overview.
 
 - **Overview** has one line per subject (Claude Code, Always rules, GitHub,
-  Island, Sounds, Updates, Open at login) with its state; a click opens its
-  page.
+  Island, Mascot, Sounds, Updates, Open at login) with its state; a click
+  opens its page.
 - **Agents**: **Claude Code** shows hook status and offers reviewed
   installation or removal, with the exact diff and a dated backup before
   writing. **Create an agent** is a disabled card that says it comes in a new
   version. **Always rules** lists local rules and allows removing one or all;
   removing all requires a second click within four seconds.
-- **Island** chooses the mascot from a gallery of twenty-one, or none, turns
-  the lively mascot on or off, and sets the island's screen and position. A
-  mascot with a body of its own keeps its colors, and the island's color goes
-  to its eyes or its light (#193). A new install starts with the Sticker, saved
-  at its first launch; preferences without a pick keep the Eyes.
+- **Island** turns the lively mascot on or off, and sets the island's
+  screen and position.
+- **Personalization** (#194) is what changes the app's face:
+  - **Mascot**: a gallery of twenty-one, or none, the Sticker and the Bolt
+    in front. A mascot with a body of its own keeps its colors, and the
+    island's color goes to its eyes or its light (#193). A new install
+    starts with the Sticker, saved at its first launch; preferences without
+    a pick keep the Eyes.
+  - **Colors**: the main color, the Sticker's body and, for who wears it,
+    the bandana; each a row of ready-made colors, the app's own first, and
+    the system's color picker for any other. The main color paints the
+    brand's color everywhere (the highlights, the opening and its shades)
+    and the mascot at rest: every mascot once picked; without a pick, the
+    nine drawn in it, while the older ones rest in white as before. The
+    island stays black and each notice keeps its color. Eyes that would
+    vanish into the body (a contrast under 2.2) get a black or a white body
+    instead, and the page says so (`cortex_core::look`); a main color the
+    black island would hide is refused. While a notice shows, the Sticker's
+    body on the island is the dark one, whatever was picked, so the notice's
+    color reads on it. A color from the picker is saved once the picker
+    rests, and the rows are never redrawn under it.
+  - **Opening**: its animation, its sound and its mascot swap, each on or
+    off. With the animation off a manual launch shows no opening, and the
+    one after an update stands still; with the swap off the followers are
+    only there to be seen.
 - **Notices & sounds** explains the four colors, each with its sound to play,
   and turns the sounds on or off.
 - **GitHub** turns the pull request pill on or off and manages its accounts
