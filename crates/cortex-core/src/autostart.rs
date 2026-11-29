@@ -108,6 +108,18 @@ pub fn is_installed_path(exe: &str, macos: bool) -> bool {
     }
 }
 
+/// The app was called Cortex (#85), and the macOS updater swaps an app's
+/// contents in place: updated, it still sits in the folder `Cortex.app`. For
+/// an installed copy in that folder: the folder, and what it is renamed to.
+pub fn old_named_bundle(exe: &str) -> Option<(&str, String)> {
+    if !is_installed_path(exe, true) {
+        return None;
+    }
+    let bundle = &exe[..exe.rfind(".app/Contents/MacOS/")? + ".app".len()];
+    let folder = bundle.strip_suffix("/Cortex.app")?;
+    Some((bundle, format!("{folder}/Ferlo.app")))
+}
+
 /// A macOS LaunchAgent that runs `exe --autostart` when the user logs in.
 pub fn launch_agent_plist(label: &str, exe: &str) -> String {
     format!(
@@ -253,6 +265,31 @@ mod tests {
         assert_eq!(launch_action(Some(true), false), LaunchAction::Nothing);
         assert_eq!(launch_action(Some(false), true), LaunchAction::Nothing);
         assert_eq!(launch_action(Some(false), false), LaunchAction::Nothing);
+    }
+
+    #[test]
+    fn an_installed_app_in_the_old_folder_is_renamed() {
+        assert_eq!(
+            old_named_bundle("/Applications/Cortex.app/Contents/MacOS/cortex-app"),
+            Some(("/Applications/Cortex.app", "/Applications/Ferlo.app".into()))
+        );
+        assert_eq!(
+            old_named_bundle("/Users/a b/Applications/Cortex.app/Contents/MacOS/cortex-app"),
+            Some((
+                "/Users/a b/Applications/Cortex.app",
+                "/Users/a b/Applications/Ferlo.app".into()
+            ))
+        );
+        for left_alone in [
+            "/Applications/Ferlo.app/Contents/MacOS/cortex-app",
+            "/Applications/My Cortex.app/Contents/MacOS/cortex-app",
+            // The disk image and a quarantined copy cannot be renamed.
+            "/Volumes/Cortex/Cortex.app/Contents/MacOS/cortex-app",
+            "/private/var/folders/x/AppTranslocation/y/d/Cortex.app/Contents/MacOS/cortex-app",
+            "/Users/ana/cortex/target/release/cortex-app",
+        ] {
+            assert_eq!(old_named_bundle(left_alone), None, "{left_alone}");
+        }
     }
 
     #[test]

@@ -777,11 +777,46 @@ fn place_island(app: &AppHandle) {
     }
 }
 
+/// macOS: the updater swaps the app's contents in place, so an app updated
+/// from Cortex still sits in `Cortex.app` (#85). This renames the folder and
+/// starts again from it. Where it cannot (no right to write there, a
+/// `Ferlo.app` beside it) the app goes on from where it is.
+#[cfg(target_os = "macos")]
+fn take_the_new_name() {
+    let Some(exe) = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.to_str().map(str::to_owned))
+    else {
+        return;
+    };
+    let Some((old, new)) = cortex_core::autostart::old_named_bundle(&exe) else {
+        return;
+    };
+    if std::path::Path::new(&new).exists() || std::fs::rename(old, &new).is_err() {
+        return;
+    }
+    let moved = format!("{new}{}", &exe[old.len()..]);
+    match std::process::Command::new(moved)
+        .args(std::env::args_os().skip(1))
+        .spawn()
+    {
+        Ok(_) => std::process::exit(0),
+        Err(err) => {
+            eprintln!("cortex: not started from {new}: {err}");
+            // Back where the system's entries point.
+            let _ = std::fs::rename(&new, old);
+        }
+    }
+}
+
 fn main() {
     if server::already_served() {
         eprintln!("cortex: another copy is already running; this one quits");
         return;
     }
+    // After that check: a folder is not renamed under a running copy.
+    #[cfg(target_os = "macos")]
+    take_the_new_name();
 
     let builder = tauri::Builder::default();
 
