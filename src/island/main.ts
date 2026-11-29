@@ -36,6 +36,7 @@ import {
 } from "../shared/ipc";
 import type { Mascot } from "../shared/mascots";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
+import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis";
 import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
@@ -1361,6 +1362,7 @@ async function start(): Promise<void> {
   let islandChanged = false;
   await listen<IslandPrefs>(ISLAND_PREFS_EVENT, ({ payload }) => {
     islandChanged = true;
+    applyLook(payload);
     sound = payload.sound;
     setLively(payload.lively);
     const relabel = payload.language !== language();
@@ -1397,7 +1399,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

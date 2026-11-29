@@ -5,12 +5,13 @@ import { button, el } from "../shared/dom";
 import { diffView } from "../shared/diff-view";
 import {
   api, HOOKS_EVENT, RULES_EVENT, GITHUB_EVENT, GITHUB_CLI_URL, GITHUB_DEVICE_URL, githubShown,
-  type GithubStatus, UPDATES_EVENT, type UpdateStatus, ISLAND_PREFS_EVENT, type IslandPrefs, type AutostartStatus,
+  type GithubStatus, UPDATES_EVENT, type UpdateStatus, ISLAND_PREFS_EVENT, type IslandPrefs, type LookColor, type OpeningSwitch, type AutostartStatus,
   ISLAND_SCREENS_EVENT, type IslandPosition, type IslandScreen,
   type AlwaysRule, type HooksPreview, type HooksStatus,
 } from "../shared/ipc";
 import { fromRust, type Language, setLanguage, t } from "../shared/i18n";
-import { mascotName, MASCOTS, mascotSvg } from "../shared/mascots";
+import { applyLook, PALETTES, restsInBrand } from "../shared/look";
+import { type Mascot, mascotName, MASCOTS, mascotSvg } from "../shared/mascots";
 import { alwaysScope } from "../shared/rules";
 import { playSound } from "../shared/sounds";
 
@@ -23,7 +24,7 @@ document.title = t("nav.title");
 const nav = document.getElementById("settings-nav")!;
 nav.setAttribute("aria-label", t("nav.label"));
 const root = document.getElementById("settings")!;
-type PageId = "overview" | "agents" | "island" | "notices" | "github" | "general" | "about";
+type PageId = "overview" | "agents" | "island" | "look" | "notices" | "github" | "general" | "about";
 const pages = new Map<PageId, { page: HTMLElement; item: HTMLButtonElement }>();
 let shownPage: PageId = "overview";
 
@@ -32,6 +33,7 @@ const ICONS: Record<PageId, string> = {
   overview: "M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z",
   agents: "M1.5 2.5h13v11h-13zM4.5 6.5l2 1.5-2 1.5M8.5 10h3",
   island: "M2 3h12v1.5a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3zM6.5 5.3v.1M9.5 5.3v.1M3 12h10",
+  look: "M8 1.8c2.6 3 4.2 5.2 4.2 7.4a4.2 4.2 0 0 1-8.4 0c0-2.2 1.6-4.4 4.2-7.4zM6.2 9.6a1.9 1.9 0 0 0 1.6 1.7",
   notices: "M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.6 14a1.5 1.5 0 0 0 2.8 0",
   github: "M3 3.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M3 12.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M10 12.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M4.5 5v6M11.5 11V7a2 2 0 0 0-2-2H8m1.5-1.8L7.7 5l1.8 1.8",
   general: "M5.8 8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4",
@@ -108,6 +110,11 @@ const hooksBlock = block(agentsPage, t("block.claude"));
 const createBlock = block(agentsPage, undefined, "card card-soon");
 const rulesBlock = block(agentsPage, t("block.rules"));
 const islandBlock = block(page("island", t("nav.island")));
+// Personalization (#194): what changes the app's face.
+const lookPage = page("look", t("nav.look"));
+const mascotBlock = block(lookPage, t("look.mascot"));
+const lookColorsBlock = block(lookPage, t("look.colors"));
+const openingBlock = block(lookPage, t("look.opening"));
 const noticesPage = page("notices", t("nav.notices"));
 const colorsBlock = block(noticesPage, t("block.colors"));
 const soundsBlock = block(noticesPage, t("block.sounds"));
@@ -452,20 +459,97 @@ function islandChoice(label: string, selected: boolean, change?: () => Promise<v
   return choice;
 }
 
+/** The two in front (#194): the Sticker, the app's face, and the Bolt. */
+const MAIN_MASCOTS: readonly Mascot[] = ["sticker", "bolt"];
+const LOOK_COLORS: readonly LookColor[] = ["main", "body", "bandana"];
+const OPENING_SWITCHES: readonly OpeningSwitch[] = ["animation", "sound", "swap"];
+
+function mascotChoice(prefs: IslandPrefs, mascot: Mascot, sub?: string): HTMLButtonElement {
+  const choice = islandChoice("", mascot === prefs.mascot, () => api.islandSetMascot(mascot));
+  if (restsInBrand(prefs, mascot)) choice.classList.add("in-brand");
+  if (sub) choice.classList.add("mascot-main");
+  choice.title = mascotName(mascot);
+  const name = el("span", "mascot-name", mascotName(mascot));
+  if (sub) name.append(el("small", undefined, sub));
+  choice.append(mascotSvg(mascot) ?? el("span", "mascot-none"), name);
+  return choice;
+}
+
+/** A row of ready-made colors and the system's picker for any other. */
+function colorRow(prefs: IslandPrefs, which: LookColor): HTMLElement {
+  const shown = prefs[`color_${which}`];
+  const [own, ...others] = PALETTES[which];
+  const row = el("div", "status-row color-row");
+  const palette = el("span", "palette");
+  const swatch = (color: string): HTMLButtonElement => {
+    // The app's own color is no pick: it keeps following the app.
+    const dot = islandChoice("", color === shown, () => api.lookSetColor(which, color === own ? null : color));
+    dot.className = color === shown ? "swatch selected" : "swatch";
+    dot.style.background = color;
+    dot.title = color;
+    dot.setAttribute("aria-label", t("look.color", color));
+    return dot;
+  };
+  palette.append(...[own, ...others, ...(PALETTES[which].includes(shown) ? [] : [shown])].filter((c): c is string => c !== undefined).map(swatch));
+  const other = el("label", "swatch swatch-other", "+");
+  other.title = t("look.other");
+  const picker = el("input");
+  picker.type = "color";
+  picker.value = shown;
+  picker.disabled = islandBusy;
+  picker.setAttribute("aria-label", t("look.other"));
+  // `change`, not `input`: once per pick, not at every move inside the picker.
+  picker.addEventListener("change", () => void changeIsland(() => api.lookSetColor(which, picker.value)));
+  other.append(picker);
+  palette.append(other);
+  row.append(el("span", "color-name", t(`look.${which}`)), palette);
+  return row;
+}
+
+function renderLook(): void {
+  const prefs = island;
+  mascotBlock.replaceChildren(el("div", "note", t("island.note")));
+  lookColorsBlock.replaceChildren(el("div", "note", t("look.colorsNote")));
+  openingBlock.replaceChildren();
+  if (islandError) mascotBlock.append(el("div", "note note-error", fromRust(islandError)));
+  if (!prefs) return;
+  applyLook(prefs);
+
+  const mains = el("div", "mascot-gallery mascot-mains");
+  mains.append(mascotChoice(prefs, "sticker", t("look.face")), mascotChoice(prefs, "bolt", t("look.locks")));
+  const gallery = el("div", "mascot-gallery");
+  for (const mascot of MASCOTS) if (!MAIN_MASCOTS.includes(mascot)) gallery.append(mascotChoice(prefs, mascot));
+  mascotBlock.append(mains, gallery);
+
+  // The bandana's color, only for who wears it.
+  for (const which of LOOK_COLORS) if (which !== "bandana" || prefs.mascot === "bandana") lookColorsBlock.append(colorRow(prefs, which));
+  const sample = el("div", "status-row color-row");
+  const figure = el("span", "look-sample");
+  figure.append(mascotSvg(prefs.mascot === "bandana" ? "bandana" : "sticker") ?? "", el("b", undefined, t("opening.work")));
+  sample.append(el("span", "color-name", t("look.sample")), figure);
+  lookColorsBlock.append(sample);
+  if (prefs.body_shown !== prefs.color_body) {
+    lookColorsBlock.append(el("div", "note", t(prefs.body_shown === "#ffffff" ? "look.weakWhite" : "look.weakBlack")));
+  }
+
+  for (const which of OPENING_SWITCHES) {
+    const on = which === "animation" ? prefs.opening : prefs[`opening_${which}`];
+    const row = el("div", "status-row");
+    const toggle = button(on ? "btn-neutral" : "btn-allow", on ? t("common.turnOff") : t("common.turnOn"), () => void changeToggle(() => api.lookSetOpening(which, !on)));
+    toggle.disabled = toggleBusy;
+    row.append(el("span", on ? "status-dot connected" : "status-dot"), el("span", undefined, t(`look.${which}${on ? "On" : "Off"}`)), toggle);
+    openingBlock.append(row);
+  }
+  openingBlock.append(el("div", "note", t("look.openingNote")));
+}
+
 function renderIsland(): void {
   renderOverview();
-  islandBlock.replaceChildren(el("div", "note", t("island.note")));
+  renderLook();
+  islandBlock.replaceChildren();
   soundsBlock.replaceChildren();
   const prefs = island;
   if (prefs) {
-    const gallery = el("div", "mascot-gallery");
-    for (const mascot of MASCOTS) {
-      const choice = islandChoice("", mascot === prefs.mascot, () => api.islandSetMascot(mascot));
-      choice.title = mascotName(mascot);
-      choice.append(mascotSvg(mascot) ?? el("span", "mascot-none"), el("span", "mascot-name", mascotName(mascot)));
-      gallery.append(choice);
-    }
-
     const positions = el("div", "mascot-gallery");
     for (const position of POSITIONS) {
       positions.append(islandChoice(positionName(position), position === prefs.position, () => api.islandSetPosition(position)));
@@ -495,7 +579,7 @@ function renderIsland(): void {
       center.append(el("span", "note", t("island.dragNote")), islandChoice(t("island.center"), false, prefs.offset === null ? undefined : () => api.islandCenter()));
       along.push(center);
     }
-    islandBlock.append(gallery, el("h3", undefined, t("island.lively")), liveNote, liveRow, el("h3", undefined, t("island.position")), positions, ...along, el("h3", undefined, t("island.screen")), displays);
+    islandBlock.append(el("h3", undefined, t("island.lively")), liveNote, liveRow, el("h3", undefined, t("island.position")), positions, ...along, el("h3", undefined, t("island.screen")), displays);
     const on = prefs.sound;
     const row = el("div", "status-row");
     const toggle = button(on ? "btn-neutral" : "btn-allow", on ? t("common.turnOff") : t("common.turnOn"), () => void changeToggle(() => api.islandSetSound(!on), true));

@@ -3,6 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { button, el } from "../shared/dom";
 import { language, setLanguage, t } from "../shared/i18n";
 import { api, releaseNotesUrl } from "../shared/ipc";
+import { applyLook } from "../shared/look";
 import { mascotSvg } from "../shared/mascots";
 import { type Release, RELEASES } from "./news";
 import { opening } from "./opening";
@@ -14,6 +15,7 @@ const UPDATING_MIN_MS = 1200;
 // The prefs first: the language of every text and the mascot (#154).
 const prefs = await api.islandPrefs().catch(() => null);
 setLanguage(prefs?.language ?? "en");
+if (prefs) applyLook(prefs);
 const current = await getVersion().catch(() => null);
 const root = document.querySelector<HTMLElement>("#splash");
 const params = new URLSearchParams(window.location.search);
@@ -28,7 +30,9 @@ else if (root) {
     updated,
     mascot: prefs?.mascot ?? null,
     position: prefs?.position ?? "top",
-    sound: prefs?.sound ?? false,
+    sound: Boolean(prefs?.sound && prefs.opening_sound),
+    swap: prefs?.opening_swap ?? true,
+    still: !(prefs?.opening ?? true),
     news: releases.length > 0 ? () => void news(root, releases) : null,
   });
 }

@@ -218,7 +218,9 @@ window) and **Time to work!**.
 - **It waits for a click, a minute at most.** Then, or on **Time to work!**,
   the mascots hop, the scene shrinks toward the island, the window closes
   and the island lands with a small squash.
-- **Reduced motion:** the last frame at once, no hop and no shrinking.
+- **Reduced motion**, or the opening turned off in Personalization (the
+  screen after an update only: a manual launch then shows nothing): the last
+  frame at once, no hop and no shrinking.
 - Launches at login (`--autostart`) skip it. Rust closes the window after 10
   seconds if its page never answers, and 90 seconds after its answer
   otherwise (the page's own way out takes under 70).
@@ -358,11 +360,27 @@ window opens on the Overview.
   writing. **Create an agent** is a disabled card that says it comes in a new
   version. **Always rules** lists local rules and allows removing one or all;
   removing all requires a second click within four seconds.
-- **Island** chooses the mascot from a gallery of twenty-one, or none, turns
-  the lively mascot on or off, and sets the island's screen and position. A
-  mascot with a body of its own keeps its colors, and the island's color goes
-  to its eyes or its light (#193). A new install starts with the Sticker, saved
-  at its first launch; preferences without a pick keep the Eyes.
+- **Island** turns the lively mascot on or off, and sets the island's
+  screen and position.
+- **Personalization** (#194) is what changes the app's face:
+  - **Mascot**: a gallery of twenty-one, or none, the Sticker and the Bolt
+    in front. A mascot with a body of its own keeps its colors, and the
+    island's color goes to its eyes or its light (#193). A new install
+    starts with the Sticker, saved at its first launch; preferences without
+    a pick keep the Eyes.
+  - **Colors**: the main color, the Sticker's body and, for who wears it,
+    the bandana; each a row of ready-made colors, the app's own first, and
+    the system's color picker for any other. The main color paints the
+    brand's color everywhere (the highlights, the opening and its shades)
+    and the mascot at rest: every mascot once picked; without a pick, the
+    nine drawn in it, while the older ones rest in white as before. The
+    island stays black and each notice keeps its color. Eyes that would
+    vanish into the body (a contrast under 2.2) get a black or a white body
+    instead, and the page says so (`cortex_core::look`).
+  - **Opening**: its animation, its sound and its mascot swap, each on or
+    off. With the animation off a manual launch shows no opening, and the
+    one after an update stands still; with the swap off the followers are
+    only there to be seen.
 - **Notices & sounds** explains the four colors, each with its sound to play,
   and turns the sounds on or off.
 - **GitHub** turns the pull request pill on or off and manages its accounts

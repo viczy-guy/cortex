@@ -157,7 +157,20 @@ export interface IslandPrefs {
   language: "en" | "pt";
   /** The one picked in Settings; `null` follows the system. */
   language_choice: "en" | "pt" | null;
+  /** Personalization (#194): each color as picked, or the app's own, "#rrggbb". */
+  color_main: string;
+  color_body: string;
+  color_bandana: string;
+  /** The body as drawn: black or white when the eyes would vanish into the pick. */
+  body_shown: string;
+  main_picked: boolean;
+  /** The opening's animation, its sound and its mascot swap. */
+  opening: boolean;
+  opening_sound: boolean;
+  opening_swap: boolean;
 }
+export type LookColor = "main" | "body" | "bandana";
+export type OpeningSwitch = "animation" | "sound" | "swap";
 export const ISLAND_PREFS_EVENT = "cortex://island-prefs";
 
 /** Where the lively mascot looks (#145): sent when it changes, and once a minute while the mouse moves. */
@@ -217,6 +230,9 @@ export const api = {
   islandCutout: () => invoke<IslandCutout | null>("island_cutout"),
   islandPrefs: () => invoke<IslandPrefs>("island_prefs"),
   islandSetMascot: (mascot: Mascot) => invoke<void>("island_set_mascot", { mascot }),
+  /** `null`: the app's own color again (#194). */
+  lookSetColor: (which: LookColor, color: string | null) => invoke<void>("look_set_color", { which, color }),
+  lookSetOpening: (which: OpeningSwitch, enabled: boolean) => invoke<void>("look_set_opening", { which, enabled }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),
