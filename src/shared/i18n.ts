@@ -335,6 +335,7 @@ const en = {
   "splash.retry": "Try again",
   "splash.oops": "Oops, something got in the way.",
   "splash.whenever": "Whenever you want to try again, click below.",
+  "splash.again": "Cortex is downloading the update again, and will offer it when it is ready.",
 
   // What's new, after an update and from Settings → About (#180).
   "news.title": (version: string) => `What's new in v${version}`,
@@ -668,6 +669,7 @@ const pt: Messages = {
   "splash.retry": "Tentar novamente",
   "splash.oops": "Ops, algo atrapalhou a atualização.",
   "splash.whenever": "Quando quiser tentar novamente, clique abaixo.",
+  "splash.again": "O Cortex está baixando a atualização de novo e avisa quando ela estiver pronta.",
 
   "news.title": (version: string) => `Novidades da v${version}`,
   "news.fixes": "Correções",

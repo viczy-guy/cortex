@@ -188,8 +188,9 @@ pub async fn updates_start(
 }
 
 /// Install the downloaded update and restart; called by the update screen.
-/// A failed install keeps the package, so the screen can try again and the
-/// island keeps offering it.
+/// A failed install of a good package keeps it, so the screen can try again
+/// and the island keeps offering it; a package unusable on disk is dropped,
+/// downloaded again and offered again, for a new click.
 #[tauri::command]
 pub async fn updates_install(
     app: AppHandle,
@@ -213,15 +214,21 @@ pub async fn updates_install(
     // changed on disk since the download is refused, dropped and downloaded
     // again. Only a failed install of a good package keeps it, to retry. It
     // unpacks for a while: off the main thread, so the screen keeps moving.
-    let (update, path, result) = tauri::async_runtime::spawn_blocking(move || {
-        let result = match read_package(&path, &update) {
+    let saved = path.clone();
+    let (update, result) = match tauri::async_runtime::spawn_blocking(move || {
+        let result = match read_package(&saved, &update) {
             Err(err) => Err((false, err)),
             Ok(bytes) => update.install(&bytes).map_err(|e| (true, e.to_string())),
         };
-        (update, path, result)
+        (update, result)
     })
     .await
-    .map_err(|e| format!("Update failed: {e}"))?;
+    {
+        Ok((update, result)) => (Some(update), result),
+        // The install panicked: without this, `installing` stays set and no
+        // check ever runs again.
+        Err(e) => (None, Err((false, e.to_string()))),
+    };
     if let Err((keep, err)) = result {
         let message = format!("Update failed: {err}");
         eprintln!("cortex: {message}");
@@ -234,10 +241,12 @@ pub async fn updates_install(
         let mut inner = state.lock();
         inner.installing = false;
         let current = inner.revision == revision && inner.ready.is_none();
-        if current && keep {
+        if let (Some(update), true) = (update, current && keep) {
             inner.ready = Some((update, path));
         } else {
             let _ = std::fs::remove_file(&path);
+            // The package found next is another one: it waits for its own click.
+            inner.armed = false;
             if current {
                 inner.status.state = "error";
                 inner.status.version = None;
@@ -389,8 +398,13 @@ fn forget_package() {
     if !supported() {
         return;
     }
-    let Ok(path) = package_path() else { return };
-    let _ = std::fs::remove_file(&path);
+    if let Ok(path) = package_path() {
+        forget_package_at(&path);
+    }
+}
+
+fn forget_package_at(path: &Path) {
+    let _ = std::fs::remove_file(path);
     // A save cut short (a crash or a quit) leaves `write_private`'s temp
     // file, named after a process that is gone.
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
@@ -416,6 +430,10 @@ fn too_large_package(received: u64, announced: Option<u64>) -> bool {
 /// The saved package, whole and still carrying the signature, or why not.
 /// A file grown past the limit since is never read into memory.
 fn read_package(path: &Path, update: &Update) -> Result<Vec<u8>, String> {
+    // Opening a pipe put in its place would wait forever.
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        return Err("the saved update is missing or too large".into());
+    }
     let bytes = crate::files::read_bounded_bytes(path, MAX_PACKAGE_BYTES)
         .map_err(|e| e.to_string())?
         .ok_or("the saved update is missing or too large")?;
@@ -453,7 +471,23 @@ mod tests {
     }
 
     #[test]
-    fn a_package_past_the_limit_is_never_read_or_saved() {
+    fn forgetting_removes_the_package_and_its_cut_short_saves_only() {
+        let path = temp("forget");
+        let dir = path.parent().unwrap();
+        write_private(&path, b"package").unwrap();
+        let cut_short = dir.join(format!("{PACKAGE_FILE}.tmp-123"));
+        let neighbor = dir.join("prefs.json");
+        std::fs::write(&cut_short, b"half").unwrap();
+        std::fs::write(&neighbor, b"{}").unwrap();
+        forget_package_at(&path);
+        assert!(!path.exists());
+        assert!(!cut_short.exists());
+        assert!(neighbor.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_package_past_the_limit_is_never_read() {
         let path = temp("large");
         write_private(&path, &[1u8; 11]).unwrap();
         assert_eq!(read_bounded_bytes(&path, 10).unwrap(), None);
