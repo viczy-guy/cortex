@@ -40,8 +40,8 @@ follows [Semantic Versioning](https://semver.org).
 - **A new app icon** (#196): the Sticker, dark with a white outline and
   turquoise eyes, on turquoise. It is the same whatever mascot you pick.
 - **An icon in place of each agent's initials** (#195), across the island:
-  a burst of rays for Claude Code, a prompt for Codex, a four-pointed spark
-  for Gemini, a cell for any other agent, each on the agent's color. They are
+  a burst of rays for Claude Code, a six-petalled flower for Codex, a
+  four-pointed spark for Gemini, a cell for any other agent, each on the agent's color. They are
   Ferlo's own drawings, made to recall each maker's mark. The agent's name
   shows on hover and is read by a screen reader.
 
