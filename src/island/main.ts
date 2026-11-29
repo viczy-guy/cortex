@@ -26,6 +26,7 @@ import {
   OPENING_CLOSED_EVENT,
   OUTSIDE_CLICK_EVENT,
   type PendingApproval,
+  type PullRequest,
   type SessionView,
   type Snapshot,
   STATE_EVENT,
@@ -43,6 +44,7 @@ import { agentShort, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone,
 import { livelyMascot, onGaze, poke, react, setBusy, setLively } from "./lively";
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
+import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./reviews";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 const MAX_HEIGHT = 440;
@@ -64,6 +66,8 @@ let updates: UpdateStatus | null = null;
 let updatesError: string | null = null;
 let mascot: Mascot = "eyes";
 let position: IslandPosition = "top";
+/** It can be dragged along its edge (#184); Rust says where. */
+let draggable = true;
 let cutout: IslandCutout | null = null;
 let sound = true;
 let soundReady = false;
@@ -135,6 +139,25 @@ let atlantisNow: Watched[] = [];
 let atlantisRuns = 0;
 /** Ticks the running clocks while they are in sight (#173). */
 let clockTimer: number | undefined;
+/** Review requests that came as news: NEW in the Reviews tab until opened or seen there (#179). */
+const arrived = new Set<string>();
+/** The new ones the Reviews tab showed: once the island folds, they are not new anymore. */
+const reviewsSeen = new Set<string>();
+/** New review requests whose phrase waits for another phrase or a card to go (#179). */
+let reviewsOwed: ViewNotice[] = [];
+/** New review requests came: the pull request count hops once, when next drawn. */
+let hopReviews = false;
+/** A press on the island's edge part; past `DRAG_POINTS` it is a drag along the edge (#184). */
+let press: { x: number; y: number; id: number; dragging: boolean } | null = null;
+/** Just dropped: the pointer passing over it as it lands does not open it. */
+let droppedUntil = 0;
+/** The click that ends a drag is not a click on the island; the next press is. */
+let swallowClick = false;
+/** The latest move of a drag, sent once a frame. */
+let dragTo = { dx: 0, dy: 0 };
+let dragFrame: number | undefined;
+/** A click stays a click: a drag starts once the pointer went this far, pressed. */
+const DRAG_POINTS = 6;
 
 /**
  * No card demanding eyes and nobody looking: the island folds into the
@@ -193,6 +216,8 @@ function stopSaying(): void {
  * again) is not news; a notice that went and comes back is.
  */
 function freshGithubNotices(): ViewNotice[] {
+  // Standing already, in another account shown: not news.
+  const before = new Set(githubNow.map((n) => n.key));
   githubNow = allGithubNotices();
   const standing = new Set(githubNow.map((n) => n.key));
   for (const key of seenNotices) if (!standing.has(key)) seenNotices.delete(key);
@@ -209,15 +234,20 @@ function freshGithubNotices(): ViewNotice[] {
       // Not news, except what came while Cortex was closed: that is kept for the summary (#157).
       for (const notice of summary.notices) {
         const view = githubNotice(notice);
-        if (news?.includes(notice.key) && !seenNotices.has(view.key)) kept.set(view.key, view);
+        if (news?.includes(notice.key) && !seenNotices.has(view.key)) {
+          kept.set(view.key, view);
+          if (isReview(view)) arrived.add(view.key);
+        }
       }
       continue;
     }
     for (const notice of summary.notices) {
       const view = githubNotice(notice);
-      if (!known.has(view.key) && !seenNotices.has(view.key) && !fresh.some((f) => f.key === view.key)) fresh.push(view);
+      if (!known.has(view.key) && !before.has(view.key) && !seenNotices.has(view.key) && !fresh.some((f) => f.key === view.key)) fresh.push(view);
     }
   }
+  for (const view of fresh) if (isReview(view)) arrived.add(view.key);
+  for (const key of arrived) if (!standing.has(key)) arrived.delete(key);
   return fresh.sort((a, b) => rank(b.tone) - rank(a.tone));
 }
 
@@ -267,7 +297,8 @@ function updateTone(): void {
     summaryOwed = true;
   }
   // Only what is as urgent as the island now speaks; GitHub's ring only then.
-  const top = away ? undefined : [...spoken, ...fromGithub].sort((a, b) => rank(b.tone) - rank(a.tone))[0];
+  // A new review request always speaks (#179): after this, on its own.
+  const top = away ? undefined : [...spoken, ...fromGithub.filter((n) => !isReview(n))].sort((a, b) => rank(b.tone) - rank(a.tone))[0];
   if (soundReady && top && rank(top.tone) >= rank(tone)) {
     if (sound && fromGithub.includes(top)) playSound(top.tone);
     if (!saying || rank(top.tone) >= rank(saying.tone)) {
@@ -275,8 +306,74 @@ function updateTone(): void {
       saying = top;
     }
   }
-  // A phrase whose notice went, or that a more urgent color now covers, stops.
-  if (saying && (rank(saying.tone) < rank(tone) || !activeNotices().some((n) => n.key === saying?.key))) stopSaying();
+  if (!away && soundReady) reviewsOwed.push(...fromGithub.filter(isReview));
+  // A phrase whose notice went, or that a more urgent color now covers, stops;
+  // a review's stays its few seconds, whatever the color (#179).
+  const standing = new Set(activeNotices().map((n) => n.key));
+  if (saying && ((!isReview(saying) && !saying.batch && rank(saying.tone) < rank(tone)) || !(saying.batch ?? [saying.key]).some((key) => standing.has(key)))) stopSaying();
+  sayReviews(standing);
+}
+
+/**
+ * New review requests speak once: the blue sound and one phrase for all that
+ * came, even on an amber or red island (#179). They wait for the phrase
+ * before them, and for a card in view, to go.
+ */
+function sayReviews(standing: Set<string>): void {
+  if (reviewsOwed.length === 0 || away || saying || snapshot.approvals.some((a) => !dismissed.has(a.request_id))) return;
+  const owed = reviewsOwed.filter((n, i) => standing.has(n.key) && reviewsOwed.findIndex((m) => m.key === n.key) === i);
+  reviewsOwed = [];
+  if (owed.length === 0) return;
+  // Open, the list shows them already: the sound and the hop, no phrase.
+  if (isHidden()) saying = reviewBatch(owed, reviewPulls());
+  hopReviews = true;
+  // Under a louder sound, a moment later: a new review always rings.
+  if (sound && !playSound("blue")) window.setTimeout(() => sound && !away && playSound("blue"), 2500);
+}
+
+/** Every pull request waiting for the user's review, of every account shown, each once. */
+function reviewPulls(): Map<string, PullRequest> {
+  const pulls = new Map<string, PullRequest>();
+  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
+    for (const pull of summary.review_requests) if (!pulls.has(pull.url)) pulls.set(pull.url, pull);
+  }
+  return pulls;
+}
+
+/** The Reviews tab's rows, and how many more wait than GitHub listed. */
+function reviewsNow(): { rows: ReviewRow[]; more: number } {
+  const rows = [...reviewPulls().values()].map((pull) => {
+    const key = `github:review:${pull.url}`;
+    return { pull, key, fresh: arrived.has(key) };
+  });
+  // GitHub listed up to 20 per account; the rest are only counted.
+  let more = 0;
+  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) more += Math.max(0, summary.review_requests_total - summary.review_requests.length);
+  return { rows: reviewOrder(rows), more };
+}
+
+/** A click on a review row: it opens on GitHub, and its notice goes. */
+function openReview(row: ReviewRow): void {
+  seenNotices.add(row.key);
+  arrived.delete(row.key);
+  void api.openUrl(row.pull.url).catch(() => { /* The notice is cleared either way. */ });
+  render();
+}
+
+/** A click on a review phrase (#179): one opens its pull request; several, the Reviews tab, open until a click outside. */
+function openReviews(notice: ViewNotice): void {
+  if (!notice.batch) {
+    actOn(notice);
+    return;
+  }
+  stopSaying();
+  setPinned(true);
+  if (snapshot.approvals.length === 0) {
+    expanded = false;
+    autoExpanded = false;
+  }
+  tab = "reviews";
+  render();
 }
 
 /**
@@ -430,6 +527,7 @@ function actOn(notice: ViewNotice): void {
   if (saying?.key === notice.key) stopSaying();
   if (notice.url) {
     seenNotices.add(notice.key);
+    arrived.delete(notice.key);
     void api.openUrl(notice.url).catch(() => { /* The notice is cleared either way. */ });
     render();
     return;
@@ -468,7 +566,8 @@ function prTotals(): { reviews: number; failing: number } {
 
 /** The "+N" beside the phrase. */
 function othersStanding(): number {
-  return activeNotices().filter((n) => n.key !== saying?.key).length;
+  const said = new Set(saying?.batch ?? [saying?.key]);
+  return activeNotices().filter((n) => !said.has(n.key)).length;
 }
 
 /** Everything the folded notch shows: the same key means nothing to repaint. */
@@ -486,10 +585,86 @@ function shownTone(open: boolean): Tone | "pink" {
   return !open && !saying && showsSummary() ? "pink" : tone;
 }
 
+/** At the left or right edge the island stands (#183) and opens along it (#189); the bottom corners lie as on top. */
+const standing = (): boolean => position === "left" || position === "right";
+
+/**
+ * Press and drag the island along its edge (#184): sideways on top, up and
+ * down at the sides. It folds while it moves and Rust moves the window; a
+ * short press stays a click.
+ */
+function listenForDrags(): void {
+  const cardInView = (): boolean => snapshot.approvals.some((a) => !dismissed.has(a.request_id));
+  /** The drag ends where the pointer is: Rust moves the window there and saves it. */
+  const finish = (): void => {
+    const moved = press?.dragging === true;
+    press = null;
+    if (dragFrame !== undefined) cancelAnimationFrame(dragFrame);
+    dragFrame = undefined;
+    if (!moved) return;
+    void api.islandDrag("end", dragTo.dx, dragTo.dy).catch(() => { /* Unsaved: back where it was next launch. */ });
+    swallowClick = true;
+    droppedUntil = Date.now() + 1000;
+    render();
+  };
+  root.addEventListener("pointerdown", (event) => {
+    swallowClick = false;
+    press = null;
+    // Anywhere but a card and the list's scroll bar: hovered, the island is open by the time it is pressed.
+    const grip = event.target instanceof Element && !event.target.matches(".panel") && !event.target.closest(".card");
+    const busy = cardInView() || onboarding.phase !== "closed" || askingUpdates(updates);
+    if (event.button !== 0 || !grip || busy || !draggable) return;
+    press = { x: event.screenX, y: event.screenY, id: event.pointerId, dragging: false };
+    dragTo = { dx: 0, dy: 0 };
+  });
+  root.addEventListener("pointermove", (event) => {
+    if (!press || event.pointerId !== press.id) return;
+    // Released where the island did not hear it, or a card came to answer.
+    if ((event.buttons & 1) === 0 || cardInView()) {
+      finish();
+      return;
+    }
+    dragTo = { dx: event.screenX - press.x, dy: event.screenY - press.y };
+    if (!press.dragging) {
+      // Only along the edge: across it, the press stays a click.
+      if (Math.abs(position === "top" ? dragTo.dx : dragTo.dy) < DRAG_POINTS) return;
+      press.dragging = true;
+      root.setPointerCapture(event.pointerId);
+      void api.islandDrag("start", 0, 0).catch(() => { /* It stays where it was. */ });
+      setPinned(false);
+      window.clearTimeout(hideTimer);
+      hideTimer = undefined;
+      hovered = false;
+      expanded = false;
+      autoExpanded = false;
+      render();
+    }
+    dragFrame ??= requestAnimationFrame(() => {
+      dragFrame = undefined;
+      void api.islandDrag("move", dragTo.dx, dragTo.dy).catch(() => { /* The next move tries again. */ });
+    });
+  });
+  const release = (event: PointerEvent): void => {
+    if (!press || event.pointerId !== press.id) return;
+    if (event.type === "pointerup") dragTo = { dx: event.screenX - press.x, dy: event.screenY - press.y };
+    finish();
+  };
+  root.addEventListener("pointerup", release);
+  root.addEventListener("pointercancel", release);
+  root.addEventListener("lostpointercapture", release);
+  window.addEventListener("blur", () => finish());
+  root.addEventListener("click", (event) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }, { capture: true });
+}
+
 /** Touch the class only when it changes: any DOM change costs a repaint (#51). */
-function setClass(open: boolean): void {
+function setClass(open: boolean, folded = false): void {
   // Away, nothing turns (#51, #173): a turning ring repaints on every frame.
-  const name = `island tone-${shownTone(open)}${open ? " island--open" : ""}${cutout ? " island--cutout" : ""}${away ? " island--away" : ""}`;
+  const name = `island tone-${shownTone(open)}${open ? " island--open" : ""}${folded && standing() ? " island--standing" : ""}${cutout ? " island--cutout" : ""}${away ? " island--away" : ""}`;
   if (root.className !== name) root.className = name;
   if (root.dataset.position !== position) root.dataset.position = position;
 }
@@ -522,6 +697,8 @@ function render(): void {
     autoExpanded = false;
     // A list opened again starts on its notices and its first card (#173).
     tab = null;
+    for (const key of reviewsSeen) arrived.delete(key);
+    reviewsSeen.clear();
     focus = null;
     setPinned(false);
     setClock(false);
@@ -553,18 +730,33 @@ function render(): void {
     awayDrawn = away;
     const before = sizeBefore();
     const fade = folded === null;
-    setClass(false);
-    const node = el("div", saying || pink ? "notch notch--say" : "notch");
+    setClass(false, true);
+    const side = standing();
+    const node = el("div", side ? "side-pill" : saying || pink ? "notch notch--say" : "notch");
     const left = mascotNode();
     const totals = prTotals();
-    const right = totals.reviews > 0 || totals.failing > 0 ? [prCount(totals)] : [];
+    // Without the camera, a phrase takes the counts' place: they are drawn (and hop, #179) once it goes.
+    const counts = cutout !== null || side || !(saying || pink);
+    const right = counts && (totals.reviews > 0 || totals.failing > 0) ? [prCount(totals)] : [];
     // Atlantis running (#173): its sign beside the pull requests, a click opens its tab.
-    if (atlantisRuns > 0) right.push(atlantisSign(atlantisRuns, openFirstRun));
+    if (counts && atlantisRuns > 0) right.push(atlantisSign(atlantisRuns, openFirstRun));
     // A new notice says what happened for a few seconds, and the pink summary
     // stays until a click (#157); beside the camera, on a row under it.
     const say = saying ? sayLine(saying, othersStanding()) : pink ? awayLine(summaryNow, seeAll, dismissSummary) : [];
     let top: HTMLElement = node;
-    if (cutout) {
+    if (side) {
+      // Standing at the edge (#183): the mascot on top, the counts under it,
+      // and the phrase in a balloon beside it, in the phrase's color.
+      node.append(left, ...right);
+      top = el("div", "side-row");
+      top.append(node);
+      if (saying || pink) {
+        const balloon = el("div", "side-balloon");
+        balloon.style.setProperty("--tone", `var(--tone-${saying ? saying.tone : "pink"})`);
+        balloon.append(...say);
+        top.append(balloon);
+      }
+    } else if (cutout) {
       splitAtCamera(node, [left], right);
       if (saying || pink) {
         top = el("div");
@@ -582,16 +774,24 @@ function render(): void {
         seeAll();
         return;
       }
+      if (saying && (saying.batch || isReview(saying))) {
+        openReviews(saying);
+        return;
+      }
       acknowledge();
       setHovered(true);
     });
     folded = foldedKey();
     root.replaceChildren(top);
+    // Hovered, the bar is at least as tall as the pill: the pointer that came in stays in (#183).
+    if (side) root.style.setProperty("--stand-height", `${node.offsetHeight}px`);
     void fitWindowToContent(before, fade);
     return;
   }
   const fade = folded !== null;
   folded = null;
+  // Open over the review phrase, the list shows the Reviews tab, the new ones on top (#179).
+  if (saying && (saying.batch || isReview(saying)) && tab === null) tab = "reviews";
   // Open, the list shows every notice: no phrase on top of it.
   stopSaying();
 
@@ -613,12 +813,32 @@ function render(): void {
   const panel = panelContent();
   const before = sizeBefore();
   setClass(panel.length > 0);
-  root.replaceChildren(bar());
+  let list: HTMLElement | null = null;
   if (panel.length > 0) {
-    const node = el("div", "panel");
-    node.dataset.scroll = "panel";
-    node.append(...panel);
-    root.append(node);
+    list = el("div", "panel");
+    list.dataset.scroll = "panel";
+    list.append(...panel);
+  }
+  if (standing()) {
+    // At a side the panel comes out of the spine (#189), the wide chips over
+    // it and out of its scroll; chips alone keep the island narrow, as on top.
+    const row = el("div", "side-open");
+    row.append(spine());
+    const chips = barChips(snapshot.sessions.length);
+    if (chips.length > 0 || list) {
+      const body = el("div", "side-body");
+      if (chips.length > 0) {
+        const top = el("div", "chip-row");
+        top.append(...chips);
+        body.append(onClick(top, false));
+      }
+      if (list) body.append(list);
+      row.append(body);
+    }
+    root.replaceChildren(row);
+  } else {
+    root.replaceChildren(bar());
+    if (list) root.append(list);
   }
   root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((n) => {
     const top = scrolled.get(n.dataset.scroll ?? "");
@@ -657,7 +877,8 @@ function pokeUnlessButton(event: Event): void {
 }
 
 function prCount({ reviews, failing }: { reviews: number; failing: number }): HTMLElement {
-  const node = el("span", "pr-count");
+  const node = el("span", hopReviews && reviews > 0 ? "pr-count pr-count--hop" : "pr-count");
+  if (reviews > 0) hopReviews = false;
   const notes = [t("island.prs", reviews)];
   node.append(prIcon());
   if (reviews > 0 || failing === 0) node.append(el("span", undefined, String(reviews)));
@@ -684,6 +905,8 @@ function foldAway(): void {
 }
 
 function setHovered(inside: boolean): void {
+  // Moved by hand, it opens once the pointer comes back to it (#184).
+  if (inside && (press?.dragging || Date.now() < droppedUntil)) return;
   window.clearTimeout(hideTimer);
   hideTimer = undefined;
   if (inside) {
@@ -730,7 +953,7 @@ function splitAtCamera(node: HTMLElement, left: Element[], right: Element[]): vo
 function bar(): HTMLElement {
   const node = el("div", "bar");
   const sessions = byUrgency(snapshot.sessions, toneOf);
-  const chips = updateChips();
+  const chips = barChips(sessions.length);
   // An update chip takes the room of two tags: the bar never outgrows the window.
   // Beside the camera the right side only has room for the counter, the PR
   // count and the gear: tags stay on the left, one when "1 of N" is there too.
@@ -742,16 +965,8 @@ function bar(): HTMLElement {
   const right = tags.slice(2);
   if (sessions.length > room) right.push(el("span", "more", `+${sessions.length - room}`));
 
-  const accounts = github?.enabled ? shownAccounts(github.accounts) : [];
-  if (accounts.length > 0) {
-    const pr = button("btn-pr", "", toggle);
-    pr.append(prCount(prTotals()));
-    right.push(pr);
-  }
+  right.push(...prButton());
   if (atlantisRuns > 0) right.push(atlantisSign(atlantisRuns, openFirstRun));
-  if (hooksInstalled === false && onboarding.phase === "closed" && sessions.length === 0) {
-    chips.unshift(button("btn-chip", t("island.connect"), () => void openOnboarding()));
-  }
   // Beside the camera the chips get a row of their own below it.
   if (!cutout) right.push(...chips);
   right.push(settingsButton());
@@ -764,6 +979,39 @@ function bar(): HTMLElement {
   below.append(...chips);
   wrap.append(node, below);
   return onClick(wrap, sessions.length > 0);
+}
+
+/**
+ * Open at the left or right edge (#189): the standing pill grown along the
+ * edge, the bar's mascot, counts, tags and gear one under the other.
+ */
+function spine(): HTMLElement {
+  const node = el("div", "spine");
+  const sessions = byUrgency(snapshot.sessions, toneOf);
+  node.append(mascotNode());
+  if (snapshot.approvals.length > 1) node.append(el("span", "queue", t("island.queueShort", snapshot.approvals.length)));
+  node.append(...prButton());
+  if (atlantisRuns > 0) node.append(atlantisSign(atlantisRuns, openFirstRun));
+  for (const session of sessions.slice(0, MAX_TAGS)) node.append(agentTag(session, toneOf(session), sessionLabel(session)));
+  if (sessions.length > MAX_TAGS) node.append(el("span", "more", `+${sessions.length - MAX_TAGS}`));
+  node.append(settingsButton());
+  return onClick(node, sessions.length > 0);
+}
+
+/** The update chip, and "Connect" while no agent can reach the island. */
+function barChips(sessions: number): HTMLElement[] {
+  const chips: HTMLElement[] = updateChips();
+  if (hooksInstalled === false && onboarding.phase === "closed" && sessions === 0) {
+    chips.unshift(button("btn-chip", t("island.connect"), () => void openOnboarding()));
+  }
+  return chips;
+}
+
+function prButton(): HTMLElement[] {
+  if (!github?.enabled || shownAccounts(github.accounts).length === 0) return [];
+  const pr = button("btn-pr", "", toggle);
+  pr.append(prCount(prTotals()));
+  return [pr];
 }
 
 /**
@@ -841,16 +1089,24 @@ function panelContent(): HTMLElement[] {
     const listing = (hovered || pinned) && snapshot.approvals.length === 0;
     const notices = listing ? activeNotices() : [];
     const cards = listing ? atlantisCards() : [];
-    if (notices.length + cards.length === 0) return question;
+    const reviews = listing ? reviewsNow() : { rows: [], more: 0 };
+    const reviewCount = reviews.rows.length + reviews.more;
+    if (notices.length + cards.length + reviewCount === 0) return question;
     const rows = noticeRows(notices, { act: actOn, clearAll, plan: goToCard });
-    if (cards.length === 0) return [...question, rows];
-    const shown: Tab = tab ?? (notices.length > 0 ? "notices" : "atlantis");
+    if (cards.length + reviewCount === 0) return [...question, rows];
+    const has = (id: Tab): boolean => (id === "reviews" ? reviewCount > 0 : id === "atlantis" ? cards.length > 0 : true);
+    const shown: Tab = tab && has(tab) ? tab : notices.length > 0 ? "notices" : reviewCount > 0 ? "reviews" : "atlantis";
     const runs = cards.filter((w) => running(w.pull.plan)).length;
-    const tabs = atlantisTabs(shown, notices.length, runs, (picked) => {
+    const counts = { notices: notices.length, reviews: reviewCount > 0 ? reviewCount : null, runs: cards.length > 0 ? runs : null };
+    const tabs = atlantisTabs(shown, counts, (picked) => {
       tab = picked;
       render();
     });
     if (shown === "notices") return [...question, tabs, notices.length > 0 ? rows : el("div", "atl-empty", t("atl.empty"))];
+    if (shown === "reviews") {
+      for (const row of reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
+      return [...question, tabs, reviewRows(reviews.rows, reviews.more, openReview)];
+    }
     // A pick that left the list falls back to the first card; "" keeps them all closed.
     const open = focus === "" ? null : cards.some((w) => w.pull.url === focus) ? focus : (cards[0]?.pull.url ?? null);
     const list = el("div", "atl-cards");
@@ -1040,6 +1296,7 @@ async function installUpdate(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function start(): Promise<void> {
+  listenForDrags();
   let awayChanged = false;
   await listen<boolean>(AWAY_EVENT, ({ payload }) => {
     awayChanged = true;
@@ -1107,7 +1364,10 @@ async function start(): Promise<void> {
       if (saying) saying = saying.again();
     }
     if (!relabel && mascot === payload.mascot && position === payload.position) return;
+    draggable = payload.drags;
     mascot = payload.mascot;
+    // The camera is only on top; Rust's word on it comes apart from this one.
+    if (payload.position !== "top" && cutout) setCutout(null);
     position = payload.position;
     render();
   });
@@ -1130,7 +1390,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { ({ mascot, sound, position } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

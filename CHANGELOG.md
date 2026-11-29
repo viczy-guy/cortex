@@ -13,6 +13,54 @@ follows [Semantic Versioning](https://semver.org).
   since the download is downloaded again, and the download stops past
   256 MB. (#72)
 
+## [0.9.3] - 2026-11-27
+
+### Changed
+- **At the left and right edges the island opens as on top** (#189): the
+  standing pill grows along the edge, with the mascot, the counts, the
+  agents and the gear one under the other, and the list or the card comes
+  out beside it, in one piece. The update and Connect buttons go on top of
+  the list.
+
+## [0.9.2] - 2026-11-27
+
+### Added
+- **What's new.** After an update, "Update complete" grows into the
+  version's news: a card with a picture and a sentence for each, the fixes
+  folded, and the versions you skipped below it. It stays until **Let's get
+  to work** or the X, and never takes the keyboard; a version with fixes only
+  offers them under a small **What changed**. Settings → About → **What's
+  new** opens the same list, in the app's language. (#180)
+
+### Changed
+- **A new review request always speaks** (#179). It rings blue once and says
+  so, even when the island is amber or red; the color stays the most urgent
+  one's. Requests that come together get one phrase and one sound ("3 new
+  reviews · #1258, #1257 and #1248", or "ana asked for 3 reviews"), after a
+  more urgent phrase and once a card in view is answered, and the pull
+  request count hops.
+  - **The Reviews tab.** Beside Notices and Atlantis, every pull request
+    waiting for your review, of every account: the new ones on top, marked
+    NEW, then the one waiting the longest, with how long. A click opens it on
+    GitHub. Opening the list over the phrase shows this tab.
+  - **Each notice ringed in its color** in the list.
+- **The island stands at the left and right edges** (#183). Folded, it is a
+  standing pill: the mascot on top, the counts under it. A phrase, and the
+  pink summary, come in a balloon beside it, in the notice's color; open, the
+  panel grows from the edge as before. The bottom corners stay as they were.
+- **Drag the island along its edge** (#184): sideways on top, up and down at
+  the left and right. The drag starts once the pointer moves 6 points pressed,
+  so a click stays a click, and the island stays folded while it moves. Near
+  the middle it snaps back; only there it wraps the camera. Cortex remembers
+  where it went; another position starts in the middle, and Settings →
+  Island → Position has **Center**.
+
+### Fixed
+- Three texts in Settings read more clearly. In Portuguese, "Abrir ao ligar"
+  becomes "Abrir ao iniciar a sessão" and the updates note says the option must
+  be on; in both languages, the pink summary says that of what came while
+  Cortex was closed, only GitHub's notices are shown.
+
 ## [0.9.1] - 2026-11-26
 
 ### Changed

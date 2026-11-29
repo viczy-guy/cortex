@@ -145,6 +145,10 @@ export interface IslandScreen {
 export interface IslandPrefs {
   mascot: Mascot;
   position: IslandPosition;
+  /** Where it was dragged along its edge, 0 to 1 (#184); `null` is the middle. */
+  offset: number | null;
+  /** Whether it can be dragged there (#184). */
+  drags: boolean;
   screen: string | null;
   sound: boolean;
   /** The lively mascot (#145). */
@@ -215,6 +219,9 @@ export const api = {
   islandSetMascot: (mascot: Mascot) => invoke<void>("island_set_mascot", { mascot }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
+  islandCenter: () => invoke<void>("island_center"),
+  /** A drag along the edge (#184), in points from where it started; Rust moves the window. */
+  islandDrag: (phase: "start" | "move" | "end", dx: number, dy: number) => invoke<void>("island_drag", { phase, dx, dy }),
   islandSetScreen: (screen: string | null) => invoke<void>("island_set_screen", { screen }),
   islandSetSound: (enabled: boolean) => invoke<void>("island_set_sound", { enabled }),
   islandSetLively: (enabled: boolean) => invoke<void>("island_set_lively", { enabled }),
@@ -222,6 +229,10 @@ export const api = {
   autostartStatus: () => invoke<AutostartStatus>("autostart_status"),
   autostartSet: (enabled: boolean) => invoke<AutostartStatus>("autostart_set", { enabled }),
   splashDone: () => invoke<void>("splash_done"),
+  /** What's new (#180): the screen grows and stays until its buttons; the island appears. */
+  splashNews: (height: number) => invoke<void>("splash_news", { height }),
+  /** Settings → About → What's new (#180). */
+  newsOpen: () => invoke<void>("news_open"),
   /** The launch's opening screen is still up: the island waits (#152). */
   openingShown: () => invoke<boolean>("opening_shown"),
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
@@ -322,6 +333,10 @@ export interface PullRequest {
   checks: Checks;
   review: Review;
   plan: Plan | null;
+  /** On a review request: when the user's review was asked for (ISO 8601), when GitHub tells (#179). */
+  requested_at?: string;
+  /** And who asked for it. */
+  requested_by?: string;
 }
 /** Something on GitHub worth a notice (#131), most urgent first. */
 export interface GithubNotice {
