@@ -35,11 +35,17 @@ Checked on 29/11, in throwaway folders:
 
 ## Decision
 
-1. **Only your Enter in the island's box starts an agent.** Nothing that
-   arrives can start one or write what it is asked: not a hook event, not
-   GitHub, not Atlantis, not another agent, not a notice, a link or a file.
-   There is no timer and no automatic run. "Explain" on an Atlantis plan (#162)
-   is the same: it runs on your click, and only then.
+What the box looks like and does (its icons, the notices, the Requests tab,
+the reviewer's settings) is in `docs/SPEC.md`, "Asking from the island",
+which this record binds.
+
+1. **Only a gesture of yours in the island starts an agent.** Your Enter (or
+   the send button) in the box; your click on "Explain" under an Atlantis plan
+   (#162); and the reviewer, only if you switched it on, after a request you
+   started (12). A request waiting its turn starts when its turn comes: your
+   Enter asked for it. Nothing that arrives can start an agent or write what
+   it is asked: not a hook event, not GitHub, not Atlantis, not another agent,
+   not a notice, a link or a file. There is no timer and no run of its own.
 2. **Claude Code and the Codex, through your own CLIs and your own accounts.**
    Ferlo runs `claude -p` or `codex exec` as you would in a terminal: no API
    key, no token kept by Ferlo, your settings, your subscription.
@@ -57,53 +63,77 @@ Checked on 29/11, in throwaway folders:
    installed see the run's mark (`CORTEX_REQUEST`) and stay silent, so each
    event reaches Ferlo once, and a run shows on the island whether or not you
    connected Claude Code. The app honors a run's mark only for a run it
-   started and that still runs. Your "Always" rules apply, as today. The card
-   says "asked from the island".
+   started and that still runs (it is a same-user, best-effort mark, not an
+   authentication: the socket already admits only your own user). Your
+   "Always" rules apply, as today: a request they match gets no card. The
+   card says "asked from the island".
 5. **Codex: its own sandbox, and no asking.** Ferlo runs
-   `codex exec --sandbox workspace-write` in the folder: Codex writes there and
-   in the system's temporary folders, and has no network. In this mode it
-   cannot ask, so whatever needs more is refused: there are no cards for a
+   `codex exec --sandbox workspace-write` in the folder and sets the terms on
+   the command line, whatever your Codex settings say:
+   `approval_policy="never"` (nobody approves anything, not even Codex's own
+   reviewer), `sandbox_workspace_write.network_access=false`,
+   `sandbox_workspace_write.writable_roots=[]` and `mcp_servers={}` (your MCP
+   servers would run outside the sandbox, with nobody to ask). Codex then
+   writes in the folder and in the system's temporary folders, and has no
+   network; whatever needs more is refused, and there are no cards for a
    Codex request. The island follows its commands from the events it prints.
-6. **Only in the folder you chose.** The run's working folder is the one in the
-   box: it must exist and be a folder, given as a full path. A folder where you
-   never asked from the island before asks "Trust this folder?" first.
+6. **Only in the folder you chose, once you trusted it.** The run's working
+   folder is the one in the box: it must exist and be a folder, given as a
+   full path. Ferlo remembers the folder as the system resolves it, and checks
+   again when the request starts that it still resolves there (a link swapped
+   meanwhile fails the request). A folder where you never asked from the
+   island asks "Trust this folder?" first, and says what trusting means: that
+   folder's own agent settings take part, as the CLIs apply them with no
+   screen. For Claude Code, the folder's hooks run, and its "allow" rules apply
+   only if you trusted it in Claude Code itself; for Codex, its settings never
+   loosen the terms of 5.
 7. **No shell in between.** Ferlo starts the CLI with its arguments as a list,
    never through a shell, and writes what you asked to its standard input,
    never on its command line. The model is the agent's default or one of a
-   fixed list: Claude Code's aliases (Fable, Opus, Sonnet, Haiku), the first
-   models Codex's own catalog lists (`codex debug models`). What you write is
+   fixed list: Claude Code's aliases (Fable, Opus, Sonnet, Haiku), or the first
+   four models Codex's own catalog lists, best first (`codex debug models`);
+   the box remembers the last one of each agent. What you write is
    capped in size. Only a real executable is started: on Windows an `.exe`,
    never a script a shell would read.
 8. **Ferlo finds the CLIs, it never installs them.** It looks on the login
-   shell's `PATH`, in the known install folders and, for Claude Code, in the
-   editors' extension, and Settings shows which one it uses. With none, the box
-   says how to install it.
-9. **Limits.** Up to 3 requests at a time; a fourth waits. Every running
-   request has **Stop**. Quitting Ferlo with requests running asks first, and
-   stops them.
+   shell's `PATH` (absolute entries only, so never the chosen folder), in the
+   known install folders and, for Claude Code, in the editors' extension, and
+   Settings shows which one it uses. With none, the box says how to install
+   it.
+9. **Limits.** Up to 3 requests at a time; up to 5 more wait their turn, and
+   beyond that the box says it is busy. Every request has **Stop**: a waiting
+   one leaves the queue; a running one's whole process group is asked to end
+   and killed after 5 seconds (on Windows, its process tree), and its open card
+   goes with it. Quitting Ferlo with requests running asks first, and stops
+   them all, the ones being started too.
 10. **What Ferlo keeps.** The last 50 requests (what you asked, the folder, the
     model, when, how it ended, the final answer) in a private file in Ferlo's
     data folder. Ferlo sends nothing anywhere: the conversation goes from the
     CLI to its maker, as from a terminal, and stays where the CLI keeps its
     sessions.
 11. **"Explain" runs with no tools.** `claude -p` with `--tools ""`, no MCP
-    servers (`--strict-mcp-config`), no hooks, in an empty temporary folder,
+    servers (`--strict-mcp-config`), no hooks (`--settings` with
+    `disableAllHooks`, which outranks the folder's settings), in an empty
+    temporary folder,
     with the plan's text on standard input, capped. No warning and no
     confirmation before it (the maintainer's call on 29/11): the click is the
     request. The answer is marked "written by Claude Code · may be wrong".
 12. **The experimental reviewer only reads.** Off unless you switch it on in
     the box. When a Claude Code request that changed files ends, Ferlo runs a
     second `claude -p` in the same folder with only `Read`, `Grep` and `Glob`,
-    no hooks and no MCP servers, and hands it what changed: it cannot edit,
-    run a command or reach the network, and a read outside the folder is
-    refused. Your instruction to it changes what it comments on, never what it
-    may do. Its points come back as a card; "Ask to fix" is a new request,
-    started by your click. It uses your subscription a second time.
+    no hooks (as in 11) and no MCP servers, and hands it what changed. It
+    cannot edit, run a command or reach the network. It reads what your Claude
+    Code may read there without asking; anything else would need a
+    permission, and with no hook to answer it is refused. Your instruction to
+    it changes what it comments on, never what it may do. Its points come
+    back as a card; "Ask to fix" puts them in the box, and your Enter sends
+    them. It uses your subscription a second time.
 13. **The terminal inside Ferlo is your own shell, only on your click.** A
     click on its icon starts your login shell in a pseudo-terminal, in your
-    home folder, drawn in the island's box. Only your keys are written to it:
-    nothing that arrives (a hook event, GitHub, an agent) can type in it, and
-    it is not an agent, so it has no cards. It ends with its box, or with
+    home folder, drawn in the island's box. What reaches it is what you type
+    or paste into it, and the terminal's own replies to your shell's
+    questions about the screen; nothing that arrives (a hook event, GitHub, an
+    agent) can type in it, and it is not an agent, so it has no cards. It ends with its box, or with
     Ferlo. Its two libraries were checked before they came in: `portable-pty`
     0.9.0 (from WezTerm) and `@xterm/xterm` 6.0.0 with `@xterm/addon-fit`
     0.11.0, exact versions. On Windows that library loads `conpty.dll` by its
