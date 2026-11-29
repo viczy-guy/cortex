@@ -216,9 +216,12 @@ jobs:
         shell: bash
         run: |
           # Its name carries its version and the product's name of its time.
-          name="$(curl -fsSL "$LAST/SHA256SUMS.txt" | awk '{print $2}' | tr -d '*' | grep -F -- '${{ matrix.file }}' | grep -v '\.sig$')"
-          [ "$(printf '%s\n' "$name" | wc -l)" -eq 1 ] && [ -n "$name" ] || { echo "::error::no single ${{ matrix.file }} in the last release: $name"; exit 1; }
+          curl -fsSL -o sums.txt "$LAST/SHA256SUMS.txt"
+          line="$(tr -d '*' < sums.txt | grep -F -- '${{ matrix.file }}' | grep -v '\.sig$' || true)"
+          name="${line##* }"
+          [ -n "$name" ] && [ "$(printf '%s\n' "$line" | wc -l)" -eq 1 ] || { echo "::error::no single ${{ matrix.file }} in the last release: $line"; exit 1; }
           curl -fsSL -o "last${{ matrix.file }}" "$LAST/$name"
+          echo "${line%% *}  last${{ matrix.file }}" | sha256sum -c -
           echo "the last release's package: $name"
 
       # The first launch writes the preferences, the relay and "open at login".
@@ -256,6 +259,23 @@ jobs:
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
           ./scripts/update-test.ps1 -Installer nsis -Started
 
+      # The app's "open at login" entry is under the old name, which the
+      # uninstaller does not know: `src-tauri/windows/hooks.nsh` removes it.
+      - name: Uninstalled, it leaves what the app saved and nothing else (NSIS setup)
+        if: matrix.package == 'nsis'
+        shell: pwsh
+        run: |
+          ./scripts/close-app.ps1
+          Start-Process -Wait -FilePath "$env:LOCALAPPDATA\Ferlo\uninstall.exe" -ArgumentList '/S'
+          $failed = $false
+          function Check([bool]$ok, [string]$what) { if ($ok) { "ok    $what" } else { "::error::$what"; $script:failed = $true } }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+          Check (-not $run.Cortex -and -not $run.Ferlo) 'no "open at login" entry is left'
+          Check (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ferlo')) 'the installed apps no longer list it'
+          Check (-not (Test-Path "$env:LOCALAPPDATA\Ferlo\cortex-app.exe")) 'the app is gone'
+          Check (Test-Path "$env:LOCALAPPDATA\Cortex\prefs.json") 'what the app saved is still there'
+          if ($failed) { exit 1 }
+
       - name: Update the way the updater does (.msi)
         if: matrix.package == 'msi'
         shell: pwsh
@@ -271,16 +291,16 @@ jobs:
       - name: Install this build over it (.deb)
         if: matrix.package == 'deb'
         run: |
+          data="${XDG_DATA_HOME:-$HOME/.local/share}/cortex"
+          before="$(cd "$data" && sha256sum prefs.json rules.json)"
           sudo apt-get install -y ./out/*.deb
           dpkg-query -W -f '${Package} ${Version} ${db:Status-Abbrev}\n' cortex ferlo 2>/dev/null || true
           installed="$(dpkg-query -W -f '${Package}:${db:Status-Abbrev}\n' cortex ferlo 2>/dev/null | grep ':ii' | cut -d: -f1 | tr '\n' ' ')"
           [ "$installed" = "ferlo " ] || { echo "::error::expected one package, ferlo: got '$installed'"; exit 1; }
           ls /usr/share/applications | grep -i -E 'cortex|ferlo'
           [ ! -e /usr/share/applications/Cortex.desktop ] || { echo "::error::the old menu entry is still there"; exit 1; }
-          data="${XDG_DATA_HOME:-$HOME/.local/share}/cortex"
-          for f in prefs.json rules.json bin/cortex-hook; do
-            [ -e "$data/$f" ] || { echo "::error::what the app saved is gone: $f"; exit 1; }
-          done
+          [ -e "$data/bin/cortex-hook" ] || { echo "::error::the relay is gone"; exit 1; }
+          [ "$(cd "$data" && sha256sum prefs.json rules.json)" = "$before" ] || { echo "::error::what the app saved changed"; exit 1; }
           xvfb-run -a dbus-run-session -- scripts/smoke-test.sh /usr/bin/cortex-app
 
   sign:

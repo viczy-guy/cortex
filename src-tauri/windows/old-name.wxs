@@ -3,18 +3,27 @@
   The app was called Cortex up to 0.10. An upgrade leaves the shortcuts where
   they are (the installer's own choice, so that what the user pinned survives)
   and writes the new ones under the new name: the old ones would stay in the
-  Start menu and on the desktop, opening nothing (#85). This removes them.
+  Start menu, on the desktop and in the old install folder, opening nothing
+  (#85). An upgrade removes them; a first install leaves alone whatever else
+  is called Cortex on the machine.
+  shortcut: runs on every upgrade, also from Ferlo to Ferlo; drop this file once nobody is on 0.10 or older.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
     <DirectoryRef Id="ProgramMenuFolder">
       <Directory Id="OldNameProgramsFolder" Name="Cortex" />
     </DirectoryRef>
+    <DirectoryRef Id="ProgramFiles64Folder">
+      <Directory Id="OldNameInstallFolder" Name="Cortex" />
+    </DirectoryRef>
     <DirectoryRef Id="OldNameProgramsFolder">
       <Component Id="OldNameShortcuts" Guid="C4E6AEC4-3E76-4E85-9287-86B832398AB0">
+        <Condition>WIX_UPGRADE_DETECTED</Condition>
         <RemoveFile Id="OldNameStartMenuShortcut" Name="Cortex.lnk" On="install" />
         <RemoveFolder Id="OldNameProgramsFolderRemoval" On="install" />
         <RemoveFile Id="OldNameDesktopShortcut" Directory="DesktopFolder" Name="Cortex.lnk" On="install" />
+        <RemoveFile Id="OldNameUninstallShortcut" Directory="OldNameInstallFolder" Name="Uninstall Cortex.lnk" On="install" />
+        <RemoveFolder Id="OldNameInstallFolderRemoval" Directory="OldNameInstallFolder" On="install" />
         <RegistryValue Root="HKCU" Key="Software\github\Ferlo" Name="Old name removed" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>

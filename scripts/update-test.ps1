@@ -40,6 +40,8 @@ if ($Installer -eq 'nsis') {
 Check (Test-Path "$new\cortex-app.exe") "the app is in $new"
 Check (-not (Test-Path "$old\cortex-app.exe")) "no app is left in $old"
 Check (-not (Test-Path "$old\uninstall.exe")) "no uninstaller is left in $old"
+# The setup's old folder stays: the app's data lives in it.
+if ($Installer -eq 'msi') { Check (-not (Test-Path $old)) "the old install folder is gone: $old" }
 
 # The old install was a silent one, which puts a shortcut on the desktop too.
 $links = Get-ChildItem ($places | ForEach-Object { [Environment]::GetFolderPath($_) }) -Recurse -Filter *.lnk -ErrorAction SilentlyContinue |

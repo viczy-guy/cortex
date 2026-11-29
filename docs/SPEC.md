@@ -15,7 +15,7 @@ install first, by its own uninstaller, then puts back its shortcuts and its
 "open at login" entry (`src-tauri/windows/`); the `.deb` and the `.rpm`
 replace the `cortex` package. On macOS the updater swaps the app's contents
 in place, so an updated app keeps the folder name `Cortex.app` until it is
-installed again. What other programs point at still says Cortex: the app's
+deleted and installed again. What other programs point at still says Cortex: the app's
 identifier, the data folder, the relay in the agents' hooks, the socket, the
 entry that opens it at login. This document, the code and the repository say
 Cortex until those move, each with its migration.

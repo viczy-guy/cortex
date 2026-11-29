@@ -25,21 +25,28 @@ Var OldAtLogin
     StrCpy $OldInstallDir $OldInstallDir -1 1
   ${EndIf}
   ${If} $OldInstallDir != ""
-  ${AndIf} ${FileExists} "$OldInstallDir\uninstall.exe"
     StrCpy $OldOnDesktop 0
     ${If} ${FileExists} "$DESKTOP\${OLD_NAME}.lnk"
       StrCpy $OldOnDesktop 1
     ${EndIf}
     ReadRegStr $OldAtLogin HKCU "${RUN_KEY}" "${OLD_NAME}"
-    ; `_?=` makes it run in place, so that this waits for it; it then cannot
-    ; delete itself.
-    ExecWait '"$OldInstallDir\uninstall.exe" /S _?=$OldInstallDir'
-    Delete "$OldInstallDir\uninstall.exe"
-    ; Only if nothing was saved there: the app's own files live in this folder.
-    RMDir "$OldInstallDir"
-    DeleteRegKey SHCTX "${MANUKEY}\${OLD_NAME}"
-  ${Else}
-    StrCpy $OldInstallDir ""
+    ${If} ${FileExists} "$OldInstallDir\uninstall.exe"
+      ; `_?=` makes it run in place, so that this waits for it; it then cannot
+      ; delete itself.
+      ExecWait '"$OldInstallDir\uninstall.exe" /S _?=$OldInstallDir' $0
+      ; One that did not finish keeps its uninstaller: the old app stays in
+      ; the installed apps, removable, and the next update tries again.
+      ${If} $0 = 0
+        Delete "$OldInstallDir\uninstall.exe"
+        ; Only if nothing was saved there: the app's own files live in this folder.
+        RMDir "$OldInstallDir"
+        DeleteRegKey SHCTX "${MANUKEY}\${OLD_NAME}"
+      ${EndIf}
+    ${Else}
+      ; Nothing can remove it any more: its line in the installed apps would
+      ; only mislead, and in this same folder it would uninstall the new app.
+      DeleteRegKey SHCTX "${OLD_UNINSTKEY}"
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -56,5 +63,13 @@ Var OldAtLogin
     ${If} $OldAtLogin != ""
       WriteRegStr HKCU "${RUN_KEY}" "${OLD_NAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --autostart'
     ${EndIf}
+  ${EndIf}
+!macroend
+
+; The uninstaller removes the "open at login" entry named after the product,
+; and the app's is still under the old name.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    DeleteRegValue HKCU "${RUN_KEY}" "${OLD_NAME}"
   ${EndIf}
 !macroend
