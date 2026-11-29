@@ -13,8 +13,9 @@ follows [Semantic Versioning](https://semver.org).
   macOS. An update from Cortex leaves one app, with your preferences, your
   rules and your hooks as they were. On Windows, pin it to the taskbar again
   if you had it there. On macOS the updated app renames its own folder from
-  `Cortex.app` to `Ferlo.app` the first time it starts; if you kept it in the
-  Dock and the icon stops working, drag `Ferlo.app` there again. On Linux
+  `Cortex.app` to `Ferlo.app` the first time it starts, where it is allowed
+  to and no `Ferlo.app` is already there; if you kept it in the Dock and the
+  icon stops working, drag `Ferlo.app` there again. On Linux
   the `.deb` and the `.rpm` replace the `cortex` package.
 
 ## [0.10.0] - 2026-11-29

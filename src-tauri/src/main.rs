@@ -796,15 +796,21 @@ fn take_the_new_name() {
         return;
     }
     let moved = format!("{new}{}", &exe[old.len()..]);
-    match std::process::Command::new(moved)
-        .args(std::env::args_os().skip(1))
-        .spawn()
+    // In a process group of its own: opened at login, this copy is a launchd
+    // job, and launchd kills what is left of a job's group when the job exits.
+    match std::os::unix::process::CommandExt::process_group(
+        std::process::Command::new(moved).args(std::env::args_os().skip(1)),
+        0,
+    )
+    .spawn()
     {
         Ok(_) => std::process::exit(0),
         Err(err) => {
             eprintln!("cortex: not started from {new}: {err}");
             // Back where the system's entries point.
-            let _ = std::fs::rename(&new, old);
+            if let Err(err) = std::fs::rename(&new, old) {
+                eprintln!("cortex: {new} not renamed back: {err}");
+            }
         }
     }
 }
