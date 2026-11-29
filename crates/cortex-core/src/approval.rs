@@ -46,6 +46,21 @@ pub struct PendingApproval {
     /// this request — the UI then offers no "Always" at all.
     pub always_rule: Option<AlwaysRule>,
     pub created_ms: u64,
+    /// The request asked from the island it belongs to (ADR 0006): the card
+    /// says so, waits [`CARD_WAIT_MS`](crate::requests::CARD_WAIT_MS) and,
+    /// unanswered, is a "no" (there is no terminal to ask in).
+    pub request: Option<String>,
+}
+
+impl PendingApproval {
+    /// How long the card waits for the user.
+    pub fn ttl_ms(&self) -> u64 {
+        if self.request.is_some() {
+            crate::requests::CARD_WAIT_MS
+        } else {
+            PENDING_TTL_MS
+        }
+    }
 }
 
 /// One question of an `AskUserQuestion` request, validated for display.
@@ -230,6 +245,7 @@ impl ApprovalQueue {
             diff_hidden,
             always_rule,
             created_ms: now_ms,
+            request: ev.request.clone(),
         };
         self.pending.insert(request_id, approval.clone());
         Registered::Card(Box::new(approval))
@@ -254,13 +270,14 @@ impl ApprovalQueue {
         Some(approval)
     }
 
-    /// Expire pending requests older than [`PENDING_TTL_MS`]. Returns the
-    /// expired requests (the caller answers `Ask` for each).
+    /// Expire pending requests older than their [`ttl_ms`](PendingApproval::ttl_ms).
+    /// Returns the expired requests (the caller answers each: `Ask`, or `Deny`
+    /// for a request asked from the island).
     pub fn expire(&mut self, now_ms: u64) -> Vec<PendingApproval> {
         let expired_ids: Vec<String> = self
             .pending
             .iter()
-            .filter(|(_, p)| now_ms.saturating_sub(p.created_ms) >= PENDING_TTL_MS)
+            .filter(|(_, p)| now_ms.saturating_sub(p.created_ms) >= p.ttl_ms())
             .map(|(id, _)| id.clone())
             .collect();
         expired_ids
@@ -271,8 +288,10 @@ impl ApprovalQueue {
 
     /// When [`expire`](Self::expire) will next have something to return.
     pub fn next_expiry_ms(&self) -> Option<u64> {
-        let oldest = self.pending.values().map(|p| p.created_ms).min()?;
-        Some(oldest.saturating_add(PENDING_TTL_MS))
+        self.pending
+            .values()
+            .map(|p| p.created_ms.saturating_add(p.ttl_ms()))
+            .min()
     }
 
     pub fn pending(&self) -> Vec<&PendingApproval> {
@@ -895,6 +914,26 @@ mod tests {
         assert_eq!(expired[0].request_id, "r1");
         // Expired means gone: a late click resolves nothing.
         assert!(q.take("r1").is_none());
+    }
+
+    #[test]
+    fn a_card_of_a_request_from_the_island_waits_nine_minutes() {
+        let mut q = ApprovalQueue::new();
+        let mut asked = bash_event("cargo test");
+        asked.request = Some("0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d".into());
+        q.register(&asked, "island".into(), 0);
+        q.register(&bash_event("ls"), "terminal".into(), 0);
+        assert_eq!(q.next_expiry_ms(), Some(PENDING_TTL_MS));
+        let expired = q.expire(PENDING_TTL_MS);
+        assert_eq!(expired.len(), 1);
+        assert_eq!(expired[0].request_id, "terminal");
+        assert_eq!(q.next_expiry_ms(), Some(crate::requests::CARD_WAIT_MS));
+        assert!(q.expire(crate::requests::CARD_WAIT_MS - 1).is_empty());
+        let expired = q.expire(crate::requests::CARD_WAIT_MS);
+        assert_eq!(
+            expired[0].request.as_deref(),
+            Some("0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d")
+        );
     }
 
     #[test]

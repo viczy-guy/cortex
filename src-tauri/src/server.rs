@@ -99,9 +99,10 @@ where
         if line.trim().is_empty() {
             continue;
         }
-        let Ok(event) = HookEvent::parse(&line) else {
+        let Ok(mut event) = HookEvent::parse(&line) else {
             continue;
         };
+        app.state::<AppState>().check_request(&mut event);
 
         if event.is_blocking() {
             let request_id = next_request_id();
@@ -110,11 +111,22 @@ where
             let blocking = state.register_blocking(&event, request_id.clone());
             emit_state(&app);
 
-            let ask = || DecisionResponse::new(Decision::Ask);
+            // A request asked from the island has no terminal to fall back on:
+            // its card waits 9 minutes and, unanswered, is a "no" (ADR 0006).
+            let island = event.request.clone();
+            let (guard_after, fallback) = match island {
+                Some(_) => (
+                    Duration::from_millis(cortex_core::requests::CARD_WAIT_MS)
+                        + Duration::from_secs(5),
+                    Decision::Deny,
+                ),
+                None => (DECISION_GUARD, Decision::Ask),
+            };
+            let ask = || DecisionResponse::new(fallback);
             let response = match blocking {
                 Blocking::Immediate(response) => response,
                 Blocking::Wait(mut rx) => {
-                    let guard = tokio::time::sleep(DECISION_GUARD);
+                    let guard = tokio::time::sleep(guard_after);
                     tokio::pin!(guard);
                     loop {
                         tokio::select! {
@@ -132,7 +144,10 @@ where
                                 }
                             },
                             _ = &mut guard => {
-                                app.state::<AppState>().cancel(&request_id);
+                                let dropped = app.state::<AppState>().cancel(&request_id);
+                                if let (true, Some(request)) = (dropped, &island) {
+                                    crate::requests::unanswered(&app, request);
+                                }
                                 break ask();
                             }
                         }
@@ -158,9 +173,12 @@ where
 pub async fn janitor(app: AppHandle) {
     loop {
         let state = app.state::<AppState>();
-        let (changed, next_due_ms) = state.sweep();
+        let (changed, next_due_ms, unanswered) = state.sweep();
         if changed {
             emit_state(&app);
+        }
+        for request in unanswered {
+            crate::requests::unanswered(&app, &request);
         }
         match next_due_ms {
             None => state.janitor.notified().await,

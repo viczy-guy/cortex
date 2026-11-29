@@ -17,6 +17,7 @@ const TIMEOUT_FAST: u64 = 5;
 /// stay above the relay's own wait (`DECISION_TIMEOUT` in cortex-hook, 110 s).
 const TIMEOUT_BLOCKING: u64 = 120;
 
+#[derive(Clone, Copy)]
 struct HookSpec {
     event: &'static str,
     /// Tool events take a matcher; lifecycle events must not.
@@ -110,6 +111,34 @@ impl std::fmt::Display for MergeError {
 /// The shell command for a hook binary path (quoted: paths contain spaces).
 pub fn command_for(hook_path: &str) -> String {
     format!("\"{hook_path}\"")
+}
+
+/// The hook timeout Ferlo gives Claude Code for a request's permission (ADR
+/// 0006): above the relay's own wait for the card (9 minutes).
+pub const REQUEST_TIMEOUT: u64 = 600;
+
+/// The settings Ferlo hands `claude -p --settings` for a request asked from
+/// the island: the installer's hooks, calling `hook_command` (the relay with
+/// the request's id), a permission waiting up to [`REQUEST_TIMEOUT`]. The
+/// hooks you installed see the run's mark and stay silent, so each event
+/// reaches Ferlo once, installed or not.
+pub fn request_settings(hook_command: &str) -> Value {
+    let hooks: Map<String, Value> = SPECS
+        .iter()
+        .map(|spec| {
+            let timeout = if spec.event == "PermissionRequest" {
+                REQUEST_TIMEOUT
+            } else {
+                spec.timeout
+            };
+            let spec = HookSpec { timeout, ..*spec };
+            (
+                spec.event.to_owned(),
+                Value::Array(vec![new_group(&spec, hook_command)]),
+            )
+        })
+        .collect();
+    serde_json::json!({ "hooks": hooks })
 }
 
 /// Return `settings` with Cortex hooks merged in.
@@ -267,6 +296,27 @@ mod tests {
     use super::*;
 
     const CMD: &str = "\"/home/u/.local/share/cortex/bin/cortex-hook\"";
+
+    #[test]
+    fn a_request_gets_every_hook_and_a_permission_waits_longer_than_the_card() {
+        let settings = request_settings(
+            "\"/d/bin/cortex-hook\" --request 0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d",
+        );
+        let hooks = settings["hooks"].as_object().unwrap();
+        assert_eq!(hooks.len(), SPECS.len());
+        let entry = |event: &str| hooks[event][0]["hooks"][0].clone();
+        assert_eq!(entry("PermissionRequest")["timeout"], REQUEST_TIMEOUT);
+        const { assert!(REQUEST_TIMEOUT * 1000 > crate::requests::CARD_WAIT_MS) };
+        assert_eq!(entry("Stop")["timeout"], TIMEOUT_FAST);
+        assert_eq!(hooks["PreToolUse"][0]["matcher"], "*");
+        assert!(hooks["Stop"][0].get("matcher").is_none());
+        assert!(entry("SessionStart")["command"]
+            .as_str()
+            .unwrap()
+            .ends_with("--request 0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d"));
+        // Nothing else: no permission mode, no allowed tools.
+        assert_eq!(settings.as_object().unwrap().len(), 1);
+    }
 
     #[test]
     fn installs_into_empty_settings() {

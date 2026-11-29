@@ -11,6 +11,7 @@ mod github;
 mod hooks;
 mod language;
 mod prefs;
+mod requests;
 mod rules;
 mod server;
 mod state;
@@ -847,6 +848,7 @@ fn main() {
     builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::with_rules(rules::load()))
+        .manage(requests::RequestsState::load())
         .manage(updates::UpdateState::new(prefs.updates))
         .manage(github::GithubState::new(prefs))
         .manage(Mutex::new(IslandPlacement {
@@ -907,7 +909,11 @@ fn main() {
             hooks_preview,
             hooks_install,
             hooks_uninstall_preview,
-            hooks_uninstall
+            hooks_uninstall,
+            requests::requests_view,
+            requests::requests_start,
+            requests::requests_trust,
+            requests::requests_stop
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -1012,6 +1018,9 @@ fn main() {
             if std::env::var_os("CORTEX_DEV_OPEN_SETTINGS").is_some() {
                 spawn_open_settings(handle.clone(), false);
             }
+            // Dev aid: a request asked at launch, for checks without a click.
+            #[cfg(debug_assertions)]
+            requests::dev_ask(&handle);
 
             tauri::async_runtime::spawn(github::poller(handle.clone()));
             tauri::async_runtime::spawn(updates::checker(handle.clone()));
@@ -1026,6 +1035,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Cortex")
         .run(|app, event| {
+            // Requests asked from the island end with Ferlo (ADR 0006).
+            if let tauri::RunEvent::Exit = event {
+                requests::stop_all(app);
+            }
             // Opening Cortex while it runs: show Settings, and make sure the
             // island is really drawn (#115).
             #[cfg(target_os = "macos")]
@@ -1033,7 +1046,5 @@ fn main() {
                 spawn_open_settings(app.clone(), false);
                 check_island(app.clone(), std::time::Duration::ZERO);
             }
-            #[cfg(not(target_os = "macos"))]
-            let _ = (app, event);
         });
 }

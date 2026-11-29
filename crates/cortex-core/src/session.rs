@@ -67,6 +67,8 @@ pub struct Session {
     pub cwd: Option<String>,
     pub started_at_ms: u64,
     pub last_event_ms: u64,
+    /// Asked from the island (ADR 0006): the request it runs for.
+    pub request: Option<String>,
 }
 
 impl Session {
@@ -81,6 +83,7 @@ impl Session {
             cwd: None,
             started_at_ms: now_ms,
             last_event_ms: now_ms,
+            request: None,
         }
     }
 
@@ -149,6 +152,9 @@ impl SessionBoard {
         session.last_event_ms = now_ms;
         if let Some(cwd) = &ev.cwd {
             session.cwd = Some(cwd.clone());
+        }
+        if let Some(request) = &ev.request {
+            session.request.get_or_insert_with(|| request.clone());
         }
 
         match &ev.kind {

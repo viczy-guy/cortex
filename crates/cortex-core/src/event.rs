@@ -90,6 +90,10 @@ pub struct HookEvent {
     pub message: Option<String>,
     /// Current working directory of the session, when the agent sends one.
     pub cwd: Option<String>,
+    /// The request asked from the island this event belongs to (ADR 0006),
+    /// as the relay of a run Ferlo started marks it. Only a well-formed id is
+    /// kept; the app then honors only the ids it started itself.
+    pub request: Option<String>,
 }
 
 /// Why an event line was rejected.
@@ -155,6 +159,7 @@ impl HookEvent {
             prompt: get_str("prompt"),
             message: get_str("message"),
             cwd: get_str("cwd"),
+            request: get_str("cortex_request").filter(|id| crate::requests::is_request_id(id)),
         })
     }
 
@@ -180,6 +185,22 @@ mod tests {
         assert_eq!(ev.kind, EventKind::Stop);
         assert_eq!(ev.session_id, "s1");
         assert_eq!(ev.agent.as_str(), DEFAULT_AGENT);
+    }
+
+    #[test]
+    fn only_a_well_formed_request_mark_is_kept() {
+        let id = "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d";
+        let marked =
+            format!(r#"{{"hook_event_name":"Stop","session_id":"s","cortex_request":"{id}"}}"#);
+        assert_eq!(
+            HookEvent::parse(&marked).unwrap().request.as_deref(),
+            Some(id)
+        );
+        for bad in [r#""x""#, "3", r#""0B5A7C1E-3F2D-4A6B-8C9D-0E1F2A3B4C5D""#] {
+            let line =
+                format!(r#"{{"hook_event_name":"Stop","session_id":"s","cortex_request":{bad}}}"#);
+            assert_eq!(HookEvent::parse(&line).unwrap().request, None, "{bad}");
+        }
     }
 
     #[test]

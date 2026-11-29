@@ -52,6 +52,10 @@ const COMMANDS: &[&str] = &[
     "updates_set_enabled",
     "updates_start",
     "updates_install",
+    "requests_view",
+    "requests_start",
+    "requests_trust",
+    "requests_stop",
 ];
 
 fn main() {

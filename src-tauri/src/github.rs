@@ -210,7 +210,7 @@ fn detail(s: &str) -> String {
         .take(200)
         .collect()
 }
-fn no_console(command: &mut Command) {
+pub(crate) fn no_console(command: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
