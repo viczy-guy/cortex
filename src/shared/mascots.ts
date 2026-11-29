@@ -51,9 +51,10 @@ interface Design {
 const r = (x: number, y: number, width: number, height: number, rx: number): Record<string, number> => ({ x, y, width, height, rx });
 const c = (cx: number, cy: number, radius: number): Record<string, number> => ({ cx, cy, r: radius });
 
-const INK = "#0b0d11";
-const WHITE = "#f5f6fa";
-const BANDANA = "#fb7a59";
+// From `tokens.css`: `var()` is read in an SVG presentation attribute as in a style.
+const INK = "var(--mascot-ink)";
+const WHITE = "var(--mascot-white)";
+const BANDANA = "var(--mascot-bandana)";
 /** The sticker's body, filled and then outlined: the bandana goes between the two. */
 const STICKER_FILL: Shape = ["c", "rect", { ...r(12.3, 1.2, 15.4, 21.6, 7.7), fill: INK }];
 const STICKER_EDGE: Shape = ["c", "rect", { ...r(12.3, 1.2, 15.4, 21.6, 7.7), fill: "none", stroke: WHITE, "stroke-width": 1.7 }];
@@ -78,7 +79,8 @@ const DESIGNS: Record<Exclude<Mascot, "none">, Design> = {
   // The bolt slides in the island's color; the keeper it locks into stays steel.
   bolt: {
     shapes: [
-      ["c", "rect", { ...r(33.3, 4, 5.3, 17.3, 2), fill: "#4a5162" }],
+      // Its top stays under the sleeping "z".
+      ["c", "rect", { ...r(33.3, 6, 5.3, 13.4, 2), fill: "var(--mascot-steel)" }],
       ["f", "rect", r(8, 1.3, 5.3, 9.3, 2.65)],
       ["f", "rect", r(4, 6.7, 29.3, 12, 6)],
       ["h", "rect", r(17.3, 9.4, 2.7, 6.6, 1.35)],
@@ -90,9 +92,9 @@ const DESIGNS: Record<Exclude<Mascot, "none">, Design> = {
   },
   ferret: {
     shapes: [
-      ["c", "circle", { ...c(8, 5.3, 4), fill: "#a07a5e" }],
-      ["c", "circle", { ...c(32, 5.3, 4), fill: "#a07a5e" }],
-      ["c", "rect", { ...r(4, 5.3, 32, 14.7, 7.35), fill: "#6b4d3a" }],
+      ["c", "circle", { ...c(8, 5.3, 4), fill: "var(--mascot-fur-light)" }],
+      ["c", "circle", { ...c(32, 5.3, 4), fill: "var(--mascot-fur-light)" }],
+      ["c", "rect", { ...r(4, 5.3, 32, 14.7, 7.35), fill: "var(--mascot-fur)" }],
       ["f", "rect", r(12.7, 8, 4, 9.3, 2)],
       ["f", "rect", r(23.3, 8, 4, 9.3, 2)],
     ],

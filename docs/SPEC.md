@@ -336,8 +336,8 @@ window opens on the Overview.
 - **Island** chooses the mascot from a gallery of twenty-one, or none, turns
   the lively mascot on or off, and sets the island's screen and position. A
   mascot with a body of its own keeps its colors, and the island's color goes
-  to its eyes or its light (#193). A new install starts with the Sticker;
-  preferences from before 0.10.0 without a pick keep the Eyes.
+  to its eyes or its light (#193). A new install starts with the Sticker, saved
+  at its first launch; preferences without a pick keep the Eyes.
 - **Notices & sounds** explains the four colors, each with its sound to play,
   and turns the sounds on or off.
 - **GitHub** turns the pull request pill on or off and manages its accounts

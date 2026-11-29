@@ -748,13 +748,15 @@ fn main() {
     let builder = builder.plugin(tauri_nspanel::init());
 
     let mut prefs = prefs::load();
-    // True only for preferences read from a valid file, so the save is safe.
-    if cortex_core::prefs::keeps_old_mascot(&prefs) {
-        let old = cortex_core::prefs::OLD_DEFAULT_MASCOT;
-        prefs.mascot = Some(old.into());
-        if let Err(err) = prefs::update(|p| p.mascot = Some(old.into())) {
-            eprintln!("cortex: {err}");
-        }
+    // A new install starts with the Sticker (#193), saved below with its
+    // version; preferences without a pick are older, and keep the Eyes.
+    let new_install = prefs.mascot.is_none()
+        && cortex_core::autostart::is_first_launch(
+            prefs.last_version.as_deref(),
+            prefs.launch_at_login,
+        );
+    if new_install {
+        prefs.mascot = Some(cortex_core::prefs::NEW_INSTALL_MASCOT.into());
     }
     let island = prefs::IslandPrefs::from(&prefs);
     gaze::set_lively(&prefs);
@@ -858,7 +860,12 @@ fn main() {
                 );
             if last_version.as_deref() != Some(version.as_str()) && prefs_valid {
                 let saved = version.clone();
-                if let Err(err) = prefs::update(|p| p.last_version = Some(saved)) {
+                if let Err(err) = prefs::update(|p| {
+                    p.last_version = Some(saved);
+                    if new_install && p.mascot.is_none() {
+                        p.mascot = Some(cortex_core::prefs::NEW_INSTALL_MASCOT.into());
+                    }
+                }) {
                     eprintln!("cortex: {err}");
                     // Unsaved, every launch would be the first one.
                     first_launch = false;
