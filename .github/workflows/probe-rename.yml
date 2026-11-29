@@ -105,7 +105,10 @@ jobs:
         run: |
           ./scripts/probe-close.ps1
           # /P passive, /R start the app again, /UPDATE: what the updater passes.
-          $p = Start-Process -Wait -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/R', '/UPDATE'
+          # Not -Wait: that also waits for the app the installer starts.
+          $p = Start-Process -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/R', '/UPDATE'
+          $null = $p.Handle
+          $p.WaitForExit()
           "installer exit code: $($p.ExitCode)"
           exit $p.ExitCode
 
@@ -117,7 +120,10 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/probe-close.ps1
-          $p = Start-Process -Wait -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/R', '/UPDATE'
+          # Not -Wait: that also waits for the app the installer starts.
+          $p = Start-Process -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/R', '/UPDATE'
+          $null = $p.Handle
+          $p.WaitForExit()
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
           ./scripts/probe-rename.ps1 -Installer nsis -Started
 
