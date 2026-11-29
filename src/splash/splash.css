@@ -198,7 +198,7 @@ details.news-fixes, details.news-version {
 
 .opening :is(.world, .sky, .cast, .fly, .white, .brand) { position: absolute; inset: 0; }
 .opening svg { display: block; }
-.opening .sky { opacity: 0; overflow: hidden; background: linear-gradient(#6ebcf2, #d6efff 62%); }
+.opening .sky { opacity: 0; overflow: hidden; background: linear-gradient(var(--opening-sky), var(--opening-sky-low) 62%); }
 .opening .brand {
   background: var(--brand) radial-gradient(color-mix(in srgb, var(--brand) 80%, #000) 1.6px, transparent 1.8px) 0 0 / 14px 14px;
   clip-path: circle(0 at 50% 64%);
@@ -208,32 +208,29 @@ details.news-fixes, details.news-version {
 .opening :is(.fly, .white) { pointer-events: none; }
 .opening .obj { position: absolute; left: 230px; top: 190px; width: 0; height: 0; opacity: 0; }
 .opening :is(.obj, .puff, .ufo) svg { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); }
-.opening .dash { position: absolute; left: 50%; top: 190px; width: 10px; height: 26px; margin-left: -5px; border-radius: 3px; background: #fff; transform-origin: 50% 0; opacity: 0; }
+.opening .dash { position: absolute; left: 50%; top: 190px; width: 10px; height: 26px; margin-left: -5px; border-radius: 3px; background: var(--opening-paper); transform-origin: 50% 0; opacity: 0; }
 .opening :is(.puff, .ufo) { position: absolute; left: 230px; top: 150px; width: 0; height: 0; opacity: 0; }
 .opening .ufo { filter: drop-shadow(4px 4px 0 rgba(0, 0, 0, 0.25)); }
-.opening .white { background: #fff; opacity: 0; }
+.opening .white { background: var(--opening-paper); opacity: 0; }
 .opening:is(.rest, .upd) .fly { display: none; }
-.opening .ring { position: absolute; left: 50%; top: 140px; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 5px solid #fff; border-radius: 50%; opacity: 0; }
+.opening .ring { position: absolute; left: 50%; top: 140px; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 5px solid var(--opening-paper); border-radius: 50%; opacity: 0; }
 
 .opening .cast { pointer-events: none; }
 .opening .lead { position: absolute; left: 50%; top: 72px; z-index: 2; width: 150px; height: 150px; margin-left: -75px; opacity: 0; transform-origin: 50% 88%; filter: drop-shadow(5px 5px 0 var(--shade)); }
-.opening .fol { position: absolute; top: 150px; width: 52px; height: 52px; margin-left: -26px; padding: 0; border: 0; background: none; cursor: pointer; opacity: 0; transform-origin: 50% 88%; filter: drop-shadow(3px 3px 0 var(--shade-deep)); pointer-events: auto; }
+.opening .fol { position: absolute; top: 150px; width: 52px; height: 52px; margin-left: -26px; padding: 0; border: 0; background: none; cursor: pointer; opacity: 0; transform-origin: 50% 88%; filter: drop-shadow(3px 3px 0 var(--shade-deep)); }
 .opening :is(.fol, .lead) svg { width: 100%; height: 100%; }
-.opening .fol svg { transition: transform 0.12s; }
-.opening .fol:hover svg { transform: translateY(-5px) scale(1.08); }
-.opening .fol:focus-visible { outline: 3px solid #fff; outline-offset: 2px; border-radius: 12px; }
+.opening.rest .fol { pointer-events: auto; }
+.opening .fol:focus-visible { outline: 3px solid var(--opening-paper); outline-offset: 2px; border-radius: 12px; }
 .opening .eyes { transform-box: fill-box; transform-origin: center; }
 
-.opening .bubble { position: absolute; left: 50%; top: 12px; z-index: 3; transform: translateX(-50%); padding: 6px 14px; border: 3px solid var(--mascot-ink); border-radius: 16px; background: #fff; box-shadow: 4px 4px 0 var(--shade); color: var(--mascot-ink); font: 800 15px var(--font); white-space: nowrap; opacity: 0; }
-.opening .bubble::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 12px; height: 12px; margin-left: -6px; border: solid var(--mascot-ink); border-width: 0 3px 3px 0; background: #fff; transform: rotate(45deg); }
-.opening .hint { position: absolute; left: 0; right: 0; top: 214px; margin: 0; color: rgba(255, 255, 255, 0.92); font: 600 11.5px var(--font); text-align: center; opacity: 0; }
+.opening .bubble { position: absolute; left: 50%; top: 12px; z-index: 3; transform: translateX(-50%); padding: 6px 14px; border: 3px solid var(--mascot-ink); border-radius: 16px; background: var(--opening-paper); box-shadow: 4px 4px 0 var(--shade); color: var(--mascot-ink); font: 800 15px var(--font); white-space: nowrap; opacity: 0; }
+.opening .bubble::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 12px; height: 12px; margin-left: -6px; border: solid var(--mascot-ink); border-width: 0 3px 3px 0; background: var(--opening-paper); transform: rotate(45deg); }
+.opening .hint { position: absolute; left: 0; right: 0; top: 214px; margin: 0; color: var(--opening-paper); font: 600 11.5px var(--font); text-align: center; opacity: 0; }
 .opening .acts { position: absolute; left: 0; right: 0; bottom: 14px; z-index: 3; display: flex; justify-content: center; gap: 12px; opacity: 0; pointer-events: none; }
 .opening.rest .acts { pointer-events: auto; }
-.opening .st { padding: 8px 14px; border: 3px solid var(--mascot-ink); border-radius: 12px; background: #fff; box-shadow: 4px 4px 0 var(--shade-deep); color: var(--mascot-ink); font: 800 14px var(--font); cursor: pointer; transition: transform 0.1s, box-shadow 0.1s; }
-.opening .st.go { border-color: #fff; background: var(--mascot-ink); color: #fff; }
-.opening .st:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--shade-deep); }
-.opening .st:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--shade-deep); }
-.opening .st:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.opening .st { padding: 8px 14px; border: 3px solid var(--mascot-ink); border-radius: 12px; background: var(--opening-paper); box-shadow: 4px 4px 0 var(--shade-deep); color: var(--mascot-ink); font: 800 14px var(--font); cursor: pointer; }
+.opening .st.go { border-color: var(--opening-paper); background: var(--mascot-ink); color: var(--opening-paper); }
+.opening .st:focus-visible { outline: 3px solid var(--opening-paper); outline-offset: 2px; }
 
 .opening.rest .world { display: none; }
 .opening.rest :is(.sky, .lead, .fol, .bubble, .acts, .hint) { opacity: 1; }
@@ -247,12 +244,17 @@ details.news-fixes, details.news-version {
 
 /* After an update: no journey. A parcel drops where the mascot stands, and it springs out of it. */
 .opening .box { position: absolute; left: 50%; top: 104px; z-index: 2; width: 110px; height: 104px; margin-left: -55px; opacity: 0; transform-origin: 50% 100%; filter: drop-shadow(5px 5px 0 var(--shade)); pointer-events: none; }
-.opening .badge { position: absolute; left: 50%; top: 84px; z-index: 3; margin-left: 44px; padding: 2px 8px; border: 3px solid var(--mascot-ink); border-radius: 10px; background: #fde047; box-shadow: 3px 3px 0 var(--shade); color: var(--mascot-ink); font: 800 12px var(--font); transform: rotate(10deg); opacity: 0; }
+.opening .badge { position: absolute; left: 50%; top: 84px; z-index: 3; margin-left: 44px; padding: 2px 8px; border: 3px solid var(--mascot-ink); border-radius: 10px; background: var(--opening-stamp); box-shadow: 3px 3px 0 var(--shade); color: var(--mascot-ink); font: 800 12px var(--font); transform: rotate(10deg); opacity: 0; }
 .opening.upd .sky { opacity: 1; }
 .opening.upd .bubble { top: 8px; width: 292px; line-height: 1.25; text-align: center; white-space: normal; }
 .opening.upd.rest .badge { opacity: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
+  .opening .fol svg { transition: transform 0.12s; }
+  .opening .fol:hover svg { transform: translateY(-5px) scale(1.08); }
+  .opening .st { transition: transform 0.1s, box-shadow 0.1s; }
+  .opening .st:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--shade-deep); }
+  .opening .st:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--shade-deep); }
   .opening.play .world { animation: opening-zoom 0.8s cubic-bezier(0.7, 0, 0.9, 0.4) 1.4s both; }
   .opening.play .sky { animation: opening-show 0.14s linear 2.05s both, opening-shake 0.32s ease 4.9s; }
   .opening.play .dash { animation: opening-dash 0.45s cubic-bezier(0.6, 0, 1, 0.5) calc(2.1s + var(--i) * 0.15s) 6; }

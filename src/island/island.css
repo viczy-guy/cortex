@@ -15,7 +15,11 @@ body {
 body.waiting { visibility: hidden; }
 /* The opening lands on it (#192): a squash inside its own window, which is no bigger than the island. */
 @media (prefers-reduced-motion: no-preference) {
+  /* From the edge it sits on. */
   body.arrive .island { transform-origin: 50% 0; animation: arrive 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+  body.arrive .island[data-position="left"] { transform-origin: 0 50%; }
+  body.arrive .island[data-position="right"] { transform-origin: 100% 50%; }
+  body.arrive .island:is([data-position="bottom-left"], [data-position="bottom-right"]) { transform-origin: 50% 100%; }
 }
 @keyframes arrive {
   0% { opacity: 0; transform: scale(0.6, 0.4); }

@@ -283,18 +283,22 @@ fn spawn_open_settings(app: AppHandle, start: bool) {
     });
 }
 
+/// `landed`: the opening's scene shrank toward the island (#192), which
+/// then lands; any other screen just goes.
 #[tauri::command]
-fn splash_done(app: AppHandle) {
+fn splash_done(app: AppHandle, landed: Option<bool>) {
     app.state::<updates::UpdateState>().disarm();
+    LANDED.store(landed == Some(true), std::sync::atomic::Ordering::Release);
     close_splash(&app);
 }
 
 /// The opening's page drew and waits for a click, a minute at most (#192):
-/// the fallback moves past its own timer.
+/// the fallback moves past the page's own time (the animation, the minute
+/// and the way out: under 70 s).
 #[tauri::command]
 fn splash_waits(app: AppHandle) {
     let turn = SPLASH_TURN.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
-    close_splash_after(app, turn, OPENING_WAIT_SECS + 15);
+    close_splash_after(app, turn, OPENING_WAIT_SECS + 30);
 }
 
 /// What's new (#180): the update screen, or the one Settings opens, grows
@@ -306,6 +310,9 @@ fn splash_news(app: AppHandle, height: f64) -> Result<(), String> {
     let window = app
         .get_webview_window("splash")
         .ok_or("opening screen not found")?;
+    // Before what can fail: nobody else closes this screen from here on.
+    // Settings for a new install waits for the screen to go (#192).
+    reveal_island(&app);
     let mut height = if height.is_finite() {
         height.clamp(NEWS_MIN_HEIGHT, NEWS_HEIGHT)
     } else {
@@ -325,7 +332,6 @@ fn splash_news(app: AppHandle, height: f64) -> Result<(), String> {
         .set_size(tauri::LogicalSize::new(width, height))
         .map_err(|e| e.to_string())?;
     window.center().map_err(|e| e.to_string())?;
-    opening_closed(&app);
     Ok(())
 }
 
@@ -378,12 +384,26 @@ fn opening_shown() -> bool {
     OPENING.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// The opening's own way out ran (`splash_done`): the island lands (#192).
+static LANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The island appears, told whether the opening landed on it. On macOS its
+/// drawing is checked again from here: hidden behind the opening, the check
+/// made at launch had nothing to look at (#115).
+fn reveal_island(app: &AppHandle) {
+    use std::sync::atomic::Ordering::AcqRel;
+    let landed = LANDED.swap(false, AcqRel);
+    if OPENING.swap(false, AcqRel) {
+        let _ = app.emit_to("island", OPENING_CLOSED_EVENT, landed);
+        #[cfg(target_os = "macos")]
+        check_island(app.clone(), std::time::Duration::from_secs(30));
+    }
+}
+
 /// The opening screen went, or never came: the island appears, and a new
 /// install gets Settings with what to connect first.
 fn opening_closed(app: &AppHandle) {
-    if OPENING.swap(false, std::sync::atomic::Ordering::AcqRel) {
-        let _ = app.emit_to("island", OPENING_CLOSED_EVENT, ());
-    }
+    reveal_island(app);
     if FIRST_LAUNCH.swap(false, std::sync::atomic::Ordering::AcqRel) {
         spawn_open_settings(app.clone(), true);
     }
@@ -402,6 +422,15 @@ fn keep_splash() {
 /// of the update screens (#127) in the same window; an open one is reused.
 fn open_splash(app: &AppHandle, query: Option<&str>) -> Result<(), String> {
     let turn = SPLASH_TURN.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+    let shown = show_splash(app, query);
+    // Until the page answers (`splash_waits`, `keep_splash`): a page that
+    // never draws cannot leave a window that eats clicks. Armed even when
+    // showing failed: a reused window may still be there.
+    close_splash_after(app.clone(), turn, 10);
+    shown
+}
+
+fn show_splash(app: &AppHandle, query: Option<&str>) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("splash") {
         let mut url = window.url().map_err(|e| e.to_string())?;
         url.set_query(query);
@@ -429,10 +458,6 @@ fn open_splash(app: &AppHandle, query: Option<&str>) -> Result<(), String> {
             .build()
             .map_err(|e| e.to_string())?;
     }
-
-    // Until the page answers (`splash_waits`, `keep_splash`): a page that
-    // never draws cannot leave a window that eats clicks.
-    close_splash_after(app.clone(), turn, 10);
     Ok(())
 }
 

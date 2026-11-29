@@ -26,6 +26,11 @@
   --mascot-steel: #4a5162;
   --mascot-fur: #6b4d3a;
   --mascot-fur-light: #a07a5e;
+  /* The opening (#192): its sky, and the paper of its bubble, buttons and stamp. */
+  --opening-sky: #6ebcf2;
+  --opening-sky-low: #d6efff;
+  --opening-paper: #fff;
+  --opening-stamp: #fde047;
 
   /* One meaning per color, on the mascot and the border (#78). */
   --tone-green: #34d399;

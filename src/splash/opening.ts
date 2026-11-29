@@ -77,6 +77,9 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, n
   else if (news && !updated) acts.append(button("st", t("opening.news"), show), go());
   else acts.append(go());
   const bubble = el("div", "bubble", updated ? t(news ? "opening.updated" : "splash.updated") : t("opening.today"));
+  // Not there yet for the eye: not there for a pointer or a screen reader either.
+  cast.inert = true;
+  acts.inert = true;
 
   root.className = updated ? "opening upd" : "opening";
   const [x, y] = FLY[position];
@@ -98,11 +101,13 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, n
     const pick = event.target instanceof Element ? event.target.closest<HTMLElement>(".fol") : null;
     const member = CAST.find((id) => id === pick?.dataset.id);
     if (!member || leaving || !root.classList.contains("rest")) return;
-    lead = member;
-    // The island follows; a failure leaves it as it was, and the next launch shows which.
-    api.islandSetMascot(member).catch(() => { /* Only a look. */ });
-    draw(true);
-    ring("swap");
+    // It comes forward once the island took it: the two never disagree.
+    api.islandSetMascot(member).then(() => {
+      if (leaving) return;
+      lead = member;
+      draw(true);
+      ring("swap");
+    }).catch(() => { /* Only a look: it stays as it was. */ });
   });
 
   // Rust closes a page that never answers after 10 s: this one waits longer.
@@ -136,6 +141,8 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, n
     window.clearTimeout(timer);
     root.classList.remove("play");
     root.classList.add("rest");
+    cast.inert = false;
+    acts.inert = false;
     timer = window.setTimeout(work, WAIT_MS);
   }
 
@@ -153,8 +160,10 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, n
     if (leaving) return;
     leaving = true;
     window.clearTimeout(timer);
+    cast.inert = true;
+    acts.inert = true;
     const done = (): void => {
-      api.splashDone().catch(() => { /* Rust closes the splash if IPC fails. */ });
+      api.splashDone(!calm).catch(() => { /* Rust closes the splash if IPC fails. */ });
     };
     if (calm) return done();
     root.classList.add("happy");

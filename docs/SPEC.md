@@ -220,16 +220,19 @@ window) and **Time to work!**.
   and the island lands with a small squash.
 - **Reduced motion:** the last frame at once, no hop and no shrinking.
 - Launches at login (`--autostart`) skip it. Rust closes the window after 10
-  seconds if its page never answers, and 15 seconds after the minute if it
-  does.
+  seconds if its page never answers, and 90 seconds after its answer
+  otherwise (the page's own way out takes under 70).
 
 The island waits for this screen and appears when it closes, or when it
 grows into What's new (below); a card never waits for it, and it never
-stays hidden more than 80 seconds (#152). On a new install (no saved version and
+stays hidden more than 110 seconds (#152). It lands with the squash only
+when the opening's own way out ran. On macOS the check that the island is
+really drawn (#115) runs again 30 seconds after it appears. On a new install (no saved version and
 no "open at login" answer), Settings then opens on the Overview with **Get
 started**: **Connect Claude Code** (the reviewed installer, on Agents) and
 **Connect GitHub** (optional). Each line goes once it is done; later
-launches do not open Settings.
+launches do not open Settings. It waits for the window to close, What's
+new included when the opening grew into it.
 
 The same window shows the updates (#127):
 
