@@ -38,6 +38,9 @@ if ($Installer -eq 'nsis') {
   $places = 'CommonPrograms', 'Programs', 'CommonDesktopDirectory', 'Desktop'
 }
 Check (Test-Path "$new\cortex-app.exe") "the app is in $new"
+# What the Task Manager and "Open with" show for the running app.
+$named = (Get-Item "$new\cortex-app.exe" -ErrorAction SilentlyContinue).VersionInfo
+Check ($named.FileDescription -eq 'Ferlo' -and $named.ProductName -eq 'Ferlo') "the app's file says Ferlo: $($named.FileDescription), $($named.ProductName)"
 Check (-not (Test-Path "$old\cortex-app.exe")) "no app is left in $old"
 Check (-not (Test-Path "$old\uninstall.exe")) "no uninstaller is left in $old"
 # The setup's old folder stays: the app's data lives in it.
