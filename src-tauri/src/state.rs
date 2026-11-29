@@ -1,7 +1,7 @@
 //! Application state: the session board, the approval queue and the map of
 //! connections waiting for a decision.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -42,6 +42,9 @@ pub struct AppState {
     responders: Mutex<HashMap<String, oneshot::Sender<DecisionResponse>>>,
     /// Wakes the janitor task when there is something to clean later.
     pub janitor: Notify,
+    /// The requests asked from the island that are running (ADR 0006): an
+    /// event's request mark counts only for one of these.
+    requests: Mutex<HashSet<String>>,
 }
 
 pub fn now_ms() -> u64 {
@@ -103,6 +106,32 @@ impl AppState {
     fn persist_rules(&self) -> Result<(), String> {
         let _io = self.rules_io.lock().expect("rules I/O poisoned");
         crate::rules::save(&self.rules())
+    }
+
+    pub fn open_request(&self, id: &str) {
+        self.requests
+            .lock()
+            .expect("requests poisoned")
+            .insert(id.to_owned());
+    }
+
+    pub fn close_request(&self, id: &str) {
+        self.requests.lock().expect("requests poisoned").remove(id);
+    }
+
+    /// An event's request mark (ADR 0006) counts only for a request Ferlo
+    /// started and that still runs: any other is dropped, and the event is an
+    /// ordinary one.
+    pub fn check_request(&self, event: &mut HookEvent) {
+        let known = event.request.as_ref().is_some_and(|id| {
+            self.requests
+                .lock()
+                .expect("requests poisoned")
+                .contains(id)
+        });
+        if !known {
+            event.request = None;
+        }
     }
 
     /// Apply a non-blocking event. Returns `true` when visible state changed.
@@ -228,10 +257,11 @@ impl AppState {
         }
     }
 
-    /// Janitor pass: GC sessions, expire stale approvals (answering `Ask`).
-    /// Returns `(visible state changed, when the next pass is due)`; `None`
-    /// when nothing is left to clean.
-    pub fn sweep(&self) -> (bool, Option<u64>) {
+    /// Janitor pass: GC sessions, expire stale approvals (answering `Ask`, or
+    /// `Deny` for a request asked from the island, ADR 0006). Returns
+    /// `(visible state changed, when the next pass is due, the requests whose
+    /// card nobody answered)`; `None` when nothing is left to clean.
+    pub fn sweep(&self) -> (bool, Option<u64>, Vec<String>) {
         let (changed, expired, next_due_ms) = {
             let mut domain = self.domain.lock().expect("state poisoned");
             let now = now_ms();
@@ -246,10 +276,18 @@ impl AppState {
                 .min();
             (gc_changed || !expired.is_empty(), expired, next_due_ms)
         };
+        let mut unanswered = Vec::new();
         for approval in expired {
-            self.send(&approval.request_id, DecisionResponse::new(Decision::Ask));
+            let decision = match &approval.request {
+                Some(request) => {
+                    unanswered.push(request.clone());
+                    Decision::Deny
+                }
+                None => Decision::Ask,
+            };
+            self.send(&approval.request_id, DecisionResponse::new(decision));
         }
-        (changed, next_due_ms)
+        (changed, next_due_ms, unanswered)
     }
 
     /// A card is waiting for the user.
@@ -311,5 +349,25 @@ mod tests {
             matches!(state.register_blocking(&event, "r".into()), Blocking::Immediate(response) if response.decision == Decision::Allow)
         );
         assert!(!state.resolve("missing", "always"));
+    }
+
+    #[test]
+    fn only_a_running_request_of_ferlos_marks_an_event() {
+        let state = AppState::default();
+        let id = "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d";
+        let line = format!(
+            r#"{{"hook_event_name":"PermissionRequest","session_id":"s","tool_name":"Bash","tool_input":{{"command":"ls"}},"cortex_request":"{id}"}}"#
+        );
+        let mut stranger = HookEvent::parse(&line).unwrap();
+        state.check_request(&mut stranger);
+        assert_eq!(stranger.request, None);
+        state.open_request(id);
+        let mut ours = HookEvent::parse(&line).unwrap();
+        state.check_request(&mut ours);
+        assert_eq!(ours.request.as_deref(), Some(id));
+        state.close_request(id);
+        let mut late = HookEvent::parse(&line).unwrap();
+        state.check_request(&mut late);
+        assert_eq!(late.request, None);
     }
 }

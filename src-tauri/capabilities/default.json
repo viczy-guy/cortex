@@ -24,6 +24,10 @@
     "allow-hooks-install",
     "allow-updates-status",
     "allow-updates-set-enabled",
-    "allow-updates-start"
+    "allow-updates-start",
+    "allow-requests-view",
+    "allow-requests-start",
+    "allow-requests-trust",
+    "allow-requests-stop"
   ]
 }

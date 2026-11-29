@@ -1,0 +1,1325 @@
+//! Requests asked from the island (#86, ADR 0006): what Ferlo hands to an
+//! agent's CLI, and what it reads back from it. Pure: the app starts the
+//! processes, writes what you asked to their standard input and passes each
+//! line they print through [`read_claude`] or [`read_codex`].
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::event::HookEvent;
+
+/// Requests running at once; the next ones wait their turn (ADR 0006).
+pub const MAX_RUNNING: usize = 3;
+/// Requests waiting their turn; beyond, the box says "busy". With the ones
+/// running they all fit in the island's list of the last ten.
+pub const MAX_WAITING: usize = 5;
+/// What you write, in characters.
+pub const MAX_PROMPT_CHARS: usize = 20_000;
+/// Requests kept in the private log.
+pub const MAX_LOG: usize = 50;
+/// An answer kept, in characters.
+pub const MAX_ANSWER_CHARS: usize = 20_000;
+/// Files kept per request.
+pub const MAX_FILES: usize = 50;
+/// Folders you trusted, the oldest forgotten first.
+pub const MAX_TRUSTED: usize = 200;
+const MAX_LINE_CHARS: usize = 300;
+/// A request's card waits this long for you, then counts as a "no" (ADR 0006).
+pub const CARD_WAIT_MS: u64 = 9 * 60 * 1000;
+/// The variable that marks an agent Ferlo started, for the relay its hooks run.
+pub const ENV_VAR: &str = "CORTEX_REQUEST";
+
+/// The agents the box starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Agent {
+    ClaudeCode,
+    Codex,
+}
+
+impl Agent {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "claude-code" => Some(Self::ClaudeCode),
+            "codex" => Some(Self::Codex),
+            _ => None,
+        }
+    }
+
+    /// The name the island and the hooks use for it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::Codex => "codex",
+        }
+    }
+}
+
+/// Claude Code's aliases for its latest models; "" is the one your Claude
+/// Code uses.
+pub const CLAUDE_MODELS: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
+
+/// A model the CLI takes as it is: Claude's from [`CLAUDE_MODELS`], Codex's
+/// a name from its catalog. "" is always the agent's own default.
+pub fn valid_model(agent: Agent, model: &str) -> bool {
+    model.is_empty()
+        || match agent {
+            Agent::ClaudeCode => CLAUDE_MODELS.contains(&model),
+            Agent::Codex => is_slug(model),
+        }
+}
+
+fn is_slug(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && !name.starts_with(['-', '.'])
+        && name.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'_')
+        })
+}
+
+/// The models Codex lists (`codex debug models`), best first, at most `max`.
+pub fn codex_models(catalog: &str, max: usize) -> Vec<String> {
+    let Ok(value) = serde_json::from_str::<Value>(catalog) else {
+        return Vec::new();
+    };
+    let mut models: Vec<(i64, String)> = value
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|m| m.get("visibility").and_then(Value::as_str) == Some("list"))
+        .filter_map(|m| {
+            let slug = m.get("slug")?.as_str()?;
+            let priority = m
+                .get("priority")
+                .and_then(Value::as_i64)
+                .unwrap_or(i64::MAX);
+            is_slug(slug).then(|| (priority, slug.to_owned()))
+        })
+        .collect();
+    models.sort_by_key(|(priority, _)| *priority);
+    models.dedup_by(|a, b| a.1 == b.1);
+    models.into_iter().map(|(_, slug)| slug).take(max).collect()
+}
+
+/// A request's id: the shape of a UUID, lower case, as `--session-id` takes
+/// it. The relay and the app honor nothing else.
+pub fn is_request_id(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+        })
+}
+
+/// A version-4 UUID from 128 random bits.
+pub fn new_id(random: u128) -> String {
+    let mut bytes = random.to_be_bytes();
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+/// What you wrote, ready for the CLI's standard input; `None` when empty or
+/// longer than [`MAX_PROMPT_CHARS`].
+pub fn clean_prompt(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > MAX_PROMPT_CHARS {
+        return None;
+    }
+    Some(text.replace('\0', ""))
+}
+
+/// How a request starts: a new conversation (Claude's gets this id), or one
+/// to go on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start<'a> {
+    New(&'a str),
+    Resume(&'a str),
+}
+
+/// `claude -p` for a request (ADR 0006): the normal permission mode whatever
+/// your default, Ferlo's hooks for this run (`settings`), no questions
+/// (nobody could answer them in this mode), what you asked on standard
+/// input. The permission mode is `manual` in Claude Code 2.1's flags.
+pub fn claude_args(model: &str, start: Start<'_>, settings: &str) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "manual",
+        "--disallowedTools",
+        "AskUserQuestion",
+        "--settings",
+    ]
+    .map(String::from)
+    .to_vec();
+    args.push(settings.to_owned());
+    match start {
+        Start::New(id) => args.extend(["--session-id".into(), id.to_owned()]),
+        Start::Resume(id) => args.extend(["--resume".into(), id.to_owned()]),
+    }
+    if !model.is_empty() {
+        args.extend(["--model".into(), model.to_owned()]);
+    }
+    args
+}
+
+/// `codex exec` for a request: its own sandbox (it writes in the folder and
+/// in the system's temporary folders, and has no network), JSON events, what
+/// you asked on standard input (`-`). It cannot ask in this mode, so what
+/// needs more is refused. Its thread id is only known once it starts.
+pub fn codex_args(model: &str, folder: &str, start: Start<'_>, mcp: &[String]) -> Vec<String> {
+    let mut args: Vec<String> = vec!["exec".into()];
+    match start {
+        Start::New(_) => args.extend(
+            [
+                "--json",
+                "--skip-git-repo-check",
+                "--sandbox",
+                "workspace-write",
+            ]
+            .map(String::from),
+        ),
+        Start::Resume(thread) => {
+            args.extend(["resume".into(), thread.to_owned()]);
+            // `resume` takes no `--sandbox`: the same policy, as a setting.
+            args.extend(
+                [
+                    "--json",
+                    "--skip-git-repo-check",
+                    "-c",
+                    "sandbox_mode=\"workspace-write\"",
+                ]
+                .map(String::from),
+            );
+        }
+    }
+    args.extend(CODEX_POLICY.map(String::from));
+    // Codex merges its settings' tables: an empty `mcp_servers` would keep
+    // yours. Each one is turned off by its name instead.
+    for name in mcp.iter().filter(|n| is_server_name(n)) {
+        args.extend(["-c".into(), format!("mcp_servers.{name}.enabled=false")]);
+    }
+    if let Start::New(_) = start {
+        args.extend(["-C".into(), folder.to_owned()]);
+    }
+    if !model.is_empty() {
+        args.extend(["-m".into(), model.to_owned()]);
+    }
+    args.push("-".into());
+    args
+}
+
+/// The sandbox's terms, whatever your Codex settings say (ADR 0006): nobody
+/// to approve anything (not even Codex's own reviewer), no network, no
+/// folder beyond the request's and the temporary ones, and no apps (Codex's
+/// connectors, which would run outside the sandbox with nobody to ask).
+/// Your MCP servers are turned off one by one ([`codex_mcp_servers`]).
+const CODEX_POLICY: [&str; 8] = [
+    "-c",
+    "approval_policy=\"never\"",
+    "-c",
+    "sandbox_workspace_write.network_access=false",
+    "-c",
+    "sandbox_workspace_write.writable_roots=[]",
+    "-c",
+    "features.apps=false",
+];
+
+/// An MCP server's name, safe in a `-c mcp_servers.<name>…` setting.
+fn is_server_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// The MCP servers Codex knows (`codex mcp list --json`), to turn each off.
+/// `None` when the list cannot be read: then no Codex request starts, since
+/// Ferlo could not keep its promise of no MCP servers (ADR 0006).
+pub fn codex_mcp_servers(list: &str) -> Option<Vec<String>> {
+    let value: Value = serde_json::from_str(list).ok()?;
+    let items = value
+        .as_array()
+        .or_else(|| value.get("servers")?.as_array())?;
+    let names: Vec<String> = items
+        .iter()
+        .filter_map(|s| s.get("name")?.as_str().map(str::to_owned))
+        .collect();
+    // A name that could not be turned off safely: refuse rather than skip it.
+    names.iter().all(|n| is_server_name(n)).then_some(names)
+}
+
+/// What one line of an agent's output says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Update {
+    /// The agent's conversation: Claude's session, Codex's thread.
+    Session(String),
+    /// A step, for the island: the tool and what it works on.
+    Tool { name: String, detail: String },
+    /// A file the agent changed.
+    File(String),
+    /// Claude asked to change a file: it counts once the change went through.
+    Editing { id: String, path: String },
+    /// A tool call's result: whether it went through.
+    ToolResult { id: String, ok: bool },
+    /// Text the agent wrote; the last one is its answer.
+    Text(String),
+    /// The end of the run: whether it went through, Claude's own answer, and
+    /// how many of its actions were refused.
+    Result {
+        ok: bool,
+        answer: Option<String>,
+        refused: u32,
+    },
+    /// The run failed, with the CLI's reason.
+    Error(String),
+}
+
+/// One line of `claude -p --output-format stream-json`.
+pub fn read_claude(line: &str) -> Vec<Update> {
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return Vec::new();
+    };
+    let text = |key: &str| value.get(key).and_then(Value::as_str);
+    match text("type") {
+        Some("system") if text("subtype") == Some("init") => text("session_id")
+            .filter(|id| !id.is_empty())
+            .map(|id| vec![Update::Session(cap(id, 100))])
+            .unwrap_or_default(),
+        Some("assistant") => value
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .flat_map(claude_block)
+            .collect(),
+        Some("user") => value
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
+            .filter_map(|b| {
+                let id = b.get("tool_use_id")?.as_str()?;
+                let failed = b.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                Some(Update::ToolResult {
+                    id: cap(id, 100),
+                    ok: !failed,
+                })
+            })
+            .collect(),
+        Some("result") => {
+            let ok = value.get("is_error") == Some(&Value::Bool(false))
+                && text("subtype") == Some("success");
+            let refused = value
+                .get("permission_denials")
+                .and_then(Value::as_array)
+                .map_or(0, |d| u32::try_from(d.len()).unwrap_or(u32::MAX));
+            vec![Update::Result {
+                ok,
+                answer: text("result").map(|a| cap(a, MAX_ANSWER_CHARS)),
+                refused,
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn claude_block(block: &Value) -> Vec<Update> {
+    let field = |key: &str| block.get(key).and_then(Value::as_str);
+    match field("type") {
+        Some("text") => field("text")
+            .filter(|t| !t.trim().is_empty())
+            .map(|t| vec![Update::Text(cap(t, MAX_ANSWER_CHARS))])
+            .unwrap_or_default(),
+        Some("tool_use") => {
+            let Some(name) = field("name") else {
+                return Vec::new();
+            };
+            let input = block.get("input");
+            let arg = |key: &str| input.and_then(|i| i.get(key)).and_then(Value::as_str);
+            let detail = [
+                "command",
+                "file_path",
+                "notebook_path",
+                "pattern",
+                "url",
+                "path",
+            ]
+            .into_iter()
+            .find_map(arg)
+            .unwrap_or("");
+            let mut updates = vec![Update::Tool {
+                name: cap(name, 60),
+                detail: cap(detail, MAX_LINE_CHARS),
+            }];
+            if matches!(name, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
+                let path = arg("file_path").or_else(|| arg("notebook_path"));
+                if let (Some(id), Some(path)) = (field("id"), path) {
+                    updates.push(Update::Editing {
+                        id: cap(id, 100),
+                        path: cap(path, 1000),
+                    });
+                }
+            }
+            updates
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// One line of `codex exec --json`.
+pub fn read_codex(line: &str) -> Vec<Update> {
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return Vec::new();
+    };
+    let item = value.get("item");
+    let item_type = item.and_then(|i| i.get("type")).and_then(Value::as_str);
+    let item_text = |key: &str| item.and_then(|i| i.get(key)).and_then(Value::as_str);
+    match value.get("type").and_then(Value::as_str) {
+        Some("thread.started") => value
+            .get("thread_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(|id| vec![Update::Session(cap(id, 100))])
+            .unwrap_or_default(),
+        Some("item.started") if item_type == Some("command_execution") => item_text("command")
+            .map(|c| {
+                vec![Update::Tool {
+                    name: "Bash".into(),
+                    detail: cap(unwrap_shell(c), MAX_LINE_CHARS),
+                }]
+            })
+            .unwrap_or_default(),
+        Some("item.completed") => match item_type {
+            Some("agent_message") => item_text("text")
+                .filter(|t| !t.trim().is_empty())
+                .map(|t| vec![Update::Text(cap(t, MAX_ANSWER_CHARS))])
+                .unwrap_or_default(),
+            Some("file_change") if item_text("status") != Some("failed") => item
+                .and_then(|i| i.get("changes"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c.get("path").and_then(Value::as_str))
+                .map(|p| Update::File(cap(p, 1000)))
+                .collect(),
+            _ => Vec::new(),
+        },
+        Some("turn.completed") => vec![Update::Result {
+            ok: true,
+            answer: None,
+            refused: 0,
+        }],
+        Some("turn.failed") => {
+            let reason = value
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("Codex stopped");
+            vec![Update::Error(cap(reason, MAX_LINE_CHARS))]
+        }
+        Some("error") => {
+            let reason = value
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("Codex failed");
+            vec![Update::Error(cap(reason, MAX_LINE_CHARS))]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Codex runs each command through a login shell (`/bin/zsh -lc '…'`):
+/// what is shown is the command inside.
+fn unwrap_shell(command: &str) -> &str {
+    for flag in [" -lc '", " -c '"] {
+        if let Some(at) = command.find(flag) {
+            let shell = &command[..at];
+            if shell.ends_with("sh") && command.ends_with('\'') {
+                let inner = &command[at + flag.len()..command.len() - 1];
+                if !inner.contains('\'') {
+                    return inner;
+                }
+            }
+        }
+    }
+    command
+}
+
+/// Where a request is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunState {
+    /// Waiting its turn: [`MAX_RUNNING`] are running.
+    Waiting,
+    Running,
+    Done,
+    Failed,
+    /// Stopped by you, or by Ferlo closing.
+    Stopped,
+}
+
+impl RunState {
+    pub fn is_over(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Stopped)
+    }
+}
+
+/// A request, as the island shows it and the log keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    pub id: String,
+    pub agent: Agent,
+    #[serde(default)]
+    pub model: String,
+    pub folder: String,
+    pub prompt: String,
+    pub started_ms: u64,
+    #[serde(default)]
+    pub ended_ms: Option<u64>,
+    pub state: RunState,
+    /// The agent's answer: its last text, or Claude's result.
+    #[serde(default)]
+    pub answer: String,
+    /// The agent's conversation, to go on with it.
+    #[serde(default)]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub files: Vec<String>,
+    /// Actions refused: by you, by the card's wait, or by Codex's sandbox.
+    #[serde(default)]
+    pub refused: u32,
+    /// Cards nobody answered in [`CARD_WAIT_MS`].
+    #[serde(default)]
+    pub unanswered: u32,
+    #[serde(default)]
+    pub error: Option<String>,
+    /// What it is doing, while it runs.
+    #[serde(default)]
+    pub current: Option<String>,
+    /// The run said it went through (Claude's `result`, Codex's turn).
+    #[serde(skip)]
+    pub succeeded: bool,
+    /// Claude's file changes asked for and not answered yet: (call, path).
+    #[serde(skip)]
+    pub editing: Vec<(String, String)>,
+}
+
+impl Record {
+    pub fn new(
+        id: String,
+        agent: Agent,
+        model: &str,
+        folder: &str,
+        prompt: &str,
+        now_ms: u64,
+    ) -> Self {
+        Self {
+            id,
+            agent,
+            model: model.to_owned(),
+            folder: folder.to_owned(),
+            prompt: prompt.to_owned(),
+            started_ms: now_ms,
+            ended_ms: None,
+            state: RunState::Waiting,
+            answer: String::new(),
+            session: None,
+            files: Vec::new(),
+            refused: 0,
+            unanswered: 0,
+            error: None,
+            current: None,
+            succeeded: false,
+            editing: Vec::new(),
+        }
+    }
+
+    /// Take in what one line of output said.
+    pub fn apply(&mut self, update: &Update) {
+        match update {
+            Update::Session(id) => {
+                self.session.get_or_insert_with(|| id.clone());
+            }
+            Update::Tool { name, detail } => {
+                self.current = Some(if detail.is_empty() {
+                    name.clone()
+                } else {
+                    cap(&format!("{name} · {detail}"), MAX_LINE_CHARS)
+                });
+            }
+            Update::File(path) => self.changed(path),
+            Update::Editing { id, path } => {
+                if self.editing.len() < MAX_FILES {
+                    self.editing.push((id.clone(), path.clone()));
+                }
+            }
+            Update::ToolResult { id, ok } => {
+                if let Some(at) = self.editing.iter().position(|(call, _)| call == id) {
+                    let (_, path) = self.editing.remove(at);
+                    if *ok {
+                        self.changed(&path);
+                    }
+                }
+            }
+            Update::Text(text) => self.answer = text.clone(),
+            Update::Result {
+                ok,
+                answer,
+                refused,
+            } => {
+                self.succeeded = *ok;
+                if let Some(answer) = answer.as_ref().filter(|a| !a.trim().is_empty()) {
+                    self.answer = answer.clone();
+                }
+                self.refused = self.refused.saturating_add(*refused);
+                if !ok && self.error.is_none() {
+                    self.error = Some(first_line(&self.answer, MAX_LINE_CHARS));
+                }
+            }
+            Update::Error(reason) => {
+                self.error.get_or_insert_with(|| reason.clone());
+            }
+        }
+    }
+
+    fn changed(&mut self, path: &str) {
+        if self.files.len() < MAX_FILES && !self.files.iter().any(|f| f == path) {
+            self.files.push(path.to_owned());
+        }
+    }
+
+    /// The process ended: done when the run said it went through, stopped
+    /// when you stopped it, failed otherwise, with the CLI's last words.
+    pub fn finish(&mut self, now_ms: u64, stopped: bool, stderr: &str) {
+        self.ended_ms = Some(now_ms);
+        self.current = None;
+        self.state = if stopped {
+            RunState::Stopped
+        } else if self.succeeded {
+            RunState::Done
+        } else {
+            RunState::Failed
+        };
+        if self.state == RunState::Failed && self.error.as_deref().is_none_or(str::is_empty) {
+            let said = stderr
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("");
+            self.error = Some(cap(said.trim(), MAX_LINE_CHARS));
+        }
+    }
+}
+
+/// Codex prints its own events, and sends no hook events in this mode: the
+/// island sees them as a session's, marked with the request.
+pub fn codex_events(
+    request: &str,
+    folder: &str,
+    prompt: &str,
+    thread: Option<&str>,
+    update: &Update,
+) -> Vec<HookEvent> {
+    let Some(thread) = thread else {
+        return Vec::new();
+    };
+    let event = |name: &str, extra: Value| {
+        let mut value = serde_json::json!({
+            "hook_event_name": name,
+            "session_id": thread,
+            "cortex_agent": Agent::Codex.id(),
+            "cortex_request": request,
+            "cwd": folder,
+        });
+        if let (Some(target), Some(fields)) = (value.as_object_mut(), extra.as_object()) {
+            target.extend(fields.clone());
+        }
+        HookEvent::parse(&value.to_string()).ok()
+    };
+    let events = match update {
+        Update::Session(_) => vec![
+            event("SessionStart", serde_json::json!({})),
+            event("UserPromptSubmit", serde_json::json!({ "prompt": prompt })),
+        ],
+        Update::Tool { name, detail } => vec![event(
+            "PreToolUse",
+            serde_json::json!({ "tool_name": name, "tool_input": { "command": detail } }),
+        )],
+        Update::Result { .. } => vec![event("Stop", serde_json::json!({}))],
+        Update::Error(reason) => vec![event(
+            "StopFailure",
+            serde_json::json!({ "message": reason }),
+        )],
+        Update::File(_) | Update::Text(_) | Update::Editing { .. } | Update::ToolResult { .. } => {
+            Vec::new()
+        }
+    };
+    events.into_iter().flatten().collect()
+}
+
+/// A request's session leaves the island when the request ends: Claude's own
+/// `SessionEnd` never comes when its run was killed, and Codex sends none.
+pub fn session_end(agent: Agent, session: &str) -> Option<HookEvent> {
+    let line = serde_json::json!({
+        "hook_event_name": "SessionEnd",
+        "session_id": session,
+        "cortex_agent": agent.id(),
+    });
+    HookEvent::parse(&line.to_string()).ok()
+}
+
+/// The first line of an answer, for a notice: no Markdown marks, at most
+/// `max` characters.
+pub fn first_line(answer: &str, max: usize) -> String {
+    let line = answer
+        .lines()
+        .map(|l| l.trim().trim_start_matches(['#', '>', '-', '*']).trim())
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let plain: String = line.chars().filter(|c| !matches!(c, '`' | '*')).collect();
+    cap(plain.trim(), max)
+}
+
+fn cap(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// The last choices in the box, to open it as you left it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Last {
+    #[serde(default)]
+    pub agent: Option<Agent>,
+    #[serde(default)]
+    pub claude_model: String,
+    #[serde(default)]
+    pub codex_model: String,
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+/// What Ferlo keeps about requests, in a private file of its data folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    #[serde(default)]
+    pub log: Vec<Record>,
+    #[serde(default)]
+    pub trusted: Vec<String>,
+    #[serde(default)]
+    pub last: Last,
+}
+
+/// Lenient: a broken entry is dropped, the rest kept. A request still
+/// running when Ferlo closed is over: it is told as stopped.
+pub fn saved_from_json(text: &str, now_ms: u64) -> Saved {
+    let Ok(value) = serde_json::from_str::<Value>(text) else {
+        return Saved::default();
+    };
+    let mut log: Vec<Record> = value
+        .get("log")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| serde_json::from_value::<Record>(v.clone()).ok())
+        .filter(|r| is_request_id(&r.id) && !r.folder.is_empty())
+        .collect();
+    let skip = log.len().saturating_sub(MAX_LOG);
+    log.drain(..skip);
+    for record in &mut log {
+        record.prompt = cap(&record.prompt, MAX_PROMPT_CHARS);
+        record.answer = cap(&record.answer, MAX_ANSWER_CHARS);
+        record.files.truncate(MAX_FILES);
+        if !record.state.is_over() {
+            record.state = RunState::Stopped;
+            record.ended_ms = Some(record.ended_ms.unwrap_or(now_ms));
+            record.current = None;
+        }
+    }
+    let mut trusted: Vec<String> = value
+        .get("trusted")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|f| !f.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let skip = trusted.len().saturating_sub(MAX_TRUSTED);
+    trusted.drain(..skip);
+    let last = value
+        .get("last")
+        .and_then(|l| serde_json::from_value::<Last>(l.clone()).ok())
+        .map(|mut last| {
+            if last
+                .agent
+                .is_some_and(|a| !valid_model(a, model_of(&last, a)))
+            {
+                last = Last::default();
+            }
+            if !valid_model(Agent::ClaudeCode, &last.claude_model) {
+                last.claude_model.clear();
+            }
+            if !valid_model(Agent::Codex, &last.codex_model) {
+                last.codex_model.clear();
+            }
+            last
+        })
+        .unwrap_or_default();
+    Saved { log, trusted, last }
+}
+
+fn model_of(last: &Last, agent: Agent) -> &str {
+    match agent {
+        Agent::ClaudeCode => &last.claude_model,
+        Agent::Codex => &last.codex_model,
+    }
+}
+
+pub fn saved_to_json(saved: &Saved) -> String {
+    let skip = saved.log.len().saturating_sub(MAX_LOG);
+    let trimmed = Saved {
+        log: saved.log[skip..].to_vec(),
+        trusted: saved.trusted.clone(),
+        last: saved.last.clone(),
+    };
+    serde_json::to_string_pretty(&trimmed).unwrap_or_else(|_| "{}".into())
+}
+
+impl Saved {
+    /// Keep [`MAX_LOG`] requests; one still running or waiting is never the
+    /// one dropped.
+    pub fn trim(&mut self) {
+        while self.log.len() > MAX_LOG {
+            match self.log.iter().position(|r| r.state.is_over()) {
+                Some(at) => {
+                    self.log.remove(at);
+                }
+                None => break,
+            }
+        }
+    }
+
+    pub fn is_trusted(&self, folder: &str) -> bool {
+        self.trusted.iter().any(|f| f == folder)
+    }
+
+    pub fn trust(&mut self, folder: &str) {
+        if !self.is_trusted(folder) {
+            self.trusted.push(folder.to_owned());
+        }
+        let skip = self.trusted.len().saturating_sub(MAX_TRUSTED);
+        self.trusted.drain(..skip);
+    }
+
+    /// The folders asked from last, newest first, each once.
+    pub fn recent_folders(&self, max: usize) -> Vec<String> {
+        let mut folders: Vec<String> = Vec::new();
+        for record in self.log.iter().rev() {
+            if folders.len() == max {
+                break;
+            }
+            if !folders.contains(&record.folder) {
+                folders.push(record.folder.clone());
+            }
+        }
+        folders
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d";
+
+    #[test]
+    fn only_lower_case_uuids_are_request_ids() {
+        assert!(is_request_id(ID));
+        for bad in [
+            "",
+            "0B5A7C1E-3F2D-4A6B-8C9D-0E1F2A3B4C5D",
+            "0b5a7c1e3f2d4a6b8c9d0e1f2a3b4c5d",
+            "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d0",
+            "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5g",
+            "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c;d",
+        ] {
+            assert!(!is_request_id(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_new_id_is_a_version_4_uuid_and_a_request_id() {
+        for random in [0, u128::MAX, 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef] {
+            let id = new_id(random);
+            assert!(is_request_id(&id), "{id}");
+            assert_eq!(&id[14..15], "4");
+            assert!(matches!(&id[19..20], "8" | "9" | "a" | "b"), "{id}");
+        }
+        assert_ne!(new_id(1), new_id(2));
+    }
+
+    #[test]
+    fn a_prompt_is_trimmed_and_refused_empty_or_too_long() {
+        assert_eq!(
+            clean_prompt("  fix the tests\n").as_deref(),
+            Some("fix the tests")
+        );
+        assert_eq!(clean_prompt("a\0b").as_deref(), Some("ab"));
+        assert_eq!(clean_prompt("   "), None);
+        assert!(clean_prompt(&"é".repeat(MAX_PROMPT_CHARS)).is_some());
+        assert_eq!(clean_prompt(&"a".repeat(MAX_PROMPT_CHARS + 1)), None);
+    }
+
+    #[test]
+    fn models_come_from_the_fixed_list_or_codexs_catalog() {
+        assert!(valid_model(Agent::ClaudeCode, ""));
+        assert!(valid_model(Agent::ClaudeCode, "fable"));
+        assert!(!valid_model(Agent::ClaudeCode, "gpt-6"));
+        assert!(!valid_model(
+            Agent::ClaudeCode,
+            "opus --dangerously-skip-permissions"
+        ));
+        assert!(valid_model(Agent::Codex, "gpt-6.2-sol"));
+        for bad in ["-m", "GPT", "a b", "x;y", ".hidden", &"a".repeat(41)] {
+            assert!(!valid_model(Agent::Codex, bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn codexs_catalog_gives_its_listed_models_best_first() {
+        let catalog = r#"{"models":[
+            {"slug":"gpt-b","visibility":"list","priority":2},
+            {"slug":"hidden","visibility":"hide","priority":0},
+            {"slug":"gpt-a","visibility":"list","priority":1},
+            {"slug":"Bad Name","visibility":"list","priority":0},
+            {"slug":"gpt-c","visibility":"list"}
+        ]}"#;
+        assert_eq!(codex_models(catalog, 2), ["gpt-a", "gpt-b"]);
+        assert_eq!(codex_models(catalog, 9), ["gpt-a", "gpt-b", "gpt-c"]);
+        assert!(codex_models("not json", 3).is_empty());
+    }
+
+    #[test]
+    fn claude_runs_in_the_normal_mode_with_ferlos_hooks_and_no_questions() {
+        let args = claude_args("", Start::New(ID), "{\"hooks\":{}}");
+        let at = |flag: &str| {
+            args.iter()
+                .position(|a| a == flag)
+                .map(|i| args[i + 1].as_str())
+        };
+        assert_eq!(args[0], "-p");
+        assert_eq!(at("--permission-mode"), Some("manual"));
+        assert_eq!(at("--output-format"), Some("stream-json"));
+        assert_eq!(at("--disallowedTools"), Some("AskUserQuestion"));
+        assert_eq!(at("--settings"), Some("{\"hooks\":{}}"));
+        assert_eq!(at("--session-id"), Some(ID));
+        assert_eq!(at("--model"), None);
+        // What you asked never is an argument: it goes to standard input.
+        assert!(!args
+            .iter()
+            .any(|a| a.contains("bypass") || a.contains("dangerously")));
+        let resumed = claude_args("haiku", Start::Resume(ID), "{}");
+        let at = |flag: &str| {
+            resumed
+                .iter()
+                .position(|a| a == flag)
+                .map(|i| resumed[i + 1].as_str())
+        };
+        assert_eq!(at("--resume"), Some(ID));
+        assert_eq!(at("--model"), Some("haiku"));
+        assert_eq!(at("--session-id"), None);
+    }
+
+    #[test]
+    fn codex_runs_in_its_own_sandbox_in_the_folder_reading_standard_input() {
+        let args = codex_args("", "/work/api", Start::New(ID), &[]);
+        let policy = |args: &[String]| CODEX_POLICY.iter().all(|p| args.iter().any(|a| a == p));
+        assert_eq!(
+            &args[..5],
+            [
+                "exec",
+                "--json",
+                "--skip-git-repo-check",
+                "--sandbox",
+                "workspace-write"
+            ]
+        );
+        assert!(policy(&args));
+        assert_eq!(&args[args.len() - 3..], ["-C", "/work/api", "-"]);
+        let resumed = codex_args("gpt-a", "/work/api", Start::Resume("thread-1"), &[]);
+        assert_eq!(&resumed[..3], ["exec", "resume", "thread-1"]);
+        assert!(resumed
+            .iter()
+            .any(|a| a == "sandbox_mode=\"workspace-write\""));
+        assert!(policy(&resumed));
+        assert_eq!(&resumed[resumed.len() - 3..], ["-m", "gpt-a", "-"]);
+        assert!(!resumed.contains(&"-C".to_owned()));
+        // Each override is a `-c` setting: never the dangerous switches.
+        assert!(CODEX_POLICY.chunks(2).all(|pair| pair[0] == "-c"));
+        assert!(!args
+            .iter()
+            .chain(&resumed)
+            .any(|a| a.contains("dangerously")
+                || a == "danger-full-access"
+                || a.contains("network_access=true")));
+    }
+
+    #[test]
+    fn codexs_mcp_servers_are_each_turned_off_and_an_unreadable_list_refuses() {
+        let list = r#"[{"name":"codex_app","enabled":false},{"name":"cua_repl","enabled":true},{"name":"node_repl"}]"#;
+        let names = codex_mcp_servers(list).unwrap();
+        assert_eq!(names, ["codex_app", "cua_repl", "node_repl"]);
+        let args = codex_args("", "/w", Start::New(ID), &names);
+        for name in &names {
+            assert!(
+                args.contains(&format!("mcp_servers.{name}.enabled=false")),
+                "{name}"
+            );
+        }
+        assert_eq!(codex_mcp_servers("[]"), Some(Vec::new()));
+        assert_eq!(
+            codex_mcp_servers(r#"{"servers":[{"name":"x"}]}"#),
+            Some(vec!["x".into()])
+        );
+        assert_eq!(codex_mcp_servers("not json"), None);
+        assert_eq!(codex_mcp_servers(r#"[{"name":"bad name"}]"#), None);
+        assert_eq!(codex_mcp_servers(r#"[{"name":"x.y"}]"#), None);
+    }
+
+    #[test]
+    fn claudes_stream_gives_its_session_its_steps_its_files_and_its_answer() {
+        let init = r#"{"type":"system","subtype":"init","session_id":"s-1","cwd":"/w"}"#;
+        assert_eq!(read_claude(init), [Update::Session("s-1".into())]);
+        let assistant = r#"{"type":"assistant","message":{"content":[
+            {"type":"text","text":"Running the tests."},
+            {"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test"}},
+            {"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/w/src/lib.rs","old_string":"a","new_string":"b"}}
+        ]}}"#;
+        assert_eq!(
+            read_claude(assistant),
+            [
+                Update::Text("Running the tests.".into()),
+                Update::Tool {
+                    name: "Bash".into(),
+                    detail: "cargo test".into()
+                },
+                Update::Tool {
+                    name: "Edit".into(),
+                    detail: "/w/src/lib.rs".into()
+                },
+                Update::Editing {
+                    id: "t2".into(),
+                    path: "/w/src/lib.rs".into()
+                },
+            ]
+        );
+        let results = r#"{"type":"user","message":{"content":[
+            {"type":"tool_result","tool_use_id":"t1","content":"ok"},
+            {"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"denied"}
+        ]}}"#;
+        assert_eq!(
+            read_claude(results),
+            [
+                Update::ToolResult {
+                    id: "t1".into(),
+                    ok: true
+                },
+                Update::ToolResult {
+                    id: "t2".into(),
+                    ok: false
+                },
+            ]
+        );
+        let result = r#"{"type":"result","subtype":"success","is_error":false,"result":"All green.","permission_denials":[{"tool_name":"Bash"}]}"#;
+        assert_eq!(
+            read_claude(result),
+            [Update::Result {
+                ok: true,
+                answer: Some("All green.".into()),
+                refused: 1
+            }]
+        );
+        let failed = r#"{"type":"result","subtype":"error_max_turns","is_error":true}"#;
+        assert!(matches!(
+            read_claude(failed).as_slice(),
+            [Update::Result { ok: false, .. }]
+        ));
+        for noise in [
+            "",
+            "not json",
+            "{}",
+            r#"{"type":"user"}"#,
+            r#"{"type":"assistant","message":{"content":"x"}}"#,
+        ] {
+            assert!(read_claude(noise).is_empty(), "{noise}");
+        }
+    }
+
+    #[test]
+    fn a_file_counts_as_changed_only_once_its_edit_went_through() {
+        let mut record = Record::new(ID.into(), Agent::ClaudeCode, "", "/w", "x", 0);
+        for update in [
+            Update::Editing {
+                id: "a".into(),
+                path: "/w/a.rs".into(),
+            },
+            Update::Editing {
+                id: "b".into(),
+                path: "/w/b.rs".into(),
+            },
+            Update::ToolResult {
+                id: "b".into(),
+                ok: false,
+            },
+            Update::ToolResult {
+                id: "a".into(),
+                ok: true,
+            },
+            Update::ToolResult {
+                id: "unknown".into(),
+                ok: true,
+            },
+        ] {
+            record.apply(&update);
+        }
+        assert_eq!(record.files, ["/w/a.rs"]);
+        assert!(record.editing.is_empty());
+    }
+
+    #[test]
+    fn codexs_events_give_its_thread_its_commands_its_files_and_its_answer() {
+        // As `codex exec --json` printed them on 29/11 (codex-cli 0.169.0).
+        let lines = [
+            r#"{"type":"thread.started","thread_id":"01a22971-0f73-7c52-8ddb-97e0ca0dd454"}"#,
+            r#"{"type":"turn.started"}"#,
+            r#"{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'touch made.txt'","status":"in_progress"}}"#,
+            r#"{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'touch made.txt'","exit_code":0,"status":"completed"}}"#,
+            r#"{"type":"item.completed","item":{"id":"item_2","type":"file_change","changes":[{"path":"/w/a.rs","kind":"update"}]}}"#,
+            r#"{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"1. made.txt — worked."}}"#,
+            r#"{"type":"turn.completed","usage":{"input_tokens":1}}"#,
+        ];
+        let updates: Vec<Update> = lines.iter().flat_map(|l| read_codex(l)).collect();
+        assert_eq!(
+            updates,
+            [
+                Update::Session("01a22971-0f73-7c52-8ddb-97e0ca0dd454".into()),
+                Update::Tool {
+                    name: "Bash".into(),
+                    detail: "touch made.txt".into()
+                },
+                Update::File("/w/a.rs".into()),
+                Update::Text("1. made.txt — worked.".into()),
+                Update::Result {
+                    ok: true,
+                    answer: None,
+                    refused: 0
+                },
+            ]
+        );
+        assert_eq!(
+            read_codex(r#"{"type":"turn.failed","error":{"message":"quota"}}"#),
+            [Update::Error("quota".into())]
+        );
+        assert_eq!(
+            read_codex(r#"{"type":"error","message":"no auth"}"#),
+            [Update::Error("no auth".into())]
+        );
+        // A command with quotes inside is shown as Codex ran it.
+        let quoted = r#"{"type":"item.started","item":{"type":"command_execution","command":"/bin/zsh -lc 'echo '\\''hi'\\'''"}}"#;
+        assert!(
+            matches!(read_codex(quoted).as_slice(), [Update::Tool { detail, .. }] if detail.starts_with("/bin/zsh"))
+        );
+    }
+
+    #[test]
+    fn codex_events_carry_the_request_and_the_thread() {
+        let events = |thread: Option<&str>, update: &Update| {
+            codex_events(ID, "/w", "fix it", thread, update)
+        };
+        assert!(events(None, &Update::Session("t".into())).is_empty());
+        let start = events(Some("t"), &Update::Session("t".into()));
+        assert_eq!(start.len(), 2);
+        assert_eq!(start[1].prompt.as_deref(), Some("fix it"));
+        assert!(start.iter().all(|e| e.request.as_deref() == Some(ID)
+            && e.agent.as_str() == "codex"
+            && e.cwd.as_deref() == Some("/w")));
+        let tool = events(
+            Some("t"),
+            &Update::Tool {
+                name: "Bash".into(),
+                detail: "ls".into(),
+            },
+        );
+        assert_eq!(tool[0].tool_input.as_ref().unwrap()["command"], "ls");
+        assert!(events(Some("t"), &Update::Text("x".into())).is_empty());
+        let end = session_end(Agent::ClaudeCode, "s-1").unwrap();
+        assert_eq!(
+            (end.kind.clone(), end.agent.as_str()),
+            (crate::event::EventKind::SessionEnd, "claude-code")
+        );
+    }
+
+    #[test]
+    fn the_log_never_drops_a_request_still_going() {
+        let mut saved = Saved::default();
+        let mut running = Record::new(new_id(1), Agent::Codex, "", "/w", "x", 0);
+        running.state = RunState::Running;
+        saved.log.push(running);
+        for i in 2..(MAX_LOG as u128 + 5) {
+            let mut done = Record::new(new_id(i), Agent::Codex, "", "/w", "x", 0);
+            done.state = RunState::Done;
+            saved.log.push(done);
+        }
+        saved.trim();
+        assert_eq!(saved.log.len(), MAX_LOG);
+        assert_eq!(saved.log[0].state, RunState::Running);
+    }
+
+    #[test]
+    fn a_record_follows_its_run_to_its_end() {
+        let mut record = Record::new(ID.into(), Agent::ClaudeCode, "", "/w", "fix it", 10);
+        for update in [
+            Update::Session("s-1".into()),
+            Update::Session("s-2".into()),
+            Update::Tool {
+                name: "Bash".into(),
+                detail: "cargo test".into(),
+            },
+            Update::File("/w/a.rs".into()),
+            Update::File("/w/a.rs".into()),
+            Update::Text("Working on it.".into()),
+            Update::Result {
+                ok: true,
+                answer: Some("Fixed.".into()),
+                refused: 2,
+            },
+        ] {
+            record.apply(&update);
+        }
+        assert_eq!(record.session.as_deref(), Some("s-1"));
+        assert_eq!(record.current.as_deref(), Some("Bash · cargo test"));
+        assert_eq!(record.files, ["/w/a.rs"]);
+        record.finish(20, false, "");
+        assert_eq!(record.state, RunState::Done);
+        assert_eq!(
+            (record.answer.as_str(), record.refused, record.ended_ms),
+            ("Fixed.", 2, Some(20))
+        );
+        assert_eq!(record.current, None);
+
+        // Codex: its answer is its last text.
+        let mut codex = Record::new(ID.into(), Agent::Codex, "", "/w", "x", 0);
+        codex.apply(&Update::Text("first".into()));
+        codex.apply(&Update::Text("last".into()));
+        codex.apply(&Update::Result {
+            ok: true,
+            answer: None,
+            refused: 0,
+        });
+        codex.finish(1, false, "");
+        assert_eq!(
+            (codex.state, codex.answer.as_str()),
+            (RunState::Done, "last")
+        );
+    }
+
+    #[test]
+    fn a_run_with_no_result_fails_with_the_clis_last_words_unless_stopped() {
+        let mut record = Record::new(ID.into(), Agent::Codex, "", "/w", "x", 0);
+        record.finish(5, false, "warning\nError: not logged in\n\n");
+        assert_eq!(record.state, RunState::Failed);
+        assert_eq!(record.error.as_deref(), Some("Error: not logged in"));
+
+        let mut reason = Record::new(ID.into(), Agent::Codex, "", "/w", "x", 0);
+        reason.apply(&Update::Error("quota".into()));
+        reason.finish(5, false, "other words");
+        assert_eq!(reason.error.as_deref(), Some("quota"));
+
+        let mut stopped = Record::new(ID.into(), Agent::ClaudeCode, "", "/w", "x", 0);
+        stopped.finish(5, true, "killed");
+        assert_eq!((stopped.state, stopped.error), (RunState::Stopped, None));
+    }
+
+    #[test]
+    fn the_first_line_of_an_answer_loses_its_markdown() {
+        assert_eq!(
+            first_line("\n## **Done**: `cargo test` passes\nmore", 80),
+            "Done: cargo test passes"
+        );
+        assert_eq!(first_line("- item", 80), "item");
+        assert_eq!(first_line("", 80), "");
+        assert_eq!(
+            first_line(&"a".repeat(20), 10),
+            format!("{}…", "a".repeat(9))
+        );
+    }
+
+    #[test]
+    fn the_saved_file_keeps_fifty_requests_and_a_running_one_is_stopped() {
+        let mut saved = Saved::default();
+        for i in 0..60u128 {
+            let mut record = Record::new(
+                new_id(i),
+                Agent::ClaudeCode,
+                "",
+                &format!("/w{}", i % 3),
+                "x",
+                0,
+            );
+            record.state = RunState::Done;
+            saved.log.push(record);
+        }
+        saved.log.last_mut().unwrap().state = RunState::Running;
+        saved.trust("/w0");
+        saved.trust("/w0");
+        saved.last = Last {
+            agent: Some(Agent::Codex),
+            claude_model: "opus".into(),
+            codex_model: "gpt-a".into(),
+            folder: Some("/w1".into()),
+        };
+        let back = saved_from_json(&saved_to_json(&saved), 99);
+        assert_eq!(back.log.len(), MAX_LOG);
+        assert_eq!(back.log.last().unwrap().state, RunState::Stopped);
+        assert_eq!(back.log.last().unwrap().ended_ms, Some(99));
+        assert_eq!(back.trusted, ["/w0"]);
+        assert_eq!(back.last, saved.last);
+        assert_eq!(back.recent_folders(5), ["/w2", "/w1", "/w0"]);
+    }
+
+    #[test]
+    fn a_broken_saved_file_keeps_what_it_can() {
+        let text = format!(
+            r#"{{"log":[{{"id":"bad","agent":"claude-code","folder":"/w","prompt":"x","started_ms":0,"state":"done"}},
+                {{"id":"{ID}","agent":"robot","folder":"/w","prompt":"x","started_ms":0,"state":"done"}},
+                {{"id":"{ID}","agent":"codex","folder":"/w","prompt":"x","started_ms":0,"state":"done"}}],
+              "trusted":["/w", 3, ""],
+              "last":{{"agent":"claude-code","claude_model":"gpt"}}}}"#
+        );
+        let saved = saved_from_json(&text, 0);
+        assert_eq!(saved.log.len(), 1);
+        assert_eq!(saved.log[0].agent, Agent::Codex);
+        assert_eq!(saved.trusted, ["/w"]);
+        assert_eq!(saved.last, Last::default());
+        assert_eq!(saved_from_json("nonsense", 0), Saved::default());
+    }
+}

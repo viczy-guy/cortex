@@ -31,6 +31,9 @@ Newline-terminated JSON, one event per line:
   with that name; absent or invalid falls back to `claude-code`.
 - Unknown fields are ignored. Malformed lines are dropped. An event never
   crashes or blocks Cortex.
+- `cortex_request` (internal): the relay of a run Ferlo started from the
+  island adds it (ADR 0006). Cortex honors it only for a request it started
+  and that still runs; for any other it is ignored.
 
 ## Blocking events (approvals and questions)
 

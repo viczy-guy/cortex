@@ -282,7 +282,7 @@ fn settings_path() -> Result<PathBuf, String> {
     Ok(home()?.join(".claude").join("settings.json"))
 }
 
-fn hook_binary_path() -> Result<PathBuf, String> {
+pub(crate) fn hook_binary_path() -> Result<PathBuf, String> {
     Ok(data_dir()?.join("bin").join(HOOK_BINARY))
 }
 

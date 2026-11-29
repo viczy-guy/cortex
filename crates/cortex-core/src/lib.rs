@@ -19,6 +19,7 @@ pub mod placement;
 pub mod prefs;
 pub mod protocol;
 pub mod recovery;
+pub mod requests;
 pub mod session;
 
 pub use approval::{
