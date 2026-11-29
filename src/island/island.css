@@ -248,6 +248,8 @@ body {
 .mascot .m-body { transform-origin: 50% 100%; }
 /* Eyes, lids and brows switch at once: an ease on a 30 × 18 point face does not show, and every frame of it is a repaint. */
 .mascot :is(.m-lid, .m-brow) { transform-origin: center; }
+/* A glint is the top left quarter of its pixel eye: it closes and widens from the eye's middle. */
+.mascot .m-glint { transform-origin: 100% 200%; }
 .mascot .m-z { font: 700 7px var(--font); fill: currentColor; opacity: 0; }
 
 /* Lids: closed, smiling, wide, curious, asleep. A mascot with drawn lids swaps them in. */

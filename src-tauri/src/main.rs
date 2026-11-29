@@ -747,7 +747,15 @@ fn main() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init());
 
-    let prefs = prefs::load();
+    let mut prefs = prefs::load();
+    // True only for preferences read from a valid file, so the save is safe.
+    if cortex_core::prefs::keeps_old_mascot(&prefs) {
+        let old = cortex_core::prefs::OLD_DEFAULT_MASCOT;
+        prefs.mascot = Some(old.into());
+        if let Err(err) = prefs::update(|p| p.mascot = Some(old.into())) {
+            eprintln!("cortex: {err}");
+        }
+    }
     let island = prefs::IslandPrefs::from(&prefs);
     gaze::set_lively(&prefs);
     let (last_version, launch_at_login) = (prefs.last_version.clone(), prefs.launch_at_login);

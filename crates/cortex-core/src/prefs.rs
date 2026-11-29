@@ -70,11 +70,29 @@ pub fn language(prefs: &Prefs, system_locale: &str) -> &'static str {
 }
 
 /// The mascot gallery; "none" hides the mascot.
-pub const MASCOTS: [&str; 13] = [
+pub const MASCOTS: [&str; 22] = [
+    "sticker", "bandana", "bolt", "ferret", "pixel", "neon", "cursor", "monogram", "firefly",
     "eyes", "lens", "owl", "cat", "ghost", "robot", "mustache", "penguin", "skull", "ninja",
     "bunny", "samurai", "none",
 ];
-pub const DEFAULT_MASCOT: &str = "eyes";
+pub const DEFAULT_MASCOT: &str = "sticker";
+/// The default until 0.10.0 (#193).
+pub const OLD_DEFAULT_MASCOT: &str = "eyes";
+
+/// Whoever used a version older than 0.10.0 and never picked a mascot keeps
+/// the one they have always seen: the new default is for new installs (#193).
+pub fn keeps_old_mascot(prefs: &Prefs) -> bool {
+    if prefs.mascot.is_some() {
+        return false;
+    }
+    match prefs.last_version.as_deref() {
+        None => !crate::autostart::is_first_launch(None, prefs.launch_at_login),
+        Some(version) => {
+            let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
+            matches!((parts.next(), parts.next()), (Some(Some(0)), Some(Some(minor))) if minor < 10)
+        }
+    }
+}
 
 pub fn is_mascot(name: &str) -> bool {
     MASCOTS.contains(&name)
@@ -285,6 +303,31 @@ mod tests {
             let json = format!(r#"{{"version":1,"github":false,"mascot":"{name}"}}"#);
             assert_eq!(prefs_from_json(&json).mascot.as_deref(), Some(name));
         }
+    }
+
+    #[test]
+    fn only_who_came_from_before_the_new_default_keeps_the_old_mascot() {
+        let with = |last_version: Option<&str>, mascot: Option<&str>| Prefs {
+            last_version: last_version.map(Into::into),
+            mascot: mascot.map(Into::into),
+            ..Prefs::default()
+        };
+        assert!(keeps_old_mascot(&with(Some("0.9.3"), None)));
+        assert!(keeps_old_mascot(&with(Some("0.3.2"), None)));
+        // A new install, and one made on 0.10.0 or later: the new default.
+        assert!(!keeps_old_mascot(&with(None, None)));
+        assert!(!keeps_old_mascot(&with(Some("0.10.0"), None)));
+        assert!(!keeps_old_mascot(&with(Some("0.11.2"), None)));
+        assert!(!keeps_old_mascot(&with(Some("1.0.0"), None)));
+        // A pick is never touched.
+        assert!(!keeps_old_mascot(&with(Some("0.9.3"), Some("owl"))));
+        // 0.3.0 and 0.3.1 saved no version, but did save launch at login.
+        let ancient = Prefs {
+            launch_at_login: Some(false),
+            ..Prefs::default()
+        };
+        assert!(keeps_old_mascot(&ancient));
+        assert!(MASCOTS.contains(&OLD_DEFAULT_MASCOT));
     }
 
     #[test]

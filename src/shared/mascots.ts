@@ -1,13 +1,16 @@
 /**
  * The mascot gallery. Each mascot is a few shapes on a 40×24 grid, drawn in
  * `currentColor` so the island's state color reaches it. Holes (pupils, eyes
- * on a filled body) use `--mascot-hole`, the color of what is behind.
+ * on a filled body) use `--mascot-hole`, the color of what is behind. The
+ * ones with a body of their own (#193) keep its colors, and the island's
+ * color goes to the eyes, or to the light.
  * Must match `MASCOTS` in `cortex-core/src/prefs.rs`.
  */
 
 import { t } from "./i18n";
 
 export const MASCOTS = [
+  "sticker", "bandana", "bolt", "ferret", "pixel", "neon", "cursor", "monogram", "firefly",
   "eyes", "lens", "owl", "cat", "ghost", "robot", "mustache", "penguin", "skull", "ninja", "bunny", "samurai", "none",
 ] as const;
 export type Mascot = (typeof MASCOTS)[number];
@@ -15,8 +18,11 @@ export type Mascot = (typeof MASCOTS)[number];
 /** The mascot's name, in the current language (#154). */
 export const mascotName = (mascot: Mascot): string => t(`mascot.${mascot}`);
 
-/** `f` filled, `s` stroked, `t` thinly stroked, `h` a hole, `k` a line in the hole's color. */
-type Shape = ["f" | "s" | "t" | "h" | "k", "rect" | "circle" | "ellipse" | "path", Record<string, string | number>];
+/**
+ * `f` filled, `s` stroked, `t` thinly stroked, `h` a hole, `k` a line in the hole's color,
+ * `c` in the colors its own attributes give, `g` a white glint on a pixel eye.
+ */
+type Shape = ["f" | "s" | "t" | "h" | "k" | "c" | "g", "rect" | "circle" | "ellipse" | "path", Record<string, string | number>];
 
 /** A part that moves on its own (#145): eyebrows, the mustache, ears, the bun. */
 type Part = "brow" | "stache" | "ear-l" | "ear-r" | "knot";
@@ -38,12 +44,94 @@ interface Design {
   reach?: [number, number];
   /** How much of the eyes' move down the eyebrows take (all of it by default); across and up, all. */
   browDown?: number;
+  /** Degrees the whole drawing leans: a sticker, stuck on a little crooked. */
+  tilt?: number;
 }
 
 const r = (x: number, y: number, width: number, height: number, rx: number): Record<string, number> => ({ x, y, width, height, rx });
 const c = (cx: number, cy: number, radius: number): Record<string, number> => ({ cx, cy, r: radius });
 
+const INK = "#0b0d11";
+const WHITE = "#f5f6fa";
+const BANDANA = "#fb7a59";
+/** The sticker's body, filled and then outlined: the bandana goes between the two. */
+const STICKER_FILL: Shape = ["c", "rect", { ...r(12.3, 1.2, 15.4, 21.6, 7.7), fill: INK }];
+const STICKER_EDGE: Shape = ["c", "rect", { ...r(12.3, 1.2, 15.4, 21.6, 7.7), fill: "none", stroke: WHITE, "stroke-width": 1.7 }];
+const STICKER_EYES: Shape[] = [["f", "rect", r(15.9, 9.9, 2.9, 7.5, 1.45)], ["f", "rect", r(21.2, 9.9, 2.9, 7.5, 1.45)]];
+const crisp = (x: number, y: number, width: number, height: number): Record<string, string | number> => ({ x, y, width, height, "shape-rendering": "crispEdges" });
+
 const DESIGNS: Record<Exclude<Mascot, "none">, Design> = {
+  sticker: { shapes: [STICKER_FILL, STICKER_EDGE, ...STICKER_EYES], look: [2, 3], lids: [2, 3], reach: [1.4, 1.1], tilt: -8 },
+  bandana: {
+    shapes: [
+      ["c", "path", { d: "M27.4 5.9l5.6-2.1M27.4 7.2l4.5 3.5", fill: "none", stroke: BANDANA, "stroke-width": 2.3, "stroke-linecap": "round" }],
+      STICKER_FILL,
+      ["c", "path", { d: "M13.6 6.5h12.8", fill: "none", stroke: BANDANA, "stroke-width": 2.9 }],
+      STICKER_EDGE,
+      ...STICKER_EYES,
+    ],
+    look: [4, 5],
+    lids: [4, 5],
+    reach: [1.4, 1.1],
+    tilt: -8,
+  },
+  // The bolt slides in the island's color; the keeper it locks into stays steel.
+  bolt: {
+    shapes: [
+      ["c", "rect", { ...r(33.3, 4, 5.3, 17.3, 2), fill: "#4a5162" }],
+      ["f", "rect", r(8, 1.3, 5.3, 9.3, 2.65)],
+      ["f", "rect", r(4, 6.7, 29.3, 12, 6)],
+      ["h", "rect", r(17.3, 9.4, 2.7, 6.6, 1.35)],
+      ["h", "rect", r(24, 9.4, 2.7, 6.6, 1.35)],
+    ],
+    look: [3, 4],
+    lids: [3, 4],
+    reach: [1.6, 0.9],
+  },
+  ferret: {
+    shapes: [
+      ["c", "circle", { ...c(8, 5.3, 4), fill: "#a07a5e" }],
+      ["c", "circle", { ...c(32, 5.3, 4), fill: "#a07a5e" }],
+      ["c", "rect", { ...r(4, 5.3, 32, 14.7, 7.35), fill: "#6b4d3a" }],
+      ["f", "rect", r(12.7, 8, 4, 9.3, 2)],
+      ["f", "rect", r(23.3, 8, 4, 9.3, 2)],
+    ],
+    look: [3, 4],
+    lids: [3, 4],
+    parts: { 0: "ear-l", 1: "ear-r" },
+    reach: [1.6, 1.1],
+  },
+  pixel: {
+    shapes: [["f", "rect", crisp(9, 4, 8, 16)], ["f", "rect", crisp(23, 4, 8, 16)], ["g", "rect", crisp(9, 4, 4, 4)], ["g", "rect", crisp(23, 4, 4, 4)]],
+    look: [0, 1, 2, 3],
+    lids: [0, 1, 2, 3],
+    pixel: true,
+  },
+  neon: { shapes: [["s", "rect", r(10.7, 3.3, 6.7, 17.3, 3.35)], ["s", "rect", r(22.7, 3.3, 6.7, 17.3, 3.35)]], look: [0, 1], lids: [0, 1] },
+  cursor: {
+    shapes: [["f", "rect", r(9.3, 2.7, 6.7, 13.3, 0)], ["f", "rect", r(24, 2.7, 6.7, 13.3, 0)], ["f", "rect", r(16.7, 19.2, 6.7, 2.1, 0)]],
+    look: [0, 1],
+    lids: [0, 1],
+  },
+  // An F lying down: its stem is the brow, its two arms are the eyes.
+  monogram: {
+    shapes: [["c", "rect", { ...r(4, 2, 32, 6, 3), fill: WHITE }], ["f", "rect", r(17, 10.7, 6, 8, 3)], ["f", "rect", r(28, 10.7, 6, 12, 3)]],
+    look: [1, 2],
+    lids: [1, 2],
+    reach: [1.4, 1],
+  },
+  // Its light is the island's color.
+  firefly: {
+    shapes: [
+      ["c", "rect", { ...r(6.7, 2.7, 6.7, 18.7, 3.35), fill: WHITE }],
+      ["c", "rect", { ...r(17.3, 2.7, 6.7, 18.7, 3.35), fill: WHITE }],
+      ["f", "circle", { ...c(33.3, 12, 6.7), opacity: 0.3 }],
+      ["f", "circle", c(33.3, 12, 3.7)],
+    ],
+    look: [0, 1],
+    lids: [0, 1],
+    reach: [1.6, 1.2],
+  },
   eyes: { shapes: [["f", "rect", r(13, 6, 5, 12, 2.5)], ["f", "rect", r(22, 6, 5, 12, 2.5)]], look: [0, 1], lids: [0, 1] },
   lens: {
     shapes: [["s", "circle", c(20, 12, 8.5)], ["f", "circle", c(20, 12, 3.6)], ["h", "circle", c(22.4, 9.6, 1.1)]],
@@ -197,7 +285,7 @@ const DESIGNS: Record<Exclude<Mascot, "none">, Design> = {
 };
 
 const SVG = "http://www.w3.org/2000/svg";
-const KIND = { f: "m-fill", s: "m-stroke", t: "m-stroke-thin", h: "m-hole", k: "m-hole-line" } as const;
+const KIND = { f: "m-fill", s: "m-stroke", t: "m-stroke-thin", h: "m-hole", k: "m-hole-line", c: "m-own", g: "m-glint" } as const;
 
 function shapeNode([kind, tag, attrs]: Shape, extra?: string): SVGElement {
   const shape = document.createElementNS(SVG, tag);
@@ -229,7 +317,13 @@ export function mascotSvg(mascot: Mascot, className = "mascot"): SVGSVGElement |
   const body = group("m-body");
   const head = group("m-head");
   body.append(head);
-  svg.append(body);
+  if (design.tilt) {
+    // Outside `m-body`, whose moves are CSS transforms: they would replace this one.
+    const lean = group("m-tilt");
+    lean.setAttribute("transform", `rotate(${design.tilt} 20 12)`);
+    lean.append(body);
+    svg.append(lean);
+  } else svg.append(body);
   let look: SVGGElement | null = null;
   let follow: SVGGElement | null = null;
   let part: { name: Part; g: SVGGElement } | null = null;
