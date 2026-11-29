@@ -55,6 +55,10 @@ pub const MISSING_RELAY: &str = "missing-relay";
 pub const FOLDER_CHANGED: &str = "folder-changed";
 pub const BUSY: &str = "busy";
 pub const INVALID: &str = "invalid";
+/// Codex's MCP servers could not be listed, so not turned off: no request.
+pub const CODEX_MCP: &str = "codex-mcp";
+/// Ferlo is quitting: nothing new starts.
+pub const CLOSING: &str = "closing";
 
 #[derive(Default)]
 pub struct RequestsState {
@@ -72,6 +76,8 @@ struct Inner {
     found: HashMap<Agent, Option<PathBuf>>,
     codex_models: Option<Vec<String>>,
     last_emit: Option<Instant>,
+    /// Ferlo is quitting: nothing new is taken in or started.
+    closing: bool,
 }
 
 struct Running {
@@ -245,6 +251,9 @@ pub fn requests_start(
     let state = app.state::<RequestsState>();
     let id = {
         let mut inner = state.lock();
+        if inner.closing {
+            return Err(CLOSING.into());
+        }
         if !inner.saved.is_trusted(&folder) {
             return Err(UNTRUSTED.into());
         }
@@ -334,17 +343,11 @@ pub fn requests_stop(app: AppHandle, id: String) -> bool {
     };
     drop(inner);
     kill_tree(pid, false);
-    let later = app.clone();
+    // The whole group, even once its leader is gone: what it started may not
+    // have ended. A process group's id is not reused while the group lives.
     std::thread::spawn(move || {
         std::thread::sleep(STOP_GRACE);
-        let still = later
-            .state::<RequestsState>()
-            .lock()
-            .running
-            .contains_key(&id);
-        if still {
-            kill_tree(pid, true);
-        }
+        kill_tree(pid, true);
     });
     true
 }
@@ -354,6 +357,7 @@ pub fn requests_stop(app: AppHandle, id: String) -> bool {
 pub fn stop_all(app: &AppHandle) {
     let state = app.state::<RequestsState>();
     let mut inner = state.lock();
+    inner.closing = true;
     for running in inner.running.values_mut() {
         running.stopped = true;
         if let Some(pid) = running.pid {
@@ -397,7 +401,7 @@ fn pump(app: &AppHandle) {
         let job = {
             let state = app.state::<RequestsState>();
             let mut inner = state.lock();
-            if inner.running.len() >= MAX_RUNNING {
+            if inner.closing || inner.running.len() >= MAX_RUNNING {
                 return;
             }
             let Some(job) = inner.queue.pop_front() else {
@@ -418,8 +422,14 @@ fn pump(app: &AppHandle) {
 
 fn spawn(app: &AppHandle, job: Job) {
     let state = app.state::<RequestsState>();
-    let path = state.lock().found.get(&job.agent).cloned().flatten();
+    let (path, stopped) = {
+        let inner = state.lock();
+        let stopped = inner.closing || inner.running.get(&job.id).is_none_or(|r| r.stopped);
+        (inner.found.get(&job.agent).cloned().flatten(), stopped)
+    };
     let started = match path {
+        // Stopped, or Ferlo quitting, before it started: it never does.
+        _ if stopped => Err(String::new()),
         None => Err(MISSING_AGENT.to_owned()),
         // The folder you trusted, still: not another one a link now points at.
         Some(_) if folder_of(&job.folder).as_deref() != Ok(job.folder.as_str()) => {
@@ -433,10 +443,11 @@ fn spawn(app: &AppHandle, job: Job) {
             let mut inner = state.lock();
             let stopped = inner.running.remove(&job.id).is_some_and(|r| r.stopped);
             if let Some(record) = inner.saved.log.iter_mut().find(|r| r.id == job.id) {
-                if !stopped {
+                let never_started = error.is_empty();
+                if !stopped && !never_started {
                     record.error = Some(error);
                 }
-                record.finish(now_ms(), stopped, "");
+                record.finish(now_ms(), stopped || never_started, "");
             }
             persist(&inner.saved);
             drop(inner);
@@ -448,17 +459,18 @@ fn spawn(app: &AppHandle, job: Job) {
     app.state::<AppState>().open_request(&job.id);
     {
         let mut inner = state.lock();
+        let closing = inner.closing;
         let stopped = match inner.running.get_mut(&job.id) {
             Some(running) => {
                 running.pid = Some(child.id());
-                running.stopped
+                running.stopped || closing
             }
             None => true,
         };
         if stopped {
+            // Stopped while it started: it ends now, and is told as stopped.
             kill_tree(child.id(), true);
-        }
-        if let Some(record) = inner.saved.log.iter_mut().find(|r| r.id == job.id) {
+        } else if let Some(record) = inner.saved.log.iter_mut().find(|r| r.id == job.id) {
             record.state = RunState::Running;
             if let Some(session) = &job.resume {
                 record.session = Some(session.clone());
@@ -570,7 +582,12 @@ fn start_process(path: &Path, job: &Job) -> Result<std::process::Child, String> 
                 cortex_core::hooks::request_settings(&relay.to_string_lossy(), &job.id).to_string();
             core::claude_args(&job.model, start, &settings)
         }
-        Agent::Codex => core::codex_args(&job.model, &job.folder, start),
+        Agent::Codex => {
+            let mcp = run_quiet(path, &["mcp", "list", "--json"], Duration::from_secs(10))
+                .and_then(|list| core::codex_mcp_servers(&list))
+                .ok_or(CODEX_MCP)?;
+            core::codex_args(&job.model, &job.folder, start, &mcp)
+        }
     };
     let mut command = Command::new(path);
     command
@@ -580,9 +597,7 @@ fn start_process(path: &Path, job: &Job) -> Result<std::process::Child, String> 
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(path) = login_path() {
-        command.env("PATH", path);
-    }
+    command.env("PATH", agent_path());
     // Dev aid: the agent's own home (its sign-in) while Ferlo runs from a
     // throwaway one.
     #[cfg(debug_assertions)]
@@ -603,8 +618,7 @@ fn start_process(path: &Path, job: &Job) -> Result<std::process::Child, String> 
 /// island as session events. A request already over takes nothing more.
 fn on_updates(app: &AppHandle, job: &Job, updates: &[Update]) {
     let state = app.state::<RequestsState>();
-    let mut events = Vec::new();
-    let emit = {
+    let (emit, island) = {
         let mut inner = state.lock();
         let Some(record) = inner.saved.log.iter_mut().find(|r| r.id == job.id) else {
             return;
@@ -612,6 +626,7 @@ fn on_updates(app: &AppHandle, job: &Job, updates: &[Update]) {
         if record.state.is_over() {
             return;
         }
+        let mut events = Vec::new();
         for update in updates {
             record.apply(update);
             if job.agent == Agent::Codex {
@@ -624,19 +639,25 @@ fn on_updates(app: &AppHandle, job: &Job, updates: &[Update]) {
                 ));
             }
         }
+        // Under the same lock as the record: a late line never brings a
+        // session back after its request ended. AppState never waits on this
+        // lock, so the order is safe.
+        let board = app.state::<AppState>();
+        for event in &events {
+            board.apply_event(event);
+        }
         let telling = updates.iter().any(|u| {
             matches!(
                 u,
                 Update::Result { .. } | Update::Error(_) | Update::Session(_)
             )
         });
-        telling || inner.last_emit.is_none_or(|at| at.elapsed() >= EMIT_EVERY)
+        (
+            telling || inner.last_emit.is_none_or(|at| at.elapsed() >= EMIT_EVERY),
+            !events.is_empty(),
+        )
     };
-    if !events.is_empty() {
-        let board = app.state::<AppState>();
-        for event in &events {
-            board.apply_event(event);
-        }
+    if island {
         crate::server::emit_state(app);
     }
     if emit {
@@ -748,6 +769,25 @@ fn kill_tree(pid: u32, hard: bool) {
         crate::github::no_console(&mut command);
         let _ = command.status();
     }
+}
+
+/// The `PATH` an agent gets: your login shell's, then Ferlo's own, absolute
+/// entries only, so that nothing is ever looked up in the request's folder.
+fn agent_path() -> std::ffi::OsString {
+    let login = login_path()
+        .map(std::env::split_paths)
+        .into_iter()
+        .flatten();
+    let own = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in login.chain(own) {
+        if dir.is_absolute() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    std::env::join_paths(dirs).unwrap_or_default()
 }
 
 /// The `PATH` of your login shell: an app opened from the Finder or the
@@ -900,19 +940,23 @@ fn is_executable(path: &Path) -> bool {
 
 /// The models Codex lists, read once (`codex debug models`, 10 s at most).
 fn codex_catalog(codex: &Path) -> Vec<String> {
-    let mut command = Command::new(codex);
+    run_quiet(codex, &["debug", "models"], Duration::from_secs(10))
+        .map(|text| core::codex_models(&text, CODEX_MODELS))
+        .unwrap_or_default()
+}
+
+/// What a CLI prints for `args`, if it ends well within `wait` (it is
+/// killed otherwise), with nothing on its standard input.
+fn run_quiet(program: &Path, args: &[&str], wait: Duration) -> Option<String> {
+    let mut command = Command::new(program);
     command
-        .args(["debug", "models"])
+        .args(args)
+        .env("PATH", agent_path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if let Some(path) = login_path() {
-        command.env("PATH", path);
-    }
     crate::github::no_console(&mut command);
-    let Ok(mut child) = command.spawn() else {
-        return Vec::new();
-    };
+    let mut child = command.spawn().ok()?;
     let reader = child.stdout.take().map(|pipe| {
         std::thread::spawn(move || {
             let mut text = String::new();
@@ -923,21 +967,19 @@ fn codex_catalog(codex: &Path) -> Vec<String> {
     let started = Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() < Duration::from_secs(10) => {
+            Ok(Some(status)) if status.success() => break,
+            Ok(Some(_)) => return None,
+            Ok(None) if started.elapsed() < wait => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Vec::new();
+                return None;
             }
         }
     }
-    let text = reader
-        .and_then(|r| join_within(r, DRAIN))
-        .unwrap_or_default();
-    core::codex_models(&text, CODEX_MODELS)
+    reader.and_then(|r| join_within(r, DRAIN))
 }
 
 /// 128 bits that cannot be guessed, without a crate: the standard library's

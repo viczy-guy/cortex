@@ -180,7 +180,7 @@ pub fn claude_args(model: &str, start: Start<'_>, settings: &str) -> Vec<String>
 /// in the system's temporary folders, and has no network), JSON events, what
 /// you asked on standard input (`-`). It cannot ask in this mode, so what
 /// needs more is refused. Its thread id is only known once it starts.
-pub fn codex_args(model: &str, folder: &str, start: Start<'_>) -> Vec<String> {
+pub fn codex_args(model: &str, folder: &str, start: Start<'_>, mcp: &[String]) -> Vec<String> {
     let mut args: Vec<String> = vec!["exec".into()];
     match start {
         Start::New(_) => args.extend(
@@ -207,6 +207,11 @@ pub fn codex_args(model: &str, folder: &str, start: Start<'_>) -> Vec<String> {
         }
     }
     args.extend(CODEX_POLICY.map(String::from));
+    // Codex merges its settings' tables: an empty `mcp_servers` would keep
+    // yours. Each one is turned off by its name instead.
+    for name in mcp.iter().filter(|n| is_server_name(n)) {
+        args.extend(["-c".into(), format!("mcp_servers.{name}.enabled=false")]);
+    }
     if let Start::New(_) = start {
         args.extend(["-C".into(), folder.to_owned()]);
     }
@@ -219,8 +224,9 @@ pub fn codex_args(model: &str, folder: &str, start: Start<'_>) -> Vec<String> {
 
 /// The sandbox's terms, whatever your Codex settings say (ADR 0006): nobody
 /// to approve anything (not even Codex's own reviewer), no network, no
-/// folder beyond the request's and the temporary ones, and none of your MCP
-/// servers, which would run outside the sandbox with nobody to ask.
+/// folder beyond the request's and the temporary ones, and no apps (Codex's
+/// connectors, which would run outside the sandbox with nobody to ask).
+/// Your MCP servers are turned off one by one ([`codex_mcp_servers`]).
 const CODEX_POLICY: [&str; 8] = [
     "-c",
     "approval_policy=\"never\"",
@@ -229,8 +235,33 @@ const CODEX_POLICY: [&str; 8] = [
     "-c",
     "sandbox_workspace_write.writable_roots=[]",
     "-c",
-    "mcp_servers={}",
+    "features.apps=false",
 ];
+
+/// An MCP server's name, safe in a `-c mcp_servers.<name>…` setting.
+fn is_server_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// The MCP servers Codex knows (`codex mcp list --json`), to turn each off.
+/// `None` when the list cannot be read: then no Codex request starts, since
+/// Ferlo could not keep its promise of no MCP servers (ADR 0006).
+pub fn codex_mcp_servers(list: &str) -> Option<Vec<String>> {
+    let value: Value = serde_json::from_str(list).ok()?;
+    let items = value
+        .as_array()
+        .or_else(|| value.get("servers")?.as_array())?;
+    let names: Vec<String> = items
+        .iter()
+        .filter_map(|s| s.get("name")?.as_str().map(str::to_owned))
+        .collect();
+    // A name that could not be turned off safely: refuse rather than skip it.
+    names.iter().all(|n| is_server_name(n)).then_some(names)
+}
 
 /// What one line of an agent's output says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -920,7 +951,7 @@ mod tests {
 
     #[test]
     fn codex_runs_in_its_own_sandbox_in_the_folder_reading_standard_input() {
-        let args = codex_args("", "/work/api", Start::New(ID));
+        let args = codex_args("", "/work/api", Start::New(ID), &[]);
         let policy = |args: &[String]| CODEX_POLICY.iter().all(|p| args.iter().any(|a| a == p));
         assert_eq!(
             &args[..5],
@@ -934,7 +965,7 @@ mod tests {
         );
         assert!(policy(&args));
         assert_eq!(&args[args.len() - 3..], ["-C", "/work/api", "-"]);
-        let resumed = codex_args("gpt-a", "/work/api", Start::Resume("thread-1"));
+        let resumed = codex_args("gpt-a", "/work/api", Start::Resume("thread-1"), &[]);
         assert_eq!(&resumed[..3], ["exec", "resume", "thread-1"]);
         assert!(resumed
             .iter()
@@ -950,6 +981,28 @@ mod tests {
             .any(|a| a.contains("dangerously")
                 || a == "danger-full-access"
                 || a.contains("network_access=true")));
+    }
+
+    #[test]
+    fn codexs_mcp_servers_are_each_turned_off_and_an_unreadable_list_refuses() {
+        let list = r#"[{"name":"codex_app","enabled":false},{"name":"cua_repl","enabled":true},{"name":"node_repl"}]"#;
+        let names = codex_mcp_servers(list).unwrap();
+        assert_eq!(names, ["codex_app", "cua_repl", "node_repl"]);
+        let args = codex_args("", "/w", Start::New(ID), &names);
+        for name in &names {
+            assert!(
+                args.contains(&format!("mcp_servers.{name}.enabled=false")),
+                "{name}"
+            );
+        }
+        assert_eq!(codex_mcp_servers("[]"), Some(Vec::new()));
+        assert_eq!(
+            codex_mcp_servers(r#"{"servers":[{"name":"x"}]}"#),
+            Some(vec!["x".into()])
+        );
+        assert_eq!(codex_mcp_servers("not json"), None);
+        assert_eq!(codex_mcp_servers(r#"[{"name":"bad name"}]"#), None);
+        assert_eq!(codex_mcp_servers(r#"[{"name":"x.y"}]"#), None);
     }
 
     #[test]
