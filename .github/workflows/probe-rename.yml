@@ -1,0 +1,153 @@
+name: Probe · the new name on Windows
+
+# A probe for #85, never to be merged: does an install of the published
+# 0.10.0 ("Cortex") become ONE install of this build ("Ferlo") when its
+# installer runs the way the updater runs it? It lives on this branch only,
+# sees no secret and publishes nothing; the installers it builds are unsigned
+# test builds, kept as an artifact for a week.
+
+on:
+  push:
+    branches: ["probe/85-windows-name"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  OLD: https://github.com/viczy-guy/cortex/releases/download/v0.10.0
+
+jobs:
+  bundle:
+    name: Bundle (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          rustup default stable
+      - name: Bundle
+        run: |
+          npm ci
+          npm run bundle -- --target x86_64-pc-windows-msvc
+      - name: Collect installers
+        shell: bash
+        run: |
+          mkdir -p out
+          find target/x86_64-pc-windows-msvc/release/bundle -type f \
+            \( -name '*.msi' -o -name '*-setup.exe' \) -exec cp {} out/ \;
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ferlo-probe-windows
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  nsis:
+    name: Cortex 0.10.0 → Ferlo (setup.exe)
+    needs: bundle
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ferlo-probe-windows
+          path: out
+
+      - name: Install the published 0.10.0 and use it once
+        shell: bash
+        run: |
+          curl -fsSL -o old-setup.exe "$OLD/Cortex_0.10.0_x64-setup.exe"
+          powershell -Command 'Start-Process -Wait -FilePath (Get-Item old-setup.exe).FullName -ArgumentList "/S"'
+          # The first launch writes the preferences, the relay and "open at login".
+          scripts/smoke-test.sh "$LOCALAPPDATA/Cortex/cortex-app.exe"
+
+      - name: What is there before
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:LOCALAPPDATA\Cortex" | Select-Object Name, Length
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' | Format-List
+          Get-ChildItem ([Environment]::GetFolderPath('Programs')), ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Select-Object FullName
+
+      - name: Update the way the updater does, with the old app running
+        shell: pwsh
+        run: |
+          Start-Process "$env:LOCALAPPDATA\Cortex\cortex-app.exe"
+          Start-Sleep 8
+          # The updater passes /P /R /UPDATE; /R (start the app again) is left
+          # out so that the next steps start it themselves.
+          $p = Start-Process -Wait -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/UPDATE'
+          "installer exit code: $($p.ExitCode)"
+          exit $p.ExitCode
+
+      - name: One install, under the new name, with what the old one saved
+        shell: pwsh
+        run: ./scripts/probe-rename.ps1 -Installer nsis
+
+      - name: The new install starts and answers through the relay
+        shell: bash
+        run: scripts/smoke-test.sh "$LOCALAPPDATA/Ferlo/cortex-app.exe"
+
+      - name: Open at login points at the new install
+        shell: pwsh
+        run: ./scripts/probe-rename.ps1 -Installer nsis -AfterLaunch
+
+      - name: A second update changes nothing
+        shell: pwsh
+        run: |
+          $p = Start-Process -Wait -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/UPDATE'
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          ./scripts/probe-rename.ps1 -Installer nsis -AfterLaunch
+
+  msi:
+    name: Cortex 0.10.0 → Ferlo (.msi)
+    needs: bundle
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ferlo-probe-windows
+          path: out
+
+      - name: Install the published 0.10.0 and use it once
+        shell: bash
+        run: |
+          curl -fsSL -o old.msi "$OLD/Cortex_0.10.0_x64_en-US.msi"
+          powershell -Command '$p = Start-Process -Wait -PassThru msiexec -ArgumentList "/i", (Get-Item old.msi).FullName, "/qn", "/norestart"; exit $p.ExitCode'
+          scripts/smoke-test.sh "$PROGRAMFILES/Cortex/cortex-app.exe"
+
+      - name: Update the way the updater does
+        shell: pwsh
+        run: |
+          # The updater passes /passive /promptrestart and asks for the app to
+          # be started again; here the next steps start it.
+          $p = Start-Process -Wait -PassThru msiexec -ArgumentList '/i', (Get-Item out\*.msi).FullName, '/passive', '/norestart', '/l*v', 'msi.log'
+          "msiexec exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content msi.log -Tail 60 }
+          exit $p.ExitCode
+
+      - name: One install, under the new name, with what the old one saved
+        shell: pwsh
+        run: ./scripts/probe-rename.ps1 -Installer msi
+
+      - name: The new install starts and answers through the relay
+        shell: bash
+        run: scripts/smoke-test.sh "$PROGRAMFILES/Ferlo/cortex-app.exe"
+
+      - name: Open at login points at the new install
+        shell: pwsh
+        run: ./scripts/probe-rename.ps1 -Installer msi -AfterLaunch
