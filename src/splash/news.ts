@@ -11,7 +11,9 @@
  */
 
 import type { Language } from "../shared/i18n";
-import plans from "./news/v0.8.0-plans.jpg";
+import agents from "./news/v0.10.0-agents.jpg";
+import opening from "./news/v0.10.0-opening.jpg";
+import personalization from "./news/v0.10.0-personalization.jpg";
 import islandPt from "./news/v0.9.0-island-pt.jpg";
 import atlantisTab from "./news/v0.9.1-atlantis-tab.jpg";
 import reviewsTab from "./news/v0.9.2-reviews-tab.jpg";
@@ -30,6 +32,42 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.10.0",
+    date: "2026-11-29",
+    items: [
+      {
+        image: opening,
+        title: { en: "Now called Ferlo, with a new opening", pt: "Agora se chama Ferlo, com uma abertura nova" },
+        text: {
+          en: "The app has a new name, a new icon and a short journey when you open it: the Earth, a road, and your mascot landing with the others behind it. A click skips it.",
+          pt: "O app tem nome novo, ícone novo e uma viagem curta ao abrir: a Terra, uma estrada, e o seu mascote chegando com os outros atrás. Um clique pula.",
+        },
+      },
+      {
+        image: personalization,
+        title: { en: "Personalization", pt: "Personalização" },
+        text: {
+          en: "A new page in Settings: nine new mascots, the main color, the Sticker's body and its bandana. The island stays black and each notice keeps its color.",
+          pt: "Uma página nova nos Ajustes: nove mascotes novos, a cor principal, o corpo da Figurinha e a bandana. A ilha continua preta e cada aviso mantém a sua cor.",
+        },
+      },
+      {
+        image: agents,
+        title: { en: "An icon for each agent", pt: "Um ícone para cada agente" },
+        text: {
+          en: "In place of the initials, each agent has a small drawing on its color; its name shows when you point at it.",
+          pt: "No lugar da sigla, cada agente tem um desenho pequeno na cor dele; o nome aparece ao apontar.",
+        },
+      },
+    ],
+    fixes: [
+      {
+        en: "A downloaded update waits in a file, not in memory, and its signature is checked again before it installs.",
+        pt: "A atualização baixada espera em um arquivo, não na memória, e a assinatura é conferida de novo antes de instalar.",
+      },
+    ],
+  },
   {
     version: "0.9.3",
     date: "2026-11-27",
@@ -107,21 +145,6 @@ export const RELEASES: Release[] = [
         text: {
           en: "Ferlo speaks Portuguese when your system does; Settings → General → Language picks one for good.",
           pt: "O Ferlo fala português quando o seu sistema fala; em Ajustes → Geral → Idioma você escolhe de vez.",
-        },
-      },
-    ],
-    fixes: [],
-  },
-  {
-    version: "0.8.0",
-    date: "2026-11-25",
-    items: [
-      {
-        image: plans,
-        title: { en: "Atlantis plans on the island", pt: "Os plans do Atlantis na ilha" },
-        text: {
-          en: "The island follows each Atlantis plan to its apply, red when a plan destroys something or fails; a line opens the plan's summary.",
-          pt: "A ilha acompanha cada plan do Atlantis até o apply, em vermelho quando um plan destrói algo ou falha; uma linha abre o resumo do plan.",
         },
       },
     ],

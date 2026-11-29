@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
 ### Added
 - **Personalization** (#194), a new page in Settings. The mascot moved here
   from Island, with the Sticker and the Bolt in front. Pick the **main
