@@ -64,16 +64,21 @@ which this record binds.
    event reaches Ferlo once, and a run shows on the island whether or not you
    connected Claude Code. The app honors a run's mark only for a run it
    started and that still runs (it is a same-user, best-effort mark, not an
-   authentication: the socket already admits only your own user). Your
-   "Always" rules apply, as today: a request they match gets no card. The
-   card says "asked from the island".
+   authentication: the socket already admits only your own user). What your
+   own settings already allow is not asked, as in a terminal: your "Always"
+   rules, and Claude Code's "allow" rules. Settings that turn hooks off leave
+   Ferlo without cards, and Claude Code then refuses whatever needs a
+   permission. The card says "asked from the island".
 5. **Codex: its own sandbox, and no asking.** Ferlo runs
    `codex exec --sandbox workspace-write` in the folder and sets the terms on
    the command line, whatever your Codex settings say:
    `approval_policy="never"` (nobody approves anything, not even Codex's own
    reviewer), `sandbox_workspace_write.network_access=false`,
-   `sandbox_workspace_write.writable_roots=[]` and `mcp_servers={}` (your MCP
-   servers would run outside the sandbox, with nobody to ask). Codex then
+   `sandbox_workspace_write.writable_roots=[]` and `features.apps=false`; and
+   each MCP server Codex knows (`codex mcp list --json`) is turned off by its
+   name, since an empty table would merge with yours, not replace it (your
+   servers would run outside the sandbox, with nobody to ask). A list Ferlo
+   cannot read refuses the request. Codex then
    writes in the folder and in the system's temporary folders, and has no
    network; whatever needs more is refused, and there are no cards for a
    Codex request. The island follows its commands from the events it prints.
