@@ -27,6 +27,11 @@ import {
   OUTSIDE_CLICK_EVENT,
   type PendingApproval,
   type PullRequest,
+  REQUEST_DONE_EVENT,
+  REQUEST_UNANSWERED_EVENT,
+  type RequestRecord,
+  REQUESTS_EVENT,
+  type RequestsView,
   type SessionView,
   type Snapshot,
   STATE_EVENT,
@@ -39,6 +44,7 @@ import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis";
+import { askBox, askDrawn, asking as askOpen, closeAsk, openAsk, setAskHooks } from "./ask";
 import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
 import { githubCard, shownAccounts } from "./github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -46,6 +52,7 @@ import { livelyMascot, onGaze, poke, react, setBusy, setLively } from "./lively"
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./reviews";
+import { doneNotice, requestById, requestRows, requestsView, setRequestsView, unansweredNotice } from "./requests";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 const MAX_HEIGHT = 440;
@@ -116,6 +123,12 @@ let away = false;
 const kept = new Map<string, ViewNotice>();
 /** The pink summary of what was kept, until See all or Dismiss (#157). */
 const awaySummary = new Map<string, ViewNotice>();
+/** Requests asked from the island that ended or waited (#86): standing until clicked. */
+const requestNotices = new Map<string, ViewNotice>();
+/** The ones that just came: spoken once, as a session's change of state is. */
+const requestSpoken: ViewNotice[] = [];
+/** The request open in the Requests tab. */
+let requestOpen: string | null = null;
 /** The summary's notices as they stand, worked out once per render. */
 let summaryNow: ViewNotice[] = [];
 /** The summary's soft sound is owed: it rings once, when the summary first shows. */
@@ -168,6 +181,7 @@ const DRAG_POINTS = 6;
  */
 function isHidden(): boolean {
   return (
+    !askOpen() &&
     snapshot.approvals.every((a) => dismissed.has(a.request_id)) &&
     onboarding.phase === "closed" &&
     hooksInstalled !== false &&
@@ -198,8 +212,9 @@ function allGithubNotices(): ViewNotice[] {
 function activeNotices(): ViewNotice[] {
   const live = new Set(snapshot.sessions.map(sessionKey));
   const notices = [
-    ...snapshot.sessions.map((s) => agentNotice(s, toneOf(s))),
+    ...snapshot.sessions.filter((s) => !s.request).map((s) => agentNotice(s, toneOf(s))),
     ...[...unseen.values()].filter((n) => !live.has(n.key)),
+    ...requestNotices.values(),
     ...githubNow.filter((n) => !seenNotices.has(n.key)),
   ].filter((n): n is ViewNotice => n !== null);
   return notices.sort((a, b) => rank(b.tone) - rank(a.tone));
@@ -264,7 +279,7 @@ function updateTone(): void {
     const state = sessionTone(session, false);
     if (state !== previousTones.get(key)) notice = topTone([notice, state]);
     previousTones.set(key, state);
-    const view = agentNotice(session, t);
+    const view = session.request ? null : agentNotice(session, t);
     // A phrase on a change of state that has one, even within one color.
     if (view && session.state !== previousStates.get(key)) spoken.push(view);
     previousStates.set(key, session.state);
@@ -279,12 +294,17 @@ function updateTone(): void {
   if (newCard) notice = topTone([notice, "amber"]);
   for (const id of rungCards) if (!cards.has(id)) rungCards.delete(id);
   for (const id of cards) rungCards.add(id);
+  for (const view of requestSpoken.splice(0)) {
+    spoken.push(view);
+    notice = topTone([notice, view.tone]);
+  }
   if (away) cardWhileAway ||= newCard;
   else if (soundReady && sound && notice !== "gray") playSound(notice);
   const fromGithub = freshGithubNotices();
   const next = topTone([
     ...snapshot.sessions.map(toneOf),
     ...[...unseen.values()].map((n) => n.tone),
+    ...[...requestNotices.values()].map((n) => n.tone),
     ...githubNow.filter((n) => !seenNotices.has(n.key)).map((n) => n.tone),
   ]);
   if (topTone([next, tone]) !== tone && next !== tone) bounce = true;
@@ -526,6 +546,13 @@ function setClock(on: boolean): void {
 /** A click on one notice in the list: that one goes, and GitHub's open. */
 function actOn(notice: ViewNotice): void {
   if (saying?.key === notice.key) stopSaying();
+  if (requestNotices.delete(notice.key)) {
+    requestOpen = notice.key.replace(/^request(-wait)?:/, "");
+    tab = "requests";
+    setPinned(true);
+    render();
+    return;
+  }
   if (notice.url) {
     seenNotices.add(notice.key);
     arrived.delete(notice.key);
@@ -770,6 +797,11 @@ function render(): void {
     }
     top.addEventListener("click", (event) => {
       pokeUnlessButton(event);
+      if (onMascot(event)) {
+        acknowledge();
+        openBox();
+        return;
+      }
       // On the summary, a click shows the list rather than clearing it.
       if (pink) {
         seeAll();
@@ -851,6 +883,7 @@ function render(): void {
     for (const card of root.querySelectorAll<HTMLElement>(".atl-card")) if (card.dataset.url === focus) card.scrollIntoView({ block: "nearest" });
   }
   setClock(!away && root.querySelector("[data-since]") !== null);
+  askDrawn();
   void fitWindowToContent(before, fade);
 }
 
@@ -870,6 +903,27 @@ function mascotNode(): Element {
     else node.classList.add("bounce");
   }
   return node;
+}
+
+/** The click landed on the mascot (or its dot). */
+function onMascot(event: Event): boolean {
+  return event.target instanceof Element && event.target.closest("svg.mascot, .brand-dot") !== null;
+}
+
+/** The box opens on your click, and the island stays open until a click elsewhere. */
+function openBox(): void {
+  openAsk();
+  setPinned(true);
+  hovered = true;
+  render();
+}
+
+/** "Reply" on a request: the box again, going on with its conversation. */
+function replyTo(record: RequestRecord): void {
+  if (!record.session) return;
+  openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt });
+  setPinned(true);
+  render();
 }
 
 /** A click on the island, not on one of its buttons, is a poke for the mascot. */
@@ -896,6 +950,7 @@ function prCount({ reviews, failing }: { reviews: number; failing: number }): HT
  * while they wait), and an island opened by a click (#173).
  */
 function foldAway(): void {
+  closeAsk();
   if (snapshot.approvals.length === 0 && !pinned) return;
   for (const approval of snapshot.approvals) dismissed.add(approval.request_id);
   setPinned(false);
@@ -962,6 +1017,11 @@ function bar(): HTMLElement {
   const tags = sessions.slice(0, room).map((session) => agentTag(session, toneOf(session), sessionLabel(session)));
   const center = el("span", "bar-center");
   center.append(mascotNode());
+  // A click on the mascot opens the box (#86); elsewhere it stays a poke.
+  center.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openBox();
+  });
   if (snapshot.approvals.length > 1) center.append(el("span", "queue", t("island.queue", snapshot.approvals.length)));
   const right = tags.slice(2);
   if (sessions.length > room) right.push(el("span", "more", `+${sessions.length - room}`));
@@ -990,6 +1050,11 @@ function spine(): HTMLElement {
   const node = el("div", "spine");
   const sessions = byUrgency(snapshot.sessions, toneOf);
   node.append(mascotNode());
+  node.addEventListener("click", (event) => {
+    if (!onMascot(event)) return;
+    event.stopPropagation();
+    openBox();
+  });
   if (snapshot.approvals.length > 1) node.append(el("span", "queue", t("island.queueShort", snapshot.approvals.length)));
   node.append(...prButton());
   if (atlantisRuns > 0) node.append(atlantisSign(atlantisRuns, openFirstRun));
@@ -1084,6 +1149,11 @@ function panelContent(): HTMLElement[] {
     ];
   }
   const question = askingUpdates(updates) ? [updatesQuestion((enabled) => void answerUpdates(enabled), updatesError)] : [];
+  // The box (#86): a card waiting still comes first.
+  if (askOpen()) {
+    const folders = [...new Set(snapshot.sessions.map((s) => s.cwd).filter((c): c is string => Boolean(c)))];
+    return [...question, ...cardsInView(), askBox(requestsView(), folders)];
+  }
   if (!expanded) {
     // Hovering, or opened by a click (#173), lists what is standing, the most
     // urgent first (#131); with Atlantis to follow, in two tabs.
@@ -1092,13 +1162,21 @@ function panelContent(): HTMLElement[] {
     const cards = listing ? atlantisCards() : [];
     const reviews = listing ? reviewsNow() : { rows: [], more: 0 };
     const reviewCount = reviews.rows.length + reviews.more;
-    if (notices.length + cards.length + reviewCount === 0) return question;
+    const records = listing ? (requestsView()?.records ?? []) : [];
+    if (notices.length + cards.length + reviewCount + records.length === 0) return question;
     const rows = noticeRows(notices, { act: actOn, clearAll, plan: goToCard });
-    if (cards.length + reviewCount === 0) return [...question, rows];
-    const has = (id: Tab): boolean => (id === "reviews" ? reviewCount > 0 : id === "atlantis" ? cards.length > 0 : true);
-    const shown: Tab = tab && has(tab) ? tab : notices.length > 0 ? "notices" : reviewCount > 0 ? "reviews" : "atlantis";
+    if (cards.length + reviewCount + records.length === 0) return [...question, rows];
+    const has = (id: Tab): boolean =>
+      id === "reviews" ? reviewCount > 0 : id === "atlantis" ? cards.length > 0 : id === "requests" ? records.length > 0 : true;
+    const shown: Tab = tab && has(tab) ? tab : notices.length > 0 ? "notices" : reviewCount > 0 ? "reviews" : records.length > 0 ? "requests" : "atlantis";
     const runs = cards.filter((w) => running(w.pull.plan)).length;
-    const counts = { notices: notices.length, reviews: reviewCount > 0 ? reviewCount : null, runs: cards.length > 0 ? runs : null };
+    const going = records.filter((r) => r.state === "running" || r.state === "waiting").length;
+    const counts = {
+      notices: notices.length,
+      reviews: reviewCount > 0 ? reviewCount : null,
+      runs: cards.length > 0 ? runs : null,
+      requests: records.length > 0 ? going : null,
+    };
     const tabs = atlantisTabs(shown, counts, (picked) => {
       tab = picked;
       render();
@@ -1107,6 +1185,16 @@ function panelContent(): HTMLElement[] {
     if (shown === "reviews") {
       for (const row of reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
       return [...question, tabs, reviewRows(reviews.rows, reviews.more, openReview)];
+    }
+    if (shown === "requests") {
+      return [...question, tabs, requestRows(records, requestOpen, {
+        toggle: (id) => {
+          requestOpen = requestOpen === id ? null : id;
+          render();
+        },
+        stop: (id) => void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ }),
+        reply: (record) => replyTo(record),
+      })];
     }
     // A pick that left the list falls back to the first card; "" keeps them all closed.
     const open = focus === "" ? null : cards.some((w) => w.pull.url === focus) ? focus : (cards[0]?.pull.url ?? null);
@@ -1394,6 +1482,35 @@ async function start(): Promise<void> {
   document.documentElement.addEventListener("mouseenter", () => setHovered(true));
   document.documentElement.addEventListener("mouseleave", () => setHovered(false));
   let snapshotChanged = false;
+  setAskHooks(render, (id) => {
+    requestOpen = id;
+    tab = "requests";
+  });
+  await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
+    setRequestsView(payload);
+    render();
+  });
+  await listen<RequestRecord>(REQUEST_DONE_EVENT, ({ payload }) => {
+    const view = doneNotice(payload);
+    if (view) {
+      requestNotices.set(view.key, view);
+      requestSpoken.push(view);
+    }
+    requestNotices.delete(`request-wait:${payload.id}`);
+    render();
+  });
+  await listen<string>(REQUEST_UNANSWERED_EVENT, ({ payload }) => {
+    const record = requestById(payload);
+    if (!record) return;
+    const view = unansweredNotice(record);
+    requestNotices.set(view.key, view);
+    requestSpoken.push(view);
+    render();
+  });
+  void api.requestsView().then((view) => {
+    setRequestsView(view);
+    render();
+  }).catch(() => { /* The tab comes with the first request. */ });
   await listen<Snapshot>(STATE_EVENT, (event) => {
     snapshotChanged = true;
     snapshot = event.payload;

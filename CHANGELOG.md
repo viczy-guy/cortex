@@ -6,6 +6,19 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- **Ask from the island** (#86, ADR 0006): a click on the mascot opens a box.
+  Pick who answers, Claude Code or the Codex, the folder and the model, write
+  what you need and press Enter. The request runs with your own CLI and your
+  own account, in the folder you chose; Ferlo asks once whether you trust a
+  new folder. Claude Code asks for each permission with a card marked "asked
+  from the island", which waits up to 9 minutes and, unanswered, counts as a
+  no. The Codex runs in its own sandbox: no network, nothing beyond the folder
+  and the temporary ones, none of your MCP servers, and it never asks. A
+  green notice brings the first line of the answer; the new **Requests** tab
+  keeps the last ten, with the whole answer, **Stop** and **Reply** (the same
+  conversation). Up to three run at once.
+
 ## [0.10.1] - 2026-11-29
 
 ### Changed

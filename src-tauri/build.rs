@@ -56,6 +56,8 @@ const COMMANDS: &[&str] = &[
     "requests_start",
     "requests_trust",
     "requests_stop",
+    "requests_pick_folder",
+    "island_keys",
 ];
 
 fn main() {

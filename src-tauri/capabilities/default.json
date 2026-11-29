@@ -28,6 +28,8 @@
     "allow-requests-view",
     "allow-requests-start",
     "allow-requests-trust",
-    "allow-requests-stop"
+    "allow-requests-stop",
+    "allow-requests-pick-folder",
+    "allow-island-keys"
   ]
 }

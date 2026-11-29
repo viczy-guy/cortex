@@ -15,7 +15,7 @@ import { planChips, planSummary } from "./plans";
 export const running = (plan: Plan | null): boolean => plan?.stage === "planning" || plan?.stage === "applying";
 
 /** The list's tabs, once there are reviews (#179) or Atlantis runs to show. */
-export type Tab = "notices" | "reviews" | "atlantis";
+export type Tab = "notices" | "reviews" | "atlantis" | "requests";
 
 /** A small ring turning, for a run going. */
 const mini = (): HTMLElement => el("span", "atl-mini");
@@ -47,6 +47,8 @@ export interface TabCounts {
   reviews: number | null;
   /** Runs going, with the Atlantis tab there. */
   runs: number | null;
+  /** Requests asked from the island still going, with the Requests tab there (#86). */
+  requests: number | null;
 }
 
 /** "Notices", "Reviews" and "Atlantis", each with its count. */
@@ -63,6 +65,7 @@ export function atlantisTabs(shown: Tab, counts: TabCounts, pick: (tab: Tab) => 
   const n = (count: number): HTMLElement[] => (count > 0 ? [el("span", "atl-n", String(count))] : []);
   tabs.append(tab("notices", t("atl.tab.notices"), n(counts.notices)));
   if (counts.reviews !== null) tabs.append(tab("reviews", t("atl.tab.reviews"), n(counts.reviews)));
+  if (counts.requests !== null) tabs.append(tab("requests", t("atl.tab.requests"), n(counts.requests)));
   if (counts.runs !== null) tabs.append(tab("atlantis", t("atl.tab.atlantis"), counts.runs > 0 ? [mini(), ...n(counts.runs)] : []));
   return tabs;
 }

@@ -306,6 +306,15 @@ pub fn requests_start(
     Ok(id)
 }
 
+/// "Choose…": the system's folder picker. `None` when you cancel it.
+#[tauri::command(async)]
+pub fn requests_pick_folder(app: AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().file().blocking_pick_folder()?;
+    let path = picked.into_path().ok()?;
+    folder_of(&path.to_string_lossy()).ok()
+}
+
 /// "Trust this folder?" answered yes: requests may run there from now on.
 #[tauri::command(async)]
 pub fn requests_trust(state: State<'_, RequestsState>, folder: String) -> Result<String, String> {
