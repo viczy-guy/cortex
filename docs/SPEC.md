@@ -48,8 +48,13 @@ are doing.
   brings the bar back; it folds again shortly after the pointer leaves, and
   once the last card is answered. The island never folds while the hooks are
   missing — that is when "Connect Claude Code" must be seen.
-- The bar shows one tag per session (the agent's initials on its own color,
-  and a dot in the session's color), at most four, the most urgent first; the
+- The bar shows one tag per session (the agent's glyph on its own color,
+  and a dot in the session's color), at most four, the most urgent first.
+  The glyphs are Cortex's own (#195): angle brackets for Claude Code, a
+  prompt for Codex, the twins' sign for Gemini, a cell for any other agent
+  (whose name is then written in the rows of the cards waiting). The
+  makers' logos are their trademarks and are not shown or imitated; the
+  agent's name is the tag's label, for a pointer and a screen reader. The
   rest is a counter ("+2"). Then the pull request count, the update chip and
   the gear to Settings.
 - One color per meaning, on the mascot and the island's border at once: gray
