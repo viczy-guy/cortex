@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- **Nine new mascots** (#193): the Sticker, the Sticker with a bandana, the
+  Bolt, the Ferret, Pixel, the Neon sign, the Cursor, the F lying down and
+  the Firefly. The ones with a body keep its colors, and the island's color
+  goes to the eyes, or to the firefly's light. The Sticker is the mascot of a
+  new install; whoever already uses Cortex keeps the mascot they have.
+
 ### Fixed
 - A downloaded update no longer waits in memory for your click (up to 82 MB
   on Linux): it waits in a private file in Cortex's data folder, and its

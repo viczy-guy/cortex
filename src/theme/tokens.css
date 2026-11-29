@@ -19,6 +19,13 @@
   --notch-height: 30px;
   --notch-min-width: 64px;
   --mascot: rgba(245, 246, 250, 0.95);
+  /* The mascots with a body of their own (#193): the island's color goes to their eyes. */
+  --mascot-ink: #0b0d11;
+  --mascot-white: #f5f6fa;
+  --mascot-bandana: #fb7a59;
+  --mascot-steel: #4a5162;
+  --mascot-fur: #6b4d3a;
+  --mascot-fur-light: #a07a5e;
 
   /* One meaning per color, on the mascot and the border (#78). */
   --tone-green: #34d399;

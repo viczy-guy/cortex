@@ -70,11 +70,16 @@ pub fn language(prefs: &Prefs, system_locale: &str) -> &'static str {
 }
 
 /// The mascot gallery; "none" hides the mascot.
-pub const MASCOTS: [&str; 13] = [
+pub const MASCOTS: [&str; 22] = [
+    "sticker", "bandana", "bolt", "ferret", "pixel", "neon", "cursor", "monogram", "firefly",
     "eyes", "lens", "owl", "cat", "ghost", "robot", "mustache", "penguin", "skull", "ninja",
     "bunny", "samurai", "none",
 ];
+/// What preferences without a pick show: every install from before 0.10.0.
 pub const DEFAULT_MASCOT: &str = "eyes";
+/// Saved on the first launch of a new install (#193), so nobody's mascot
+/// changes by itself.
+pub const NEW_INSTALL_MASCOT: &str = "sticker";
 
 pub fn is_mascot(name: &str) -> bool {
     MASCOTS.contains(&name)
@@ -281,6 +286,7 @@ mod tests {
         assert!(unknown.github);
         assert_eq!(unknown.mascot, None);
         assert!(MASCOTS.contains(&DEFAULT_MASCOT));
+        assert!(MASCOTS.contains(&NEW_INSTALL_MASCOT));
         for name in MASCOTS {
             let json = format!(r#"{{"version":1,"github":false,"mascot":"{name}"}}"#);
             assert_eq!(prefs_from_json(&json).mascot.as_deref(), Some(name));
