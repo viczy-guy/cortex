@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Cortex",
+  "productName": "Ferlo",
   "version": "0.10.0",
   "identifier": "io.github.viczyguy.cortex",
   "build": {
@@ -48,7 +48,20 @@
     "targets": "all",
     "category": "DeveloperTool",
     "windows": {
-      "nsis": { "languages": ["English", "PortugueseBR", "Portuguese"], "displayLanguageSelector": false }
+      "nsis": {
+        "languages": ["English", "PortugueseBR", "Portuguese"],
+        "displayLanguageSelector": false,
+        "installerHooks": "windows/hooks.nsh"
+      },
+      "wix": {
+        "upgradeCode": "b572ea82-1e5e-5248-98b6-f1fb8ebb55a2",
+        "fragmentPaths": ["windows/old-name.wxs"],
+        "componentRefs": ["OldNameShortcuts"]
+      }
+    },
+    "linux": {
+      "deb": { "conflicts": ["cortex"], "replaces": ["cortex"] },
+      "rpm": { "obsoletes": ["cortex"] }
     },
     "icon": [
       "icons/32x32.png",

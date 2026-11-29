@@ -7,6 +7,8 @@ name: Release
 # files without creating the release: a dry run that publishes nothing.
 # Either way, the Linux and Windows packages are installed and started on
 # clean runners first, and a package that does not start stops the release.
+# So does an update that goes wrong: each package is also installed over the
+# last release's, the way the updater does it.
 #
 # Update signing (ADR 0004): no machine that ran the build sees the signing
 # key. The `sign` job starts clean, installs the Tauri CLI from the lockfile
@@ -103,10 +105,10 @@ jobs:
                -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
             -exec cp {} out/ \;
           # The macOS updater swaps the whole app: a tarball of the bundle, named
-          # per target because both macOS targets build "Cortex.app".
-          if [ -d "$bundle/macos/Cortex.app" ]; then
-            COPYFILE_DISABLE=1 tar -czf "out/Cortex_${{ matrix.target }}.app.tar.gz" \
-              -C "$bundle/macos" Cortex.app
+          # per target because both macOS targets build "Ferlo.app".
+          if [ -d "$bundle/macos/Ferlo.app" ]; then
+            COPYFILE_DISABLE=1 tar -czf "out/Ferlo_${{ matrix.target }}.app.tar.gz" \
+              -C "$bundle/macos" Ferlo.app
           fi
           ls -l out
           test -n "$(ls -A out)"
@@ -173,14 +175,133 @@ jobs:
         run: |
           # /S: silent. The installer returns before it is done unless waited for.
           powershell -Command 'Start-Process -Wait -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList "/S"'
-          scripts/smoke-test.sh "$LOCALAPPDATA/Cortex/cortex-app.exe"
+          scripts/smoke-test.sh "$LOCALAPPDATA/Ferlo/cortex-app.exe"
 
       - name: Install and start (.msi)
         if: matrix.package == 'msi'
         shell: bash
         run: |
           powershell -Command '$p = Start-Process -Wait -PassThru msiexec -ArgumentList "/i", (Get-Item out\*.msi).FullName, "/qn", "/norestart"; exit $p.ExitCode'
-          scripts/smoke-test.sh "$PROGRAMFILES/Cortex/cortex-app.exe"
+          scripts/smoke-test.sh "$PROGRAMFILES/Ferlo/cortex-app.exe"
+
+  # An update must leave one install, with what the old one saved. The Windows
+  # installers know an install by the product's name, which changed after 0.10
+  # (#85): what `src-tauri/windows/` adds for that is what this job watches.
+  # The .app and the AppImage are swapped in place by the updater itself.
+  update:
+    name: Update from the last release (${{ matrix.package }})
+    needs: bundle
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      LAST: https://github.com/${{ github.repository }}/releases/latest/download
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: nsis, os: windows-latest, target: x86_64-pc-windows-msvc, file: "_x64-setup.exe" }
+          - { package: msi, os: windows-latest, target: x86_64-pc-windows-msvc, file: "_x64_en-US.msi" }
+          - { package: deb, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, file: "_amd64.deb" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-${{ matrix.target }}
+          path: out
+
+      - name: The last release's package
+        shell: bash
+        run: |
+          # Its name carries its version and the product's name of its time.
+          curl -fsSL -o sums.txt "$LAST/SHA256SUMS.txt"
+          line="$(tr -d '*' < sums.txt | grep -F -- '${{ matrix.file }}' | grep -v '\.sig$' || true)"
+          name="${line##* }"
+          [ -n "$name" ] && [ "$(printf '%s\n' "$line" | wc -l)" -eq 1 ] || { echo "::error::no single ${{ matrix.file }} in the last release: $line"; exit 1; }
+          curl -fsSL -o "last${{ matrix.file }}" "$LAST/$name"
+          echo "${line%% *}  last${{ matrix.file }}" | sha256sum -c -
+          echo "the last release's package: $name"
+
+      # The first launch writes the preferences, the relay and "open at login".
+      - name: Install the last release and use it once (NSIS setup)
+        if: matrix.package == 'nsis'
+        shell: bash
+        run: |
+          powershell -Command 'Start-Process -Wait -FilePath (Get-Item last_x64-setup.exe).FullName -ArgumentList "/S"'
+          scripts/smoke-test.sh "$(ls "$LOCALAPPDATA"/{Ferlo,Cortex}/cortex-app.exe 2>/dev/null | head -1)"
+
+      - name: Install the last release and use it once (.msi)
+        if: matrix.package == 'msi'
+        shell: bash
+        run: |
+          powershell -Command '$p = Start-Process -Wait -PassThru msiexec -ArgumentList "/i", (Get-Item last_x64_en-US.msi).FullName, "/qn", "/norestart"; exit $p.ExitCode'
+          scripts/smoke-test.sh "$(ls "$PROGRAMFILES"/{Ferlo,Cortex}/cortex-app.exe 2>/dev/null | head -1)"
+
+      - name: Install the last release and use it once (.deb)
+        if: matrix.package == 'deb'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./last_amd64.deb
+          xvfb-run -a dbus-run-session -- scripts/smoke-test.sh /usr/bin/cortex-app
+
+      - name: Update the way the updater does (NSIS setup)
+        if: matrix.package == 'nsis'
+        shell: pwsh
+        run: |
+          ./scripts/close-app.ps1
+          # /P passive, /R start the app again, /UPDATE: what the updater passes.
+          # Not -Wait: that also waits for the app the installer starts.
+          $p = Start-Process -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/R', '/UPDATE'
+          $null = $p.Handle
+          $p.WaitForExit()
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          ./scripts/update-test.ps1 -Installer nsis -Started
+
+      # The app's "open at login" entry is under the old name, which the
+      # uninstaller does not know: `src-tauri/windows/hooks.nsh` removes it.
+      - name: Uninstalled, it leaves what the app saved and nothing else (NSIS setup)
+        if: matrix.package == 'nsis'
+        shell: pwsh
+        run: |
+          ./scripts/close-app.ps1
+          Start-Process -Wait -FilePath "$env:LOCALAPPDATA\Ferlo\uninstall.exe" -ArgumentList '/S'
+          $failed = $false
+          function Check([bool]$ok, [string]$what) { if ($ok) { "ok    $what" } else { "::error::$what"; $script:failed = $true } }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+          Check (-not $run.Cortex -and -not $run.Ferlo) 'no "open at login" entry is left'
+          Check (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ferlo')) 'the installed apps no longer list it'
+          Check (-not (Test-Path "$env:LOCALAPPDATA\Ferlo\cortex-app.exe")) 'the app is gone'
+          Check (Test-Path "$env:LOCALAPPDATA\Cortex\prefs.json") 'what the app saved is still there'
+          if ($failed) { exit 1 }
+
+      - name: Update the way the updater does (.msi)
+        if: matrix.package == 'msi'
+        shell: pwsh
+        run: |
+          ./scripts/close-app.ps1
+          # /passive and AUTOLAUNCHAPP (start the app again): what the updater
+          # passes. It also passes /promptrestart, which would wait for a click here.
+          $p = Start-Process -Wait -PassThru msiexec -ArgumentList '/i', (Get-Item out\*.msi).FullName, '/passive', '/norestart', 'AUTOLAUNCHAPP=True', '/l*v', 'msi.log'
+          if ($p.ExitCode -ne 0) { Get-Content msi.log -Tail 60; exit $p.ExitCode }
+          ./scripts/update-test.ps1 -Installer msi -Started
+
+      # The .deb does not update itself: whoever uses it installs the next one.
+      - name: Install this build over it (.deb)
+        if: matrix.package == 'deb'
+        run: |
+          data="${XDG_DATA_HOME:-$HOME/.local/share}/cortex"
+          before="$(cd "$data" && sha256sum prefs.json rules.json)"
+          sudo apt-get install -y ./out/*.deb
+          dpkg-query -W -f '${Package} ${Version} ${db:Status-Abbrev}\n' cortex ferlo 2>/dev/null || true
+          installed="$(dpkg-query -W -f '${Package}:${db:Status-Abbrev}\n' cortex ferlo 2>/dev/null | grep ':ii' | cut -d: -f1 | tr '\n' ' ')"
+          [ "$installed" = "ferlo " ] || { echo "::error::expected one package, ferlo: got '$installed'"; exit 1; }
+          ls /usr/share/applications | grep -i -E 'cortex|ferlo'
+          [ ! -e /usr/share/applications/Cortex.desktop ] || { echo "::error::the old menu entry is still there"; exit 1; }
+          [ -e "$data/bin/cortex-hook" ] || { echo "::error::the relay is gone"; exit 1; }
+          [ "$(cd "$data" && sha256sum prefs.json rules.json)" = "$before" ] || { echo "::error::what the app saved changed"; exit 1; }
+          xvfb-run -a dbus-run-session -- scripts/smoke-test.sh /usr/bin/cortex-app
 
   sign:
     name: Sign the update packages
@@ -236,7 +357,7 @@ jobs:
 
   release-files:
     name: Release files
-    needs: [bundle, sign, smoke]
+    needs: [bundle, sign, smoke, update]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -263,8 +384,8 @@ jobs:
             [ "$#" -eq 1 ] && [ -f "$1" ] && [ -f "$1.sig" ] || { echo "::error::missing update package: $*" >&2; return 1; }
             jq -n --arg url "$base/$1" --rawfile sig "$1.sig" '{url: $url, signature: ($sig | rtrimstr("\n"))}'
           }
-          mac_arm="$(entry 'Cortex_aarch64-apple-darwin.app.tar.gz')"
-          mac_x64="$(entry 'Cortex_x86_64-apple-darwin.app.tar.gz')"
+          mac_arm="$(entry 'Ferlo_aarch64-apple-darwin.app.tar.gz')"
+          mac_x64="$(entry 'Ferlo_x86_64-apple-darwin.app.tar.gz')"
           linux="$(entry '*.AppImage')"
           nsis="$(entry '*-setup.exe')"
           msi="$(entry '*.msi')"
@@ -322,4 +443,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" out/* \
             --repo "${GITHUB_REPOSITORY}" \
             --draft --verify-tag --generate-notes \
-            --title "Cortex ${GITHUB_REF_NAME}"
+            --title "Ferlo ${GITHUB_REF_NAME}"

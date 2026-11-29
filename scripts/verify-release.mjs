@@ -21,20 +21,20 @@ const { version } = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.
 
 /** Updater platform → its package. Each has a `.sig` next to it. */
 const platforms = {
-  "darwin-aarch64": "Cortex_aarch64-apple-darwin.app.tar.gz",
-  "darwin-x86_64": "Cortex_x86_64-apple-darwin.app.tar.gz",
-  "linux-x86_64-appimage": `Cortex_${version}_amd64.AppImage`,
-  "windows-x86_64-nsis": `Cortex_${version}_x64-setup.exe`,
-  "windows-x86_64-msi": `Cortex_${version}_x64_en-US.msi`,
+  "darwin-aarch64": "Ferlo_aarch64-apple-darwin.app.tar.gz",
+  "darwin-x86_64": "Ferlo_x86_64-apple-darwin.app.tar.gz",
+  "linux-x86_64-appimage": `Ferlo_${version}_amd64.AppImage`,
+  "windows-x86_64-nsis": `Ferlo_${version}_x64-setup.exe`,
+  "windows-x86_64-msi": `Ferlo_${version}_x64_en-US.msi`,
 };
 const packages = Object.values(platforms);
 const expected = [
   ...packages,
   ...packages.map((name) => `${name}.sig`),
-  `Cortex_${version}_aarch64.dmg`,
-  `Cortex_${version}_x64.dmg`,
-  `Cortex_${version}_amd64.deb`,
-  `Cortex-${version}-1.x86_64.rpm`,
+  `Ferlo_${version}_aarch64.dmg`,
+  `Ferlo_${version}_x64.dmg`,
+  `Ferlo_${version}_amd64.deb`,
+  `Ferlo-${version}-1.x86_64.rpm`,
   "latest.json",
   "SHA256SUMS.txt",
 ];
