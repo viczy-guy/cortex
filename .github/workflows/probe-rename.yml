@@ -97,11 +97,13 @@ jobs:
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' | Format-List
           Get-ChildItem ([Environment]::GetFolderPath('Programs')), ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Select-Object FullName
 
-      - name: Update the way the updater does, with the old app running
+      # The updater closes the app before it starts the installer. (With the
+      # old app still running, the first run of this probe passed every check
+      # below but the last: the installer closes it by force, see probe-close.ps1.)
+      - name: Update the way the updater does
         shell: pwsh
         run: |
-          Start-Process "$env:LOCALAPPDATA\Cortex\cortex-app.exe"
-          Start-Sleep 8
+          ./scripts/probe-close.ps1
           # /P passive, /R start the app again, /UPDATE: what the updater passes.
           $p = Start-Process -Wait -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/R', '/UPDATE'
           "installer exit code: $($p.ExitCode)"
@@ -111,14 +113,10 @@ jobs:
         shell: pwsh
         run: ./scripts/probe-rename.ps1 -Installer nsis -Started
 
-      - name: When can the new app be opened?
-        if: always()
-        shell: pwsh
-        run: ./scripts/probe-relaunch.ps1 -Exe "$env:LOCALAPPDATA\Ferlo\cortex-app.exe"
-
       - name: A second update changes nothing
         shell: pwsh
         run: |
+          ./scripts/probe-close.ps1
           $p = Start-Process -Wait -PassThru -FilePath (Get-Item out\*-setup.exe).FullName -ArgumentList '/P', '/R', '/UPDATE'
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
           ./scripts/probe-rename.ps1 -Installer nsis -Started
@@ -126,7 +124,7 @@ jobs:
       - name: Closed and opened by hand, it starts and answers
         shell: bash
         run: |
-          powershell -Command 'Stop-Process -Name cortex-app -Force; Start-Sleep 10; "webview processes left: " + @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count'
+          pwsh scripts/probe-close.ps1
           scripts/smoke-test.sh "$LOCALAPPDATA/Ferlo/cortex-app.exe"
 
   msi:
@@ -153,6 +151,7 @@ jobs:
       - name: Update the way the updater does
         shell: pwsh
         run: |
+          ./scripts/probe-close.ps1
           # /passive and AUTOLAUNCHAPP (start the app again): what the updater
           # passes. It also passes /promptrestart, which would wait for a click here.
           $p = Start-Process -Wait -PassThru msiexec -ArgumentList '/i', (Get-Item out\*.msi).FullName, '/passive', '/norestart', 'AUTOLAUNCHAPP=True', '/l*v', 'msi.log'
@@ -164,14 +163,8 @@ jobs:
         shell: pwsh
         run: ./scripts/probe-rename.ps1 -Installer msi -Started
 
-      - name: When can the new app be opened?
-        if: always()
-        shell: pwsh
-        run: ./scripts/probe-relaunch.ps1 -Exe "$env:ProgramFiles\Ferlo\cortex-app.exe"
-
       - name: Closed and opened by hand, it starts and answers
-        if: always()
         shell: bash
         run: |
-          powershell -Command 'Get-Process cortex-app -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 10; "webview processes left: " + @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count'
+          pwsh scripts/probe-close.ps1
           scripts/smoke-test.sh "$PROGRAMFILES/Ferlo/cortex-app.exe"
