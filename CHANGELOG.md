@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-29
+
 ### Changed
 - **The installed app is called Ferlo too** (#85): the installers and their
   files (`Ferlo_<version>_…`), the Start menu and the installed apps on

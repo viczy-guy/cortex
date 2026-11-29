@@ -14,7 +14,6 @@ import type { Language } from "../shared/i18n";
 import agents from "./news/v0.10.0-agents.jpg";
 import opening from "./news/v0.10.0-opening.jpg";
 import personalization from "./news/v0.10.0-personalization.jpg";
-import islandPt from "./news/v0.9.0-island-pt.jpg";
 import atlantisTab from "./news/v0.9.1-atlantis-tab.jpg";
 import reviewsTab from "./news/v0.9.2-reviews-tab.jpg";
 import sideOpen from "./news/v0.9.3-side-open.jpg";
@@ -32,6 +31,20 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.10.1",
+    date: "2026-11-29",
+    items: [
+      {
+        title: { en: "Ferlo in your system too", pt: "Ferlo no seu sistema também" },
+        text: {
+          en: "The installed app is now called Ferlo: in the Start menu and the installed apps on Windows, in Applications on macOS, in the app menu on Linux. Your settings, your rules and your hooks stay as they were.",
+          pt: "O app instalado agora se chama Ferlo: no menu Iniciar e nos apps instalados do Windows, em Aplicativos no macOS, no menu de apps do Linux. Seus ajustes, suas regras e seus hooks continuam como estavam.",
+        },
+      },
+    ],
+    fixes: [],
+  },
   {
     version: "0.10.0",
     date: "2026-11-29",
@@ -134,20 +147,5 @@ export const RELEASES: Release[] = [
       },
     ],
     fixes: [{ en: "The island no longer stutters while it opens or folds.", pt: "A ilha não trava mais ao abrir ou fechar." }],
-  },
-  {
-    version: "0.9.0",
-    date: "2026-11-25",
-    items: [
-      {
-        image: islandPt,
-        title: { en: "English and Portuguese", pt: "Inglês e português" },
-        text: {
-          en: "Ferlo speaks Portuguese when your system does; Settings → General → Language picks one for good.",
-          pt: "O Ferlo fala português quando o seu sistema fala; em Ajustes → Geral → Idioma você escolhe de vez.",
-        },
-      },
-    ],
-    fixes: [],
   },
 ];
