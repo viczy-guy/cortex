@@ -1,6 +1,6 @@
 # ADR 0006 — Ferlo starts agents, and only when you press Enter in the island
 
-**Status:** proposed · 2026-11-29
+**Status:** accepted · 2026-11-29 (the maintainer: "sim, pode seguir com o plano")
 
 ## Context
 
