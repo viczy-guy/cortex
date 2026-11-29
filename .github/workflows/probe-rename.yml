@@ -50,6 +50,24 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  control:
+    name: Control · 0.10.0 closed by force and opened again
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the published 0.10.0 and use it once
+        shell: bash
+        run: |
+          curl -fsSL -o old-setup.exe "$OLD/Cortex_0.10.0_x64-setup.exe"
+          powershell -Command 'Start-Process -Wait -FilePath (Get-Item old-setup.exe).FullName -ArgumentList "/S"'
+          scripts/smoke-test.sh "$LOCALAPPDATA/Cortex/cortex-app.exe"
+      - name: Open it again, right after the test closed it
+        shell: pwsh
+        run: ./scripts/probe-relaunch.ps1 -Exe "$env:LOCALAPPDATA\Cortex\cortex-app.exe"
+
   nsis:
     name: Cortex 0.10.0 → Ferlo (setup.exe)
     needs: bundle
@@ -92,6 +110,11 @@ jobs:
       - name: One install, under the new name, started, with what the old one saved
         shell: pwsh
         run: ./scripts/probe-rename.ps1 -Installer nsis -Started
+
+      - name: When can the new app be opened?
+        if: always()
+        shell: pwsh
+        run: ./scripts/probe-relaunch.ps1 -Exe "$env:LOCALAPPDATA\Ferlo\cortex-app.exe"
 
       - name: A second update changes nothing
         shell: pwsh
@@ -141,8 +164,14 @@ jobs:
         shell: pwsh
         run: ./scripts/probe-rename.ps1 -Installer msi -Started
 
+      - name: When can the new app be opened?
+        if: always()
+        shell: pwsh
+        run: ./scripts/probe-relaunch.ps1 -Exe "$env:ProgramFiles\Ferlo\cortex-app.exe"
+
       - name: Closed and opened by hand, it starts and answers
+        if: always()
         shell: bash
         run: |
-          powershell -Command 'Stop-Process -Name cortex-app -Force; Start-Sleep 10; "webview processes left: " + @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count'
+          powershell -Command 'Get-Process cortex-app -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 10; "webview processes left: " + @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count'
           scripts/smoke-test.sh "$PROGRAMFILES/Ferlo/cortex-app.exe"
