@@ -437,6 +437,7 @@ body {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.tag-icon.solid { fill: currentColor; }
 
 .tag-dot {
   width: 8px;
