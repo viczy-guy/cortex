@@ -56,8 +56,8 @@ export function byUrgency(sessions: SessionView[], tone: (s: SessionView) => Ton
 const KNOWN: Record<string, { name: string; glyph: string; solid?: true }> = {
   // A burst of eight rays.
   "claude-code": { name: "Claude Code", glyph: "M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" },
-  // A prompt and its cursor.
-  codex: { name: "Codex", glyph: "M3 4.5L7 8L3 11.5M8.5 12h4.5" },
+  // A flower of six petals.
+  codex: { name: "Codex", glyph: "M6.2 4.9Q8 .5 9.8 4.9Q14.5 4.2 11.6 8Q14.5 11.8 9.8 11.1Q8 15.5 6.2 11.1Q1.5 11.8 4.4 8Q1.5 4.2 6.2 4.9z" },
   // A four-pointed spark.
   gemini: { name: "Gemini", glyph: "M8 2.5C8 6 10 8 13.5 8C10 8 8 10 8 13.5C8 10 6 8 2.5 8C6 8 8 6 8 2.5z", solid: true },
 };
