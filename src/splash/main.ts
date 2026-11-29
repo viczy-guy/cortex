@@ -209,23 +209,26 @@ function updating(root: HTMLElement): void {
     try {
       await api.updatesInstall();
     } catch {
-      failed();
+      // A package dropped from the disk is downloaded again and offered again
+      // on the island: nothing to retry from here.
+      const status = await api.updatesStatus().catch(() => null);
+      failed(status?.state === "ready");
     }
   }
 
-  function failed(): void {
+  function failed(retry: boolean): void {
     root.classList.add("failed");
     const actions = el("div", "actions");
     actions.append(
       button("btn-neutral", t("splash.continue"), () => {
         api.splashDone().catch(() => { /* Rust closes the splash if IPC fails. */ });
       }),
-      button("btn-allow", t("splash.retry"), () => void install()),
     );
+    if (retry) actions.append(button("btn-allow", t("splash.retry"), () => void install()));
     view.replaceChildren(
       mascot,
       el("p", "title", t("splash.oops")),
-      el("p", "dim", t("splash.whenever")),
+      el("p", "dim", t(retry ? "splash.whenever" : "splash.again")),
       actions,
     );
   }

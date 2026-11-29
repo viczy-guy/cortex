@@ -344,6 +344,7 @@ const en = {
   "splash.retry": "Try again",
   "splash.oops": "Oops, something got in the way.",
   "splash.whenever": "Whenever you want to try again, click below.",
+  "splash.again": "Cortex is downloading the update again, and will offer it when it is ready.",
 
   // What's new, after an update and from Settings → About (#180).
   "news.title": (version: string) => `What's new in v${version}`,
@@ -686,6 +687,7 @@ const pt: Messages = {
   "splash.retry": "Tentar novamente",
   "splash.oops": "Ops, algo atrapalhou a atualização.",
   "splash.whenever": "Quando quiser tentar novamente, clique abaixo.",
+  "splash.again": "O Cortex está baixando a atualização de novo e avisa quando ela estiver pronta.",
 
   "news.title": (version: string) => `Novidades da v${version}`,
   "news.fixes": "Correções",
@@ -775,6 +777,9 @@ const FROM_RUST_PATTERNS: [RegExp, string][] = [
   [/^Update failed: /, "A atualização falhou: "],
   [/^Update (\S+) took too long to download$/, "A atualização $1 demorou demais para baixar"],
   [/^Update (\S+) rejected: /, "A atualização $1 foi recusada: "],
+  [/^Update (\S+) is too large$/, "A atualização $1 é grande demais"],
+  [/^Update (\S+) not saved: /, "A atualização $1 não foi salva: "],
+  [/the saved update is missing or too large$/, "a atualização salva não está no disco ou é grande demais"],
   [/\. The removed rules come back when Cortex restarts\.$/, ". As regras removidas voltam quando o Cortex reiniciar."],
 ];
 
