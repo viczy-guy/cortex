@@ -41,7 +41,7 @@ import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis";
 import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
 import { githubCard, shownAccounts } from "./github";
-import { agentShort, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
+import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively } from "./lively";
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
@@ -1061,10 +1061,10 @@ function nextUp(rest: PendingApproval[]): HTMLElement {
   const node = el("div", "next-up");
   for (const approval of rest.slice(0, 3)) {
     const row = el("div", "next-row");
-    row.append(
-      el("span", "tag-short", agentShort(approval.session.agent)),
-      el("span", "next-text", approval.questions.length > 0 ? t("island.asks") : t("island.wants", approval.tool_name, approval.detail)),
-    );
+    row.append(agentIcon(approval.session.agent));
+    // The agents without a glyph of their own share one: here its name tells them apart.
+    if (!agentKnown(approval.session.agent)) row.append(el("span", "next-name", approval.session.agent));
+    row.append(el("span", "next-text", approval.questions.length > 0 ? t("island.asks") : t("island.wants", approval.tool_name, approval.detail)));
     node.append(row);
   }
   if (rest.length > 3) node.append(el("div", "next-row next-more", t("island.more", rest.length - 3)));

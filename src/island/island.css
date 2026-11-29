@@ -426,6 +426,18 @@ body {
   flex: none;
 }
 
+/* The agent's glyph (#195), drawn in the tag's dark ink on the agent's color. */
+.tag-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .tag-dot {
   width: 8px;
   height: 8px;
@@ -510,11 +522,8 @@ body {
   font-size: 12px;
   min-width: 0;
 }
-.next-row .tag-short {
-  color: var(--text);
-  font-size: 10px;
-  font-weight: 700;
-}
+.next-row .tag { padding: 2px 4px; }
+.next-name { flex: none; max-width: 40%; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .next-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -728,16 +737,11 @@ body {
   padding: 0;
 }
 
+/* A glyph and a dot do not shrink as initials did: the tag keeps its size. */
 .cutout-row .tag {
   gap: 3px;
   padding-inline: 3px;
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.cutout-row .tag-short {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
 }
 
 .cutout-row .tag-dot { flex: none; }

@@ -30,6 +30,11 @@ follows [Semantic Versioning](https://semver.org).
 ### Changed
 - **A new app icon** (#196): the Sticker, dark with a white outline and
   turquoise eyes, on turquoise. It is the same whatever mascot you pick.
+- **An icon in place of each agent's initials** (#195), across the island:
+  angle brackets for Claude Code, a prompt for Codex, the twins' sign for
+  Gemini, a cell for any other agent, each on the agent's color. They are Cortex's
+  own drawings: the makers' logos are their trademarks. The agent's name
+  shows on hover and is read by a screen reader.
 
 ### Fixed
 - A downloaded update no longer waits in memory for your click (up to 82 MB

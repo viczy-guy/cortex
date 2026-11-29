@@ -7,7 +7,7 @@
 import { button, el } from "../shared/dom";
 import { t } from "../shared/i18n";
 import type { GithubNotice, Plan, SessionView } from "../shared/ipc";
-import { sessionKey, type Tone } from "./notch";
+import { agentName, sessionKey, type Tone } from "./notch";
 import { planChips, planSay } from "./plans";
 
 export interface ViewNotice {
@@ -74,14 +74,12 @@ const AGENT_SAYS: Partial<Record<SessionView["state"], "agent.finished" | "agent
   waiting_input: "agent.needsYou",
 };
 
-const NAMES = new Map([["claude-code", "Claude Code"], ["codex", "Codex"], ["gemini", "Gemini"]]);
-
 /** A session's notice in its current color; none while gray or on a card (the card speaks). */
 export function agentNotice(session: SessionView, tone: Tone): ViewNotice | null {
   const say = AGENT_SAYS[session.state];
   if (!say || tone === "gray") return null;
   const folder = session.cwd?.split(/[\\/]/).filter(Boolean).at(-1);
-  const name = NAMES.get(session.key.agent) ?? session.key.agent;
+  const name = agentName(session.key.agent);
   return { key: sessionKey(session), tone, say: t(say), detail: folder ? `${name} · ${folder}` : name, again: () => agentNotice(session, tone)! };
 }
 
