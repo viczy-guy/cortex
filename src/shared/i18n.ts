@@ -336,8 +336,15 @@ const en = {
   "atl.now.merged": "Applied and merged",
 
   // The opening and update screens.
-  "splash.welcome": "Welcome",
-  "splash.ready": "Let's get to work?",
+  "opening.today": "What are we doing today?",
+  "opening.news": "What's new?",
+  "opening.work": "Time to work!",
+  "opening.hint": "click one of them to change your mascot",
+  "opening.choose": (name: string) => `Choose ${name}`,
+  "opening.updated": "We got an update! Want to see what's new?",
+  "opening.later": "Not now",
+  "opening.see": "See what's new",
+  "opening.new": "NEW",
   "splash.updated": "Update complete, let's get to work?",
   "splash.updating": "Updating…",
   "splash.continue": "Continue without updating",
@@ -351,7 +358,6 @@ const en = {
   "news.fixes": "Fixes",
   "news.github": "See it on GitHub",
   "news.go": "Let's get to work",
-  "news.what": "What changed",
   "news.close": "Close",
 };
 
@@ -679,8 +685,15 @@ const pt: Messages = {
   "atl.now.applied": "Aplicado, falta o merge",
   "atl.now.merged": "Aplicado e mergeado",
 
-  "splash.welcome": "Boas-vindas",
-  "splash.ready": "Vamos trabalhar?",
+  "opening.today": "O que vamos fazer hoje?",
+  "opening.news": "O que há de novo?",
+  "opening.work": "Hora de trabalhar!",
+  "opening.hint": "clique em um deles para trocar de mascote",
+  "opening.choose": (name: string) => `Escolher ${name}`,
+  "opening.updated": "Tivemos uma atualização! Quer ver o que há de novo?",
+  "opening.later": "Agora não",
+  "opening.see": "Ver o que há de novo",
+  "opening.new": "NOVO",
   "splash.updated": "Atualização finalizada, vamos trabalhar?",
   "splash.updating": "Atualizando…",
   "splash.continue": "Continuar sem atualizar",
@@ -693,7 +706,6 @@ const pt: Messages = {
   "news.fixes": "Correções",
   "news.github": "Ver no GitHub",
   "news.go": "Vamos trabalhar",
-  "news.what": "O que mudou",
   "news.close": "Fechar",
 };
 

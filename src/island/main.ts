@@ -1323,16 +1323,22 @@ async function start(): Promise<void> {
   const awayAtLaunch = await api.awayNow().catch(() => false);
   if (!awayChanged) away = awayAtLaunch;
   // The island starts hidden (index.html) and appears once this launch's
-  // opening screen goes (#152); the event can come before the answer. Never
-  // hidden past 12 s, whatever that screen does.
+  // opening screen goes (#152); the event can come before the answer. That
+  // screen waits for a click, a minute at most (#192), and Rust closes it
+  // 15 s later if its page does not: never hidden past that, whatever it does.
   let openingDone = false;
   await listen(OPENING_CLOSED_EVENT, () => {
     openingDone = true;
+    // The opening's scene shrank toward the island: it lands here (#192).
+    if (!revealed) {
+      document.body.classList.add("arrive");
+      window.setTimeout(() => document.body.classList.remove("arrive"), 800);
+    }
     reveal();
   });
   const opening = await api.openingShown().catch(() => false);
   if (!opening || openingDone) reveal();
-  else window.setTimeout(reveal, 12_000);
+  else window.setTimeout(reveal, 80_000);
   let githubChanged = false;
   await listen<GithubStatus>(GITHUB_EVENT, (event) => {
     githubChanged = true;

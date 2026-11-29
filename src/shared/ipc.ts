@@ -229,6 +229,8 @@ export const api = {
   autostartStatus: () => invoke<AutostartStatus>("autostart_status"),
   autostartSet: (enabled: boolean) => invoke<AutostartStatus>("autostart_set", { enabled }),
   splashDone: () => invoke<void>("splash_done"),
+  /** The opening drew and waits for a click (#192). */
+  splashWaits: () => invoke<void>("splash_waits"),
   /** What's new (#180): the screen grows and stays until its buttons; the island appears. */
   splashNews: (height: number) => invoke<void>("splash_news", { height }),
   /** Settings → About → What's new (#180). */

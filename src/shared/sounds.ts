@@ -1,6 +1,9 @@
-type SoundKind = "green" | "atlantis" | "blue" | "amber" | "red" | "pink";
-/** Frequency (Hz), start and duration (s), waveform, peak volume (> 0: an exponential ramp cannot reach 0). */
-type Note = [frequency: number, start: number, duration: number, waveform: OscillatorType, volume: number];
+type SoundKind = "green" | "atlantis" | "blue" | "amber" | "red" | "pink" | "opening" | "arrival" | "done" | "swap";
+/**
+ * Frequency (Hz), start and duration (s), waveform, peak volume (> 0: an exponential ramp cannot reach 0)
+ * and, for a note that swells, how long it takes to get there (s).
+ */
+type Note = [frequency: number, start: number, duration: number, waveform: OscillatorType, volume: number, attack?: number];
 
 /**
  * The maintainer picked these by ear: notes, volumes and envelope are a
@@ -10,7 +13,38 @@ type Note = [frequency: number, start: number, duration: number, waveform: Oscil
 const repeat = (notes: Note[], times: number, every: number): Note[] =>
   Array.from({ length: times }, (_, i) => notes.map(([f, at, ...rest]): Note => [f, at + i * every, ...rest])).flat();
 
-const SOUNDS: Record<SoundKind, { rank: number; notes: Note[] }> = {
+/** The same note twice, a hair apart: it widens a long one. */
+const twin = ([frequency, at, duration, waveform, volume, attack]: Note): Note[] =>
+  [[frequency, at, duration, waveform, volume, attack], [frequency * 1.004, at, duration, waveform, volume * 0.7, attack]];
+// The opening's marks (src/splash/splash.css): the zoom, the mascot's arrival, the bubble.
+const ZOOM = 1.4;
+const ARRIVAL = 4.9;
+const BUBBLE = 6.5;
+/** When the mascot springs out of the parcel, after an update. */
+const PARCEL = 1.35;
+/** "Aurora" (#192): a low, warm bed that swells along the flight, and one long open chord when the mascot arrives. */
+const AURORA: Note[] = [
+  [73.42, ZOOM, ARRIVAL - ZOOM + 0.4, "triangle", 0.2, 2.2],
+  [110, ZOOM, ARRIVAL - ZOOM + 0.4, "triangle", 0.14, 2.5],
+  ...twin([146.83, ZOOM + 0.3, ARRIVAL - ZOOM, "sine", 0.1, 2.2]),
+  [73.42, ARRIVAL, 2.8, "triangle", 0.34],
+  ...twin([146.83, ARRIVAL, 3, "sine", 0.16]),
+  [220, ARRIVAL, 3, "sine", 0.13],
+  ...twin([293.66, ARRIVAL, 3.2, "sine", 0.1]),
+  [440, ARRIVAL, 3.2, "sine", 0.07],
+  [880, BUBBLE, 1.6, "sine", 0.04, 0.06],
+];
+
+/** `cutoff`: a low-pass (Hz) and a limiter, for long notes that sound together; the notices go straight out, as picked. */
+const SOUNDS: Record<SoundKind, { rank: number; notes: Note[]; cutoff?: number }> = {
+  // The opening screen (#192), in its own window: nothing else plays there.
+  opening: { rank: 0, cutoff: 2400, notes: AURORA },
+  // After an update there is no flight: only the chord, when the mascot springs out.
+  arrival: { rank: 0, cutoff: 2400, notes: AURORA.filter(([, at]) => at >= ARRIVAL).map(([f, at, ...rest]): Note => [f, at - ARRIVAL + PARCEL, ...rest]) },
+  // "Time to work!": the screen goes.
+  done: { rank: 0, notes: [[146.83, 0, 0.5, "triangle", 0.3], [220, 0, 0.7, "sine", 0.14]] },
+  // Another mascot comes forward.
+  swap: { rank: 0, notes: [[196, 0, 0.28, "triangle", 0.22]] },
   // "Suave", once (#157): two notes up, low and short, a welcome back rather
   // than a call; any other sound plays over it.
   pink: {
@@ -47,6 +81,11 @@ const SOUNDS: Record<SoundKind, { rank: number; notes: Note[] }> = {
 
 let active: { context: AudioContext; rank: number; timer?: number } | undefined;
 
+/** Cut what is playing: the opening, skipped by a click. */
+export function stopSound(): void {
+  stop();
+}
+
 function stop(): void {
   if (!active) return;
   const { context, timer } = active;
@@ -64,7 +103,7 @@ function stop(): void {
  * did not play: a sound as urgent or more is playing, or there is no audio.
  */
 export function playSound(kind: SoundKind, force = false): boolean {
-  const { rank, notes } = SOUNDS[kind];
+  const { rank, notes, cutoff } = SOUNDS[kind];
   if (!force && active && active.rank >= rank) return false;
   stop();
 
@@ -79,16 +118,26 @@ export function playSound(kind: SoundKind, force = false): boolean {
     // One clock reading for the whole figure, a little ahead: a ramp that
     // starts in the past loses the first note's attack.
     const start = context.currentTime + 0.01;
-    for (const [frequency, at, duration, waveform, volume] of notes) {
+    let out: AudioNode = context.destination;
+    if (cutoff) {
+      const limiter = context.createDynamicsCompressor();
+      limiter.connect(out);
+      const filter = context.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = cutoff;
+      filter.connect(limiter);
+      out = filter;
+    }
+    for (const [frequency, at, duration, waveform, volume, attack = 0.015] of notes) {
       const t = start + at;
       const oscillator = context.createOscillator();
       const gain = context.createGain();
       oscillator.type = waveform;
       oscillator.frequency.value = frequency;
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(volume, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(volume, t + attack);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-      oscillator.connect(gain).connect(context.destination);
+      oscillator.connect(gain).connect(out);
       oscillator.start(t);
       oscillator.stop(t + duration + 0.05);
       if (at + duration >= end) {

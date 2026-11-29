@@ -5,12 +5,11 @@ import { language, setLanguage, t } from "../shared/i18n";
 import { api, releaseNotesUrl } from "../shared/ipc";
 import { mascotSvg } from "../shared/mascots";
 import { type Release, RELEASES } from "./news";
+import { opening } from "./opening";
 import { shown } from "./versions";
 
 /** How long "Updating…" shows before the install starts, so it is seen at all. */
 const UPDATING_MIN_MS = 1200;
-/** How long "Update complete" shows before the same window grows into What's new (#180). */
-const NEWS_AFTER_MS = 2000;
 
 // The prefs first: the language of every text and the mascot (#154).
 const prefs = await api.islandPrefs().catch(() => null);
@@ -19,10 +18,20 @@ const current = await getVersion().catch(() => null);
 const root = document.querySelector<HTMLElement>("#splash");
 const params = new URLSearchParams(window.location.search);
 const mode = params.get("mode");
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (root && mode === "updating") updating(root);
 else if (root && mode === "news") void news(root, shown(RELEASES, current, null));
-else if (root) opening(root, mode === "updated", params.get("from"));
+else if (root) {
+  // After an update, what came since the version used last; else what the running one brought.
+  const updated = mode === "updated";
+  const releases = shown(RELEASES, current, updated ? params.get("from") : null);
+  opening(root, {
+    updated,
+    mascot: prefs?.mascot ?? null,
+    position: prefs?.position ?? "top",
+    sound: prefs?.sound ?? false,
+    news: releases.length > 0 ? () => void news(root, releases) : null,
+  });
+}
 
 /** The selected mascot, the dot as a fallback, nothing for "No mascot". */
 function mascotBox(): HTMLElement {
@@ -35,65 +44,6 @@ function mascotBox(): HTMLElement {
     if (svg) mascot.append(svg); // "No mascot": nothing jumps there.
   }
   return mascot;
-}
-
-/** The app's version, blank if unavailable. */
-function versionLine(): HTMLElement {
-  return el("p", "version", current ? `v${current}` : "");
-}
-
-/**
- * "Welcome", or after an update (#127) straight to "Update complete". A
- * version with something to see then grows into What's new (#180); one with
- * fixes only offers them under a small "What changed".
- */
-function opening(root: HTMLElement, updated: boolean, from: string | null): void {
-  const releases = updated ? shown(RELEASES, current, from) : [];
-  const grows = releases.some((r) => r.items.length > 0);
-  const ready = el("div", "ready");
-  ready.append(mascotBox(), el("p", undefined, updated ? t("splash.updated") : t("splash.ready")));
-  if (releases.length > 0 && !grows) {
-    const what = el("button", "what", t("news.what"));
-    what.type = "button";
-    what.addEventListener("click", (event) => {
-      event.stopPropagation();
-      stop();
-      void news(root, releases);
-    });
-    ready.append(what);
-  }
-  if (updated) {
-    root.classList.add("updated");
-    root.append(ready, versionLine());
-  } else {
-    const dot = el("span", "opening-dot");
-    dot.setAttribute("aria-hidden", "true");
-    root.append(dot, el("p", "welcome", t("splash.welcome")), ready, versionLine());
-  }
-
-  let finished = false;
-  if (grows) {
-    // Not closed by a click or a timer: What's new waits for its own buttons.
-    window.setTimeout(() => void news(root, releases), NEWS_AFTER_MS);
-    return;
-  }
-  // The CSS delays (splash.css) and docs/SPEC.md follow this timeline; Rust
-  // closes the window at 10 s if the page never does, so stay below that.
-  const timer = window.setTimeout(finish, reducedMotion ? 3000 : updated ? 4000 : 6300);
-  // Only a click: the window never takes the keyboard from the user's app.
-  window.addEventListener("click", finish);
-
-  function stop(): void {
-    finished = true;
-    window.clearTimeout(timer);
-    window.removeEventListener("click", finish);
-  }
-
-  function finish(): void {
-    if (finished) return;
-    stop();
-    api.splashDone().catch(() => { /* Rust closes the splash if IPC fails. */ });
-  }
 }
 
 /**

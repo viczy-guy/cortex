@@ -289,6 +289,14 @@ fn splash_done(app: AppHandle) {
     close_splash(&app);
 }
 
+/// The opening's page drew and waits for a click, a minute at most (#192):
+/// the fallback moves past its own timer.
+#[tauri::command]
+fn splash_waits(app: AppHandle) {
+    let turn = SPLASH_TURN.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+    close_splash_after(app, turn, OPENING_WAIT_SECS + 15);
+}
+
 /// What's new (#180): the update screen, or the one Settings opens, grows
 /// to the `height` its page needs and stays until its own buttons, and the
 /// island stops waiting for it.
@@ -321,9 +329,12 @@ fn splash_news(app: AppHandle, height: f64) -> Result<(), String> {
     Ok(())
 }
 
-/// The opening and update screens in logical points.
-const SPLASH_WIDTH: f64 = 420.0;
-const SPLASH_HEIGHT: f64 = 280.0;
+/// The opening and update screens in logical points, as the scene drawn in
+/// splash.html.
+const SPLASH_WIDTH: f64 = 460.0;
+const SPLASH_HEIGHT: f64 = 300.0;
+/// How long the opening waits for a click: `WAIT_MS` in src/splash/opening.ts.
+const OPENING_WAIT_SECS: u64 = 60;
 /// What's new in logical points: the width as `.news--measuring` in
 /// src/splash/splash.css, the height at least and at most.
 const NEWS_WIDTH: f64 = 560.0;
@@ -419,16 +430,21 @@ fn open_splash(app: &AppHandle, query: Option<&str>) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
 
-    let handle = app.clone();
+    // Until the page answers (`splash_waits`, `keep_splash`): a page that
+    // never draws cannot leave a window that eats clicks.
+    close_splash_after(app.clone(), turn, 10);
+    Ok(())
+}
+
+/// Only a fallback, above the page's own timer: it closes the screen of
+/// `turn` if nobody took it over since.
+fn close_splash_after(app: AppHandle, turn: u64, secs: u64) {
     tauri::async_runtime::spawn(async move {
-        // Above the page's own timer (src/splash/main.ts): only a fallback, so
-        // a page that never draws cannot leave a window that eats clicks.
-        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
         if SPLASH_TURN.load(std::sync::atomic::Ordering::Acquire) == turn {
-            close_splash(&handle);
+            close_splash(&app);
         }
     });
-    Ok(())
 }
 
 #[tauri::command]
@@ -806,6 +822,7 @@ fn main() {
             prefs::language_set,
             gaze::island_gaze_origin,
             splash_done,
+            splash_waits,
             splash_news,
             news_open,
             opening_shown,
