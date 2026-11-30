@@ -37,6 +37,15 @@ pub struct Prefs {
     pub opening: Option<bool>,
     pub opening_sound: Option<bool>,
     pub opening_swap: Option<bool>,
+    /// How the box appears (#86), one of [`BOX_LAYOUTS`]; `None` is the row.
+    pub box_layout: Option<String>,
+}
+
+/// The row of icons over the box, one field alone, or a fan out of the island.
+pub const BOX_LAYOUTS: [&str; 3] = ["row", "field", "fan"];
+
+pub fn is_box_layout(layout: &str) -> bool {
+    BOX_LAYOUTS.contains(&layout)
 }
 
 /// English and Portuguese, for now (#154).
@@ -186,11 +195,15 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
         opening: v.get("opening").and_then(Value::as_bool),
         opening_sound: v.get("opening_sound").and_then(Value::as_bool),
         opening_swap: v.get("opening_swap").and_then(Value::as_bool),
+        box_layout: v["box_layout"]
+            .as_str()
+            .filter(|s| is_box_layout(s))
+            .map(str::to_owned),
     })
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout})
         .to_string()
 }
 #[cfg(test)]
@@ -351,6 +364,22 @@ mod tests {
             ..p
         };
         assert!(prefs_to_json(&full).len() < 4096);
+    }
+
+    #[test]
+    fn the_box_layout_round_trips_and_an_unknown_one_is_the_row() {
+        for layout in BOX_LAYOUTS {
+            let p = Prefs {
+                github: true,
+                box_layout: Some(layout.into()),
+                ..Prefs::default()
+            };
+            assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        }
+        let unknown = prefs_from_json(r#"{"version":1,"github":true,"box_layout":"grid"}"#);
+        assert!(unknown.github);
+        assert_eq!(unknown.box_layout, None);
+        assert!(!is_box_layout("Row"));
     }
 
     #[test]

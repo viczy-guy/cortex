@@ -175,10 +175,16 @@ export interface IslandPrefs {
   opening: boolean;
   opening_sound: boolean;
   opening_swap: boolean;
+  /** How the box appears (#86). */
+  box_layout: BoxLayout;
 }
 export type LookColor = "main" | "body" | "bandana";
 export type OpeningSwitch = "animation" | "sound" | "swap";
+/** The row of icons over the box, one field alone, or a fan out of the island. */
+export type BoxLayout = "row" | "field" | "fan";
 export const ISLAND_PREFS_EVENT = "cortex://island-prefs";
+/** An open Settings window goes to a place ("reviewer"). */
+export const SETTINGS_AT_EVENT = "cortex://settings-at";
 
 /** Where the lively mascot looks (#145): sent when it changes, and once a minute while the mouse moves. */
 export interface Gaze {
@@ -310,6 +316,7 @@ export const api = {
   /** `null`: the app's own color again (#194). */
   lookSetColor: (which: LookColor, color: string | null) => invoke<void>("look_set_color", { which, color }),
   lookSetOpening: (which: OpeningSwitch, enabled: boolean) => invoke<void>("look_set_opening", { which, enabled }),
+  lookSetBoxLayout: (layout: BoxLayout) => invoke<void>("look_set_box_layout", { layout }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),
@@ -333,7 +340,8 @@ export const api = {
   openingShown: () => invoke<boolean>("opening_shown"),
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
   awayNow: () => invoke<boolean>("away_now"),
-  openSettings: () => invoke<void>("open_settings"),
+  /** `at`: the mini reviewer's block, from the box's "Adjust…". */
+  openSettings: (at?: "reviewer") => invoke<void>("open_settings", { at: at ?? null }),
   quit: () => invoke<void>("quit"),
   snapshot: () => invoke<Snapshot>("snapshot"),
   respond: (requestId: string, decision: UiDecision) =>

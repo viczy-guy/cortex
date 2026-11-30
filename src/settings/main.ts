@@ -6,6 +6,7 @@ import { diffView } from "../shared/diff-view";
 import {
   api, HOOKS_EVENT, RULES_EVENT, GITHUB_EVENT, GITHUB_CLI_URL, GITHUB_DEVICE_URL, githubShown,
   type GithubStatus, UPDATES_EVENT, type UpdateStatus, ISLAND_PREFS_EVENT, type IslandPrefs, type LookColor, type OpeningSwitch, type AutostartStatus,
+  type BoxLayout, SETTINGS_AT_EVENT,
   ISLAND_SCREENS_EVENT, type IslandPosition, type IslandScreen,
   type AlwaysRule, type HooksPreview, type HooksStatus, REQUESTS_EVENT, type RequestsView,
 } from "../shared/ipc";
@@ -119,6 +120,8 @@ const lookPage = page("look", t("nav.look"));
 const mascotBlock = block(lookPage, t("look.mascot"));
 const lookColorsBlock = block(lookPage, t("look.colors"));
 const openingBlock = block(lookPage, t("look.opening"));
+// How the box appears (#86): the row, one field, or the fan.
+const callBlock = block(lookPage, t("look.call"));
 const noticesPage = page("notices", t("nav.notices"));
 const colorsBlock = block(noticesPage, t("block.colors"));
 const soundsBlock = block(noticesPage, t("block.sounds"));
@@ -132,6 +135,14 @@ const aboutBlock = block(page("about", t("nav.about")));
 // Opened again in another language: back on the page it was on.
 const returning = window.location.hash.slice(1);
 show(pages.has(returning as PageId) ? (returning as PageId) : "overview");
+
+/** The box's "Adjust…" (#86): the mini reviewer's block, in sight. */
+function showReviewer(): void {
+  show("agents");
+  // Once laid out: the blocks above it grow when their data comes.
+  requestAnimationFrame(() => reviewerBlock.parentElement?.scrollIntoView({ block: "start" }));
+}
+if (new URLSearchParams(window.location.search).get("at") === "reviewer") showReviewer();
 
 const positionName = (position: IslandPosition): string => t(`position.${position}`);
 const POSITIONS: IslandPosition[] = ["top", "left", "right", "bottom-left", "bottom-right"];
@@ -591,7 +602,19 @@ function renderLook(): void {
     openingBlock.append(row);
   }
   openingBlock.append(el("div", "note", t("look.openingNote")));
+
+  callBlock.replaceChildren(el("div", "note", t("look.callNote")));
+  const layouts = el("div", "mascot-gallery");
+  for (const layout of BOX_LAYOUTS) {
+    const node = button(layout === prefs.box_layout ? "mascot-choice selected" : "mascot-choice", t(`look.layout.${layout}`), () => void changeToggle(() => api.lookSetBoxLayout(layout)));
+    node.setAttribute("aria-pressed", String(layout === prefs.box_layout));
+    node.disabled = toggleBusy;
+    layouts.append(node);
+  }
+  callBlock.append(layouts, el("div", "note", t(`look.layoutNote.${prefs.box_layout}`)));
 }
+
+const BOX_LAYOUTS: BoxLayout[] = ["row", "field", "fan"];
 
 function renderIsland(): void {
   renderOverview();
@@ -887,6 +910,9 @@ async function start(): Promise<void> {
     renderLanguage();
   });
   await listen(ISLAND_SCREENS_EVENT, () => void refreshScreens());
+  await listen<string>(SETTINGS_AT_EVENT, ({ payload }) => {
+    if (payload === "reviewer") showReviewer();
+  });
   // Only macOS reports a screen change; elsewhere the list is read again
   // whenever Settings comes forward.
   window.addEventListener("focus", () => void refreshScreens());

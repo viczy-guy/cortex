@@ -365,13 +365,21 @@ invalid question among them. Anything else is left to the terminal.
 ## Asking from the island (#86, ADR 0006)
 
 - **The box.** A click on the mascot opens the box (a nudge anywhere else on
-  the island stays a nudge). On top, who answers: Claude Code, the Codex and
-  the terminal, each with its icon, a CLI Ferlo did not find greyed with
-  "install". Below, what you write; under it, one quiet line with the model,
-  the folder and the experimental reviewer, each a click to change. Enter sends, Esc closes. The
-  box takes the keyboard only after a click inside it; a click outside gives
-  it back. In 0.11.0 the box is the row ("Fileira"); "One field" and "Fan"
-  come later, as a choice in Personalization.
+  the island stays a nudge). Who answers (Claude Code, the Codex, the
+  terminal) are round icons in their colors, the one answering now with a
+  ring of it; a CLI Ferlo did not find is greyed with "install". What you
+  write goes in one field in that color, its icon at the start; under it, one
+  quiet line with the folder, the model and the experimental reviewer, each a
+  click to change, and on the right how it runs ("on your computer · asks
+  permission", or the Codex's sandbox). Enter sends, Esc closes. The box takes
+  the keyboard only after a click inside it; a click outside gives it back.
+- **Three ways to show it**, a choice in Settings → Personalization → Calling
+  the agents: **Row** (the default: the icons over the field), **One field**
+  (only the field; a click on its icon, or Tab, shows the icons) and **Fan**
+  (the icons come out of the closed island in an arc, a column at the sides;
+  a click on one opens the field, a click elsewhere puts them away). With a
+  card, the first steps or the updates question waiting, the fan opens the
+  box directly.
 - **Model:** default (the one your Claude Code uses), Fable, Opus, Sonnet,
   Haiku. The box remembers the last one.
 - **Folder:** the last one used, the folders of recent sessions, and
@@ -391,7 +399,10 @@ invalid question among them. Anything else is left to the terminal.
   that changed files, a second read-only run lists what it found, as a card
   with **Ask to fix**, **Ignore** and **Copy**. Its settings (name, color, what
   it looks at, how strict, which model, one instruction of up to 300
-  characters) are in Settings → Agents.
+  characters) are in Settings → Agents. Switched on in the box, it says over
+  the field that it only reads and what it looks at (or that it is as it
+  came), and what it misses to run (Claude Code not found); **Adjust…** opens
+  Settings at its block.
 - **Explain** (#162): under an Atlantis plan that changes something, a button
   among the card's links asks Claude Code, with no tools, what the plan
   changes, what is risky and whether it can be undone, from the plan as Ferlo

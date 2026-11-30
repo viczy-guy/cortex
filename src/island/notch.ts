@@ -53,11 +53,11 @@ export function byUrgency(sessions: SessionView[], tone: (s: SessionView) => Ton
  * mark without copying it (the maintainer's call): the makers' logos are
  * their trademarks, and are never shown as they are. `solid` fills the path.
  */
-const KNOWN: Record<string, { name: string; glyph: string; solid?: true }> = {
-  // A burst of eight rays.
-  "claude-code": { name: "Claude Code", glyph: "M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" },
-  // A flower of six petals.
-  codex: { name: "Codex", glyph: "M6.2 4.9Q8 .5 9.8 4.9Q14.5 4.2 11.6 8Q14.5 11.8 9.8 11.1Q8 15.5 6.2 11.1Q1.5 11.8 4.4 8Q1.5 4.2 6.2 4.9z" },
+const KNOWN: Record<string, { name: string; glyph: string; solid?: true; pixel?: true }> = {
+  // A little creature of squares, orange like Claude Code's own: its eyes are holes.
+  "claude-code": { name: "Claude Code", glyph: "M2 3h12v8H2zM5 5h1.5v3H5zM9.5 5h1.5v3H9.5zM0 6.5h2v2H0zM14 6.5h2v2h-2zM3 11h1.5v2.5H3zM6 11h1.5v2.5H6zM8.5 11h1.5v2.5H8.5zM11.5 11h1.5v2.5h-1.5z", pixel: true },
+  // Three linked rings, recalling ChatGPT's knot.
+  codex: { name: "Codex", glyph: "M4 5.5H12A2.5 2.5 0 0 1 12 10.5H4A2.5 2.5 0 0 1 4 5.5zM8.165 3.286L12.165 10.214A2.5 2.5 0 0 1 7.835 12.714L3.835 5.786A2.5 2.5 0 0 1 8.165 3.286zM12.165 5.786L8.165 12.714A2.5 2.5 0 0 1 3.835 10.214L7.835 3.286A2.5 2.5 0 0 1 12.165 5.786z" },
   // A four-pointed spark.
   gemini: { name: "Gemini", glyph: "M8 2.5C8 6 10 8 13.5 8C10 8 8 10 8 13.5C8 10 6 8 2.5 8C6 8 8 6 8 2.5z", solid: true },
 };
@@ -86,15 +86,21 @@ export function agentIcon(agent: string, label = agentName(agent)): HTMLElement 
   node.title = label;
   node.setAttribute("role", "img");
   node.setAttribute("aria-label", label);
+  node.append(agentGlyph(agent));
+  return node;
+}
+
+/** The agent's glyph alone, in the color around it: the box's icons (#86). */
+export function agentGlyph(agent: string): SVGSVGElement {
+  const glyph = known(agent);
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("class", known(agent)?.solid ? "tag-icon solid" : "tag-icon");
+  svg.setAttribute("class", glyph?.pixel ? "tag-icon pixel" : glyph?.solid ? "tag-icon solid" : "tag-icon");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(SVG, "path");
-  path.setAttribute("d", known(agent)?.glyph ?? ANY_GLYPH);
+  path.setAttribute("d", glyph?.glyph ?? ANY_GLYPH);
   svg.append(path);
-  node.append(svg);
-  return node;
+  return svg;
 }
 
 export function agentTag(session: SessionView, tone: Tone, label: string): HTMLElement {
