@@ -233,8 +233,7 @@ let signsDrawn = new Set<string>();
 let signTimer: number | undefined;
 
 /** Who works, and the notices their own icons tell (#226), the most urgent first: a session working, waiting for you, failed or just done; the reviewer reading, or what it found until you see it. */
-function workSigns(): Sign[] {
-  const now = Date.now();
+function workSigns(now: number): Sign[] {
   const signs: Sign[] = [];
   let doneUntil = Infinity;
   for (const session of snapshot.sessions) {
@@ -266,6 +265,9 @@ function workSigns(): Sign[] {
 
 /** An agent or the reviewer at work: the mascot and the light show only this. */
 const atWork = (signs: Sign[]): Sign[] => signs.filter((s) => s.state === "working" || s.state === "reviewing");
+/** The mascot reads while one works; the light runs round the island, or round the pill at the side. */
+const readingNow = (): boolean => working === "mascot" && atWork(signsNow).length > 0;
+const litNow = (): boolean => working === "light" && atWork(signsNow).length > 0;
 
 /** The color of a sign: the agent's, or the reviewer's while it reads or after it found something. */
 function signColor(sign: Sign): string {
@@ -730,10 +732,13 @@ function foldedKey(): string {
   const pink = !saying && showsSummary() ? summaryNow.map((n) => n.tone).join() : "";
   // The Atlantis sign turns until nobody looks (#173): then it is drawn once more, still.
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
-  // Who works (#226): what each sign says, or for the mascot and the light only who.
-  signsNow = working === "quiet" ? [] : workSigns();
-  const shown = working === "ring" ? signsNow : atWork(signsNow);
-  const signs = `${working}:${shown.map((s) => `${s.key}=${s.state}${s.count ?? ""}`).join()}${away ? " still" : ""}`;
+  // Who works (#226), as drawn: the icons shown and how many more, or for the
+  // mascot and the light only their colors; the reviewer's look when it shows.
+  const shown = working === "ring" ? signsNow.slice(0, MAX_SIGNS) : atWork(signsNow);
+  const more = working === "ring" ? Math.max(0, signsNow.length - MAX_SIGNS) : 0;
+  const reviewer = shown.some((s) => s.state === "reviewing" || s.state === "found") ? `${requestsView()?.reviewer.name}${requestsView()?.reviewer.color}` : "";
+  const drawn = working === "ring" ? shown.map((s) => `${s.key}=${s.state}${s.count ?? ""}`) : shown.map(signColor);
+  const signs = `${working}:${drawn.join()}+${more}${reviewer}${away ? " still" : ""}`;
   return `${tone}|${mascot}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
 }
 
@@ -945,7 +950,8 @@ function listenForResizes(): void {
 /** Touch the class only when it changes: any DOM change costs a repaint (#51). */
 function setClass(open: boolean, folded = false): void {
   // Away, nothing turns (#51, #173): a turning ring repaints on every frame.
-  const name = `island tone-${shownTone(open)}${open ? " island--open" : ""}${folded && standing() ? " island--standing" : ""}${cutout ? " island--cutout" : ""}${away ? " island--away" : ""}`;
+  const work = folded ? `${readingNow() ? " island--reading" : ""}${litNow() && !standing() ? " work-lit" : ""}` : "";
+  const name = `island tone-${shownTone(open)}${open ? " island--open" : ""}${folded && standing() ? " island--standing" : ""}${cutout ? " island--cutout" : ""}${away ? " island--away" : ""}${work}`;
   if (root.className !== name) root.className = name;
   if (root.dataset.position !== position) root.dataset.position = position;
 }
@@ -1009,6 +1015,8 @@ function render(): void {
     // retrying to free its buffers, which costs ~1% CPU until unlock (#51).
     // Nobody looking, it is drawn once more (a phrase goes) and then waits as
     // it is until somebody is back (#157).
+    // Who works (#226): worked out once for this draw, its key included.
+    signsNow = working === "quiet" ? [] : workSigns(Date.now());
     const key = foldedKey();
     if (away && folded !== null && (awayDrawn || folded === key)) {
       awayDrawn = true;
@@ -1036,15 +1044,16 @@ function render(): void {
     // Who works (#226), beside the mascot: their icons, or the mascot's dots;
     // the light runs round the island itself.
     const work = workNodes(signsNow);
-    const lit = working === "light" ? atWork(signsNow) : [];
-    root.classList.toggle("island--lit", lit.length > 0);
-    if (lit.length > 0) {
-      root.style.setProperty("--lit-a", signColor(lit[0]!));
-      root.style.setProperty("--lit-b", signColor(lit[lit.length - 1]!));
+    if (litNow()) {
+      const lit = atWork(signsNow);
+      // At the side the light runs round the pill, not round the pill and its balloon.
+      const target = side ? node : root;
+      target.classList.add("work-lit");
+      target.style.setProperty("--lit-a", signColor(lit[0]!));
+      target.style.setProperty("--lit-b", signColor(lit[lit.length - 1]!));
     }
-    const reading = working === "mascot" && atWork(signsNow).length > 0;
-    root.classList.toggle("island--reading", reading);
-    setReading(reading);
+    // Reading: eyes toward the dots, beside the mascot or, at the side, under it.
+    setReading(readingNow(), side);
     let top: HTMLElement = node;
     if (side) {
       // Standing at the edge (#183): the mascot on top, the counts under it,
@@ -1088,7 +1097,7 @@ function render(): void {
       acknowledge();
       setHovered(true);
     });
-    folded = foldedKey();
+    folded = key;
     root.replaceChildren(top);
     renameDrawn();
     root.classList.toggle("island--fan", fanOpen());
@@ -1101,7 +1110,6 @@ function render(): void {
   const fade = folded !== null;
   folded = null;
   // Open, the island shows who works in its bar: no light round it, no reading.
-  root.classList.remove("island--lit", "island--reading");
   setReading(false);
   // Open over the review phrase, the list shows the Reviews tab, the new ones on top (#179).
   if (saying && (saying.batch || isReview(saying)) && tab === null) tab = "reviews";

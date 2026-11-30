@@ -6,7 +6,7 @@ import { diffView } from "../shared/diff-view";
 import {
   api, HOOKS_EVENT, RULES_EVENT, GITHUB_EVENT, GITHUB_CLI_URL, GITHUB_DEVICE_URL, githubShown,
   type GithubStatus, UPDATES_EVENT, type UpdateStatus, ISLAND_PREFS_EVENT, type IslandPrefs, type LookColor, type OpeningSwitch, type AutostartStatus,
-  type BoxLayout, SETTINGS_AT_EVENT, type WorkingLook,
+  type BoxLayout, SETTINGS_AT_EVENT, WORKING_LOOKS,
   ISLAND_SCREENS_EVENT, type IslandPosition, type IslandScreen,
   type AlwaysRule, type HooksPreview, type HooksStatus, REQUESTS_EVENT, type RequestsView,
 } from "../shared/ipc";
@@ -637,7 +637,6 @@ function renderLook(): void {
 }
 
 const BOX_LAYOUTS: BoxLayout[] = ["row", "field", "fan"];
-const WORKING_LOOKS: WorkingLook[] = ["ring", "mascot", "light", "quiet"];
 
 function renderIsland(): void {
   renderOverview();

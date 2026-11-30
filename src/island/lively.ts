@@ -32,9 +32,11 @@ let mood: Mood | null = null;
 let aim: [number, number] = [0, 0];
 /** An agent at work, shown by the mascot (#226): it reads, eyes down toward the dots beside it. */
 let reading = false;
-const READ: [number, number] = [0.6, 1];
+/** Toward the dots: beside the mascot, or under it at the side. */
+let read: [number, number] = [0.6, 1];
+const AHEAD: [number, number] = [0, 0];
 /** Where the eyes go now: reading, unless the mouse comes near; else the mouse. */
-const target = (): [number, number] => (reading && !near ? READ : aim);
+const target = (): [number, number] => (reading && !near ? read : aim);
 let near = false;
 let lastMove = Date.now();
 let lastBusy = Date.now();
@@ -151,11 +153,16 @@ export function setBusy(on: boolean): void {
   if (napping && live()) wakeUp();
 }
 
-/** "Mascot at work" (#226): while an agent works, the eyes read; the mouse near still draws them. */
-export function setReading(on: boolean): void {
-  if (reading === on) return;
+/** "Mascot at work" (#226): while an agent works, the eyes read; the mouse near still draws them. Not lively, they read too, and go back ahead. */
+export function setReading(on: boolean, under = false): void {
+  const toward: [number, number] = under ? [0, 1] : [0.6, 1];
+  if (reading === on && read[0] === toward[0]) return;
   reading = on;
-  if (live() && !napping && mood !== "dizzy") look(...target());
+  read = toward;
+  if (!node || napping || mood === "dizzy") return;
+  if (lively) {
+    if (awake) look(...target());
+  } else look(...(on ? read : AHEAD));
 }
 
 /** A click on the island: a squash and a smile; three quick ones, dizzy. */
@@ -269,7 +276,7 @@ function paint(): void {
   node.classList.toggle("asleep", on && napping);
   node.classList.toggle("near", on && near);
   if (!on) node.classList.remove("blink");
-  if (!on) look(0, 0);
+  if (!on) look(...(reading ? read : AHEAD));
   else if (napping) look(0, 0.5);
   else if (mood !== "dizzy") look(...target());
 }

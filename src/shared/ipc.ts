@@ -183,7 +183,8 @@ export interface IslandPrefs {
   working: WorkingLook;
 }
 /** The agent's icon in a turning ring, the mascot at work, a light round the edge, or only the notices. */
-export type WorkingLook = "ring" | "mascot" | "light" | "quiet";
+export const WORKING_LOOKS = ["ring", "mascot", "light", "quiet"] as const;
+export type WorkingLook = (typeof WORKING_LOOKS)[number];
 export type LookColor = "main" | "body" | "bandana";
 export type OpeningSwitch = "animation" | "sound" | "swap";
 /** The row of icons over the box, one field alone, or a fan out of the island. */

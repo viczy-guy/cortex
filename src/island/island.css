@@ -1762,14 +1762,15 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 /* The mascot at work: it reads, bobbing, with dots in the colors of who works. */
 .work-dots { display: inline-flex; flex: none; gap: 3px; align-items: center; }
 .work-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--c); opacity: 0.5; }
-/* The light: a short glow of who works runs round the island's edge. */
+/* The light: a short glow of who works runs round the island's edge (round
+   the pill at the side). The edge on the screen's side is past the window. */
 @property --lit-turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.island.island--lit { position: relative; }
-.island.island--lit::after {
+.work-lit { position: relative; }
+.work-lit::after {
   content: "";
   position: absolute;
-  inset: 0 -1.5px -1.5px;
-  padding: 0 1.5px 1.5px;
+  inset: -1.5px;
+  padding: 1.5px;
   border-radius: inherit;
   background: conic-gradient(from var(--lit-turn), transparent 0 52%, var(--lit-a) 70%, transparent 74% 77%, var(--lit-b) 95%, transparent 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -1784,15 +1785,18 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
   .work-new.work-done { animation: hop 0.42s ease-in-out 2; }
   .work-new.work-waiting, .work-new.work-found { animation: wiggle 0.45s 3; }
   .work-new.work-failed { animation: shake 0.35s 3; }
-  .island--reading .mascot { animation: bob 2.4s ease-in-out infinite; }
+  /* On `translate`, not `transform`: the jump of a notice still plays over it. */
+  .island--reading .mascot { animation: work-bob 2.4s ease-in-out infinite; }
   .work-dots i { animation: work-dot 1.2s infinite; }
   .work-dots i:nth-child(2) { animation-delay: 0.15s; }
   .work-dots i:nth-child(3) { animation-delay: 0.3s; }
-  .island.island--lit::after { animation: work-lit 2.6s linear infinite; }
+  .work-lit::after { animation: work-lit 2.6s linear infinite; }
 }
 /* Nobody looking (#51, #157): still. */
 .island--away :is(.work-ring, .work-sign, .work-dots i, .mascot),
-.island--away.island--lit::after { animation: none; }
+.island--away .work-lit::after,
+.island--away.work-lit::after { animation: none; }
 @keyframes work-arrive { from { opacity: 0; transform: translateX(-12px) scale(0.5); } }
 @keyframes work-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
 @keyframes work-lit { to { --lit-turn: 360deg; } }
+@keyframes work-bob { 50% { translate: 0 -1.5px; } }
