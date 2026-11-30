@@ -44,6 +44,8 @@ export interface SessionView {
   cwd: string | null;
   started_at_ms: number;
   last_event_ms: number;
+  /** Asked from the island (ADR 0006): the request it runs for. */
+  request: string | null;
 }
 
 export interface QuestionOption {
@@ -72,6 +74,8 @@ export interface PendingApproval {
   /** What "Always" would remember; `null` when no safe rule exists. */
   always_rule: AlwaysRule | null;
   created_ms: number;
+  /** Asked from the island (ADR 0006): the request it belongs to. Waits 9 minutes; no terminal to answer in. */
+  request: string | null;
 }
 
 /** An "Always allow" rule: for Bash, `pattern` is the program name. */
@@ -209,6 +213,76 @@ export const OPENING_CLOSED_EVENT = "cortex://opening-closed";
 /** Nobody is looking (`true`: locked, idle ten minutes, asleep) or somebody is back (#157). */
 export const AWAY_EVENT = "cortex://away";
 
+/** Requests asked from the island (#86, ADR 0006). */
+export type RequestAgent = "claude-code" | "codex";
+export type RunState = "waiting" | "running" | "done" | "failed" | "stopped";
+export interface RequestRecord {
+  id: string;
+  agent: RequestAgent;
+  /** "" is the agent's own default. */
+  model: string;
+  folder: string;
+  prompt: string;
+  started_ms: number;
+  ended_ms: number | null;
+  state: RunState;
+  answer: string;
+  /** The agent's conversation, to go on with it. */
+  session: string | null;
+  files: string[];
+  refused: number;
+  unanswered: number;
+  /** A code from Ferlo (`missing-agent`, `missing-relay`, `folder-changed`) or the CLI's own words. */
+  error: string | null;
+  current: string | null;
+  /** The mini reviewer was on when it was asked (Claude Code only). */
+  reviewer: boolean;
+  review: RequestReview | null;
+}
+export interface ReviewPoint {
+  file: string;
+  line: number | null;
+  text: string;
+}
+/** What the mini reviewer found on a request. */
+export interface RequestReview {
+  state: "running" | "done" | "failed";
+  points: ReviewPoint[];
+  error: string | null;
+  dismissed: boolean;
+}
+export type ReviewLook = "logic" | "security" | "tests" | "clarity" | "performance";
+/** The mini reviewer (ADR 0006, 12): experimental, off by default, only reads. */
+export interface Reviewer {
+  on: boolean;
+  name: string;
+  color: string;
+  looks: ReviewLook[];
+  strictness: "light" | "normal" | "strict";
+  model: "same" | "fast";
+  /** Up to 300 characters: changes what it comments on, never what it may do. */
+  instruction: string;
+}
+export interface RequestAgentView {
+  id: RequestAgent;
+  /** Where Ferlo found its CLI; `null`: not installed. */
+  path: string | null;
+  models: string[];
+}
+export interface RequestsView {
+  /** The last ten, newest first. */
+  records: RequestRecord[];
+  agents: RequestAgentView[];
+  last: { agent: RequestAgent | null; claude_model: string; codex_model: string; folder: string | null };
+  folders: string[];
+  running: number;
+  reviewer: Reviewer;
+}
+export const REQUESTS_EVENT = "cortex://requests";
+export const REQUEST_REVIEW_EVENT = "cortex://request-review";
+export const REQUEST_DONE_EVENT = "cortex://request-done";
+export const REQUEST_UNANSWERED_EVENT = "cortex://request-unanswered";
+
 export const api = {
   updatesStatus: () => invoke<UpdateStatus>("updates_status"),
   updatesSetEnabled: (enabled: boolean) => invoke<void>("updates_set_enabled", { enabled }),
@@ -272,6 +346,20 @@ export const api = {
   hooksUninstall: (token: string) =>
     invoke<HooksInstalled>("hooks_uninstall", { token }),
   hooksInstall: (token: string) => invoke<HooksInstalled>("hooks_install", { token }),
+  requestsView: () => invoke<RequestsView>("requests_view"),
+  /** Answers the request's id; refused with a code: `untrusted`, `missing-agent`, `busy`, `invalid`. */
+  requestsStart: (agent: RequestAgent, model: string, folder: string, prompt: string, resume: string | null) =>
+    invoke<string>("requests_start", { agent, model, folder, prompt, resume }),
+  requestsTrust: (folder: string) => invoke<string>("requests_trust", { folder }),
+  requestsStop: (id: string) => invoke<boolean>("requests_stop", { id }),
+  requestsPickFolder: () => invoke<string | null>("requests_pick_folder"),
+  requestsReviewer: () => invoke<Reviewer>("requests_reviewer"),
+  /** Everything but its switch, which is `requestsReviewerOn`. */
+  requestsSetReviewer: (reviewer: Reviewer) => invoke<Reviewer>("requests_set_reviewer", { reviewer }),
+  requestsReviewerOn: (on: boolean) => invoke<Reviewer>("requests_reviewer_on", { on }),
+  requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
+  /** The box or terminal is open: the island may take the keyboard (ADR 0006). */
+  islandKeys: (on: boolean) => invoke<void>("island_keys", { on }),
 };
 
 export type Checks = "passing" | "failing" | "pending" | "none";

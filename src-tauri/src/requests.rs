@@ -16,7 +16,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cortex_core::requests::{
-    self as core, Agent, Last, Record, RunState, Saved, Start, Update, MAX_RUNNING, MAX_WAITING,
+    self as core, Agent, Last, Record, Review, ReviewState, Reviewer, RunState, Saved, Start,
+    Update, MAX_RUNNING, MAX_WAITING,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -28,6 +29,10 @@ pub const REQUESTS_EVENT: &str = "cortex://requests";
 pub const DONE_EVENT: &str = "cortex://request-done";
 /// A request's card waited 9 minutes for nobody: the island says so in amber.
 pub const UNANSWERED_EVENT: &str = "cortex://request-unanswered";
+/// The mini reviewer found something: the island says so.
+pub const REVIEW_EVENT: &str = "cortex://request-review";
+/// The reviewer's run, at most: it is killed beyond.
+const REVIEW_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// The requests the island lists (ADR 0006).
 const SHOWN: usize = 10;
@@ -78,6 +83,8 @@ struct Inner {
     last_emit: Option<Instant>,
     /// Ferlo is quitting: nothing new is taken in or started.
     closing: bool,
+    /// The reviewers running: their process, by the request they review.
+    reviewing: HashMap<String, u32>,
 }
 
 struct Running {
@@ -112,6 +119,7 @@ pub struct RequestsView {
     last: Last,
     folders: Vec<String>,
     running: usize,
+    reviewer: Reviewer,
 }
 
 impl RequestsState {
@@ -161,6 +169,7 @@ impl RequestsState {
             last: inner.saved.last.clone(),
             folders: inner.saved.recent_folders(FOLDERS),
             running: inner.running.len(),
+            reviewer: inner.saved.reviewer.clone(),
         }
     }
 }
@@ -255,7 +264,8 @@ pub fn requests_start(
             return Err(CLOSING.into());
         }
         if !inner.saved.is_trusted(&folder) {
-            return Err(UNTRUSTED.into());
+            // The folder as the system resolves it: the one the question shows and trusts.
+            return Err(format!("{UNTRUSTED}:{folder}"));
         }
         if inner.queue.len() >= MAX_WAITING {
             return Err(BUSY.into());
@@ -274,14 +284,9 @@ pub fn requests_start(
         }
         inner.found.insert(agent, path);
         let id = core::new_id(random_u128());
-        inner.saved.log.push(Record::new(
-            id.clone(),
-            agent,
-            &model,
-            &folder,
-            &prompt,
-            now_ms(),
-        ));
+        let mut record = Record::new(id.clone(), agent, &model, &folder, &prompt, now_ms());
+        record.reviewer = agent == Agent::ClaudeCode && inner.saved.reviewer.on;
+        inner.saved.log.push(record);
         inner.saved.trim();
         let last = &mut inner.saved.last;
         last.agent = Some(agent);
@@ -306,10 +311,87 @@ pub fn requests_start(
     Ok(id)
 }
 
+/// The mini reviewer's settings (Settings → Agents, and its switch in the box).
+#[tauri::command(async)]
+pub fn requests_reviewer(state: State<'_, RequestsState>) -> Reviewer {
+    state.lock().saved.reviewer.clone()
+}
+
+/// Change the mini reviewer: kept as it may be (`Reviewer::clean`). Its
+/// switch is not one of what changes here (`requests_reviewer_on`): a copy
+/// of the settings older than your last click never turns it back on.
+#[tauri::command(async)]
+pub fn requests_set_reviewer(app: AppHandle, reviewer: Reviewer) -> Reviewer {
+    let kept = {
+        let state = app.state::<RequestsState>();
+        let mut inner = state.lock();
+        let on = inner.saved.reviewer.on;
+        inner.saved.reviewer = Reviewer { on, ..reviewer }.clean();
+        persist(&inner.saved);
+        inner.saved.reviewer.clone()
+    };
+    emit_view(&app);
+    kept
+}
+
+/// The mini reviewer's switch, in the box or in Settings.
+#[tauri::command(async)]
+pub fn requests_reviewer_on(app: AppHandle, on: bool) -> Reviewer {
+    let kept = {
+        let state = app.state::<RequestsState>();
+        let mut inner = state.lock();
+        inner.saved.reviewer.on = on;
+        persist(&inner.saved);
+        inner.saved.reviewer.clone()
+    };
+    emit_view(&app);
+    kept
+}
+
+/// "Ignore" on a review: the island no longer shows it.
+#[tauri::command(async)]
+pub fn requests_dismiss_review(app: AppHandle, id: String) -> bool {
+    let dismissed = {
+        let state = app.state::<RequestsState>();
+        let mut inner = state.lock();
+        let review = inner
+            .saved
+            .log
+            .iter_mut()
+            .find(|r| r.id == id)
+            .and_then(|r| r.review.as_mut());
+        match review {
+            Some(review) => {
+                review.dismissed = true;
+                persist(&inner.saved);
+                true
+            }
+            None => false,
+        }
+    };
+    if dismissed {
+        emit_view(&app);
+    }
+    dismissed
+}
+
+/// "Choose…": the system's folder picker. `None` when you cancel it.
+#[tauri::command(async)]
+pub fn requests_pick_folder(app: AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().file().blocking_pick_folder()?;
+    let path = picked.into_path().ok()?;
+    folder_of(&path.to_string_lossy()).ok()
+}
+
 /// "Trust this folder?" answered yes: requests may run there from now on.
+/// The folder shown is the one trusted: one that now resolves elsewhere (a
+/// link swapped meanwhile) is refused, not trusted where it points.
 #[tauri::command(async)]
 pub fn requests_trust(state: State<'_, RequestsState>, folder: String) -> Result<String, String> {
-    let folder = folder_of(&folder)?;
+    if folder_of(&folder)? != folder {
+        return Err(FOLDER_CHANGED.into());
+    }
     let mut inner = state.lock();
     inner.saved.trust(&folder);
     persist(&inner.saved);
@@ -358,6 +440,9 @@ pub fn stop_all(app: &AppHandle) {
     let state = app.state::<RequestsState>();
     let mut inner = state.lock();
     inner.closing = true;
+    for pid in inner.reviewing.values() {
+        kill_tree(*pid, true);
+    }
     for running in inner.running.values_mut() {
         running.stopped = true;
         if let Some(pid) = running.pid {
@@ -667,19 +752,35 @@ fn on_updates(app: &AppHandle, job: &Job, updates: &[Update]) {
 
 fn finish(app: &AppHandle, job: &Job, said: &str) {
     let state = app.state::<RequestsState>();
-    let session = {
+    let (session, review) = {
         let mut inner = state.lock();
         let stopped = inner.running.remove(&job.id).is_some_and(|r| r.stopped);
-        let session = match inner.saved.log.iter_mut().find(|r| r.id == job.id) {
+        let closing = inner.closing;
+        let (session, review) = match inner.saved.log.iter_mut().find(|r| r.id == job.id) {
             Some(record) => {
                 record.finish(now_ms(), stopped, said);
-                record.session.clone()
+                let review = !closing && record.wants_review();
+                if review {
+                    record.review = Some(Review {
+                        state: ReviewState::Running,
+                        points: Vec::new(),
+                        error: None,
+                        dismissed: false,
+                    });
+                }
+                let review = review.then(|| record.clone());
+                // Kept for the reviewer only: memory, not the log.
+                record.changes = String::new();
+                (record.session.clone(), review)
             }
-            None => None,
+            None => (None, None),
         };
         persist(&inner.saved);
-        session
+        (session, review)
     };
+    if let Some(record) = review {
+        start_review(app, record);
+    }
     let board = app.state::<AppState>();
     board.close_request(&job.id);
     if let Some(event) = session.and_then(|s| core::session_end(job.agent, &s)) {
@@ -689,6 +790,172 @@ fn finish(app: &AppHandle, job: &Job, said: &str) {
     emit_view(app);
     emit_done(app, &job.id);
     pump(app);
+}
+
+/// The mini reviewer (ADR 0006, 12): a second, read-only `claude -p` in the
+/// request's folder, handed what changed. Its points land in the record.
+fn start_review(app: &AppHandle, record: Record) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<RequestsState>();
+        let (claude, reviewer) = {
+            let inner = state.lock();
+            (
+                inner.found.get(&Agent::ClaudeCode).cloned().flatten(),
+                inner.saved.reviewer.clone(),
+            )
+        };
+        let portuguese = crate::language::current(&crate::prefs::load()) == "pt";
+        let outcome = match claude {
+            None => Err(MISSING_AGENT.to_owned()),
+            Some(claude) => {
+                let prompt = core::reviewer_prompt(
+                    &reviewer,
+                    &record.prompt,
+                    &record.files,
+                    &record.changes,
+                    portuguese,
+                    &format!("{:032x}", random_u128()),
+                );
+                let model = core::reviewer_model(&reviewer, &record.model);
+                run_review(
+                    &app,
+                    &claude,
+                    &record,
+                    &core::reviewer_args(&model),
+                    &prompt,
+                )
+            }
+        };
+        {
+            let mut inner = state.lock();
+            inner.reviewing.remove(&record.id);
+            if let Some(review) = inner
+                .saved
+                .log
+                .iter_mut()
+                .find(|r| r.id == record.id)
+                .and_then(|r| r.review.as_mut())
+            {
+                match outcome {
+                    Ok(points) => {
+                        review.state = ReviewState::Done;
+                        review.points = points;
+                    }
+                    Err(error) => {
+                        review.state = ReviewState::Failed;
+                        review.error = Some(error);
+                    }
+                }
+            }
+            persist(&inner.saved);
+        }
+        emit_view(&app);
+        let reviewed = state
+            .lock()
+            .saved
+            .log
+            .iter()
+            .find(|r| r.id == record.id)
+            .cloned();
+        if let Some(reviewed) = reviewed {
+            let _ = app.emit(REVIEW_EVENT, reviewed);
+        }
+    });
+}
+
+/// The reviewer's process: what it answers, within [`REVIEW_WAIT`].
+fn run_review(
+    app: &AppHandle,
+    claude: &Path,
+    record: &Record,
+    args: &[String],
+    prompt: &str,
+) -> Result<Vec<core::Point>, String> {
+    if folder_of(&record.folder).as_deref() != Ok(record.folder.as_str()) {
+        return Err(FOLDER_CHANGED.into());
+    }
+    let mut command = Command::new(claude);
+    command
+        .args(args)
+        .current_dir(&record.folder)
+        .env("PATH", agent_path())
+        .env_remove(core::ENV_VAR)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(debug_assertions)]
+    if let Some(home) = std::env::var_os("CORTEX_DEV_AGENT_HOME") {
+        command.env("HOME", home);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    crate::github::no_console(&mut command);
+    // Started under the lock: Ferlo quitting either comes first, and it never
+    // starts, or finds its process to stop.
+    let mut child = {
+        let state = app.state::<RequestsState>();
+        let mut inner = state.lock();
+        if inner.closing {
+            return Err(CLOSING.into());
+        }
+        let child = command.spawn().map_err(|e| e.to_string())?;
+        inner.reviewing.insert(record.id.clone(), child.id());
+        child
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let prompt = prompt.to_owned();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(prompt.as_bytes());
+        });
+    }
+    let reader = child.stdout.take().map(|pipe| {
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = pipe.take(4 << 20).read_to_string(&mut text);
+            text
+        })
+    });
+    let errors = child
+        .stderr
+        .take()
+        .map(|pipe| std::thread::spawn(move || tail(pipe)));
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < REVIEW_WAIT => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            _ => {
+                kill_tree(child.id(), true);
+                let _ = child.wait();
+                return Err("timeout".into());
+            }
+        }
+    }
+    if app.state::<RequestsState>().lock().closing {
+        return Err(CLOSING.into());
+    }
+    let output = reader
+        .and_then(|r| join_within(r, DRAIN))
+        .unwrap_or_default();
+    let said = errors
+        .and_then(|t| join_within(t, DRAIN))
+        .unwrap_or_default();
+    core::read_review(&output).map_err(|error| {
+        if error == "no answer" {
+            said.lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .map_or(error, |l| l.trim().chars().take(300).collect())
+        } else {
+            error
+        }
+    })
 }
 
 fn emit_done(app: &AppHandle, id: &str) {

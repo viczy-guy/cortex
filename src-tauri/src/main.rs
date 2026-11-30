@@ -545,6 +545,30 @@ pub fn island_pinned() -> bool {
     ISLAND_PINNED.load(std::sync::atomic::Ordering::Acquire)
 }
 
+static ISLAND_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The island's box or terminal opened on your click (ADR 0006): the island
+/// may take the keyboard, and takes it at once; closed, it gives it back. It
+/// never takes it by itself.
+#[tauri::command]
+fn island_keys(app: AppHandle, on: bool) {
+    ISLAND_KEYS.store(on, std::sync::atomic::Ordering::Release);
+    #[cfg(target_os = "macos")]
+    macos::island_keys(&app, on);
+    #[cfg(not(target_os = "macos"))]
+    if on {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.set_focus();
+        }
+    }
+}
+
+/// Asked by AppKit on every click on the island (see `macos.rs`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn island_takes_keys() -> bool {
+    ISLAND_KEYS.load(std::sync::atomic::Ordering::Acquire)
+}
+
 /// Size the island to what it draws at the selected edge. The window is
 /// never larger than its content, so no invisible area eats clicks.
 #[tauri::command]
@@ -847,6 +871,7 @@ fn main() {
     let opening = prefs.opening.unwrap_or(true);
     builder
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState::with_rules(rules::load()))
         .manage(requests::RequestsState::load())
         .manage(updates::UpdateState::new(prefs.updates))
@@ -913,7 +938,13 @@ fn main() {
             requests::requests_view,
             requests::requests_start,
             requests::requests_trust,
-            requests::requests_stop
+            requests::requests_stop,
+            requests::requests_pick_folder,
+            requests::requests_reviewer,
+            requests::requests_set_reviewer,
+            requests::requests_reviewer_on,
+            requests::requests_dismiss_review,
+            island_keys
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

@@ -11,18 +11,20 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_nspanel::objc2::{class, sel};
 use tauri_nspanel::objc2_app_kit::{NSEventMask, NSScreen};
 use tauri_nspanel::{
-    tauri_panel, CollectionBehavior, PanelLevel, StyleMask, TrackingAreaOptions, WebviewWindowExt,
+    tauri_panel, CollectionBehavior, ManagerExt, PanelLevel, StyleMask, TrackingAreaOptions,
+    WebviewWindowExt,
 };
 
 use crate::state::AppState;
 use crate::{HOVER_EVENT, OUTSIDE_CLICK_EVENT};
 
 tauri_panel! {
-    // Never the key window: the user's app keeps keyboard focus while the
-    // island still receives clicks.
+    // Never the key window, unless its box or terminal is open (ADR 0006):
+    // the user's app keeps keyboard focus while the island still receives
+    // clicks. AppKit asks this on every click, so the answer follows the box.
     panel!(IslandPanel {
         config: {
-            can_become_key_window: false,
+            can_become_key_window: crate::island_takes_keys(),
             is_floating_panel: true
         }
         with: {
@@ -65,6 +67,27 @@ pub fn camera_cutout(x: f64, y: f64, width: f64, height: f64) -> Option<(f64, f6
         - screen.auxiliaryTopLeftArea().size.width
         - screen.auxiliaryTopRightArea().size.width;
     (width > 0.0).then_some((width, height))
+}
+
+/// The box opened on a click on the island: the panel turns key at once, so
+/// what you type goes to the box; closed, it lets the keyboard go back to the
+/// app you were in.
+pub fn island_keys(app: &AppHandle, on: bool) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Ok(panel) = handle.get_webview_panel("island") else {
+            return;
+        };
+        if on {
+            panel.make_key_window();
+        } else if panel.as_panel().isKeyWindow() {
+            // `resignKeyWindow` only tells a window it lost key status: the
+            // window server keeps it key. Ordered out and back in, the panel
+            // is no longer key, and the keyboard goes back to the app in front.
+            panel.hide();
+            panel.show();
+        }
+    });
 }
 
 pub fn make_island_panel(app: &AppHandle) -> Result<(), String> {

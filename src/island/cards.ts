@@ -63,6 +63,8 @@ export function approvalCard(approval: PendingApproval): HTMLElement {
   const head = el("div", "card-head");
   head.append(el("span", "state-dot state-waiting_approval"));
   head.append(el("span", "title", t("card.needsApproval", approval.tool_name)));
+  // Asked from the island (#86): it waits 9 minutes, and there is no terminal to answer in.
+  if (approval.request) head.append(el("span", "card-from", t("card.fromIsland")));
   head.append(el("span", "meta", approval.session.agent));
   card.append(head);
 
@@ -89,7 +91,7 @@ export function approvalCard(approval: PendingApproval): HTMLElement {
     always.title = alwaysScope(approval.always_rule);
     actions.append(always);
   }
-  actions.append(terminalLink(id));
+  if (!approval.request) actions.append(terminalLink(id));
   card.append(actions);
 
   return card;

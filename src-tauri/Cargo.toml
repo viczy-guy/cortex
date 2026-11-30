@@ -17,6 +17,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls", "zip"] }
+# The system's folder picker for "Choose…" in the island's box (#86, ADR 0006).
+tauri-plugin-dialog = "=2.8.4"
 tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
