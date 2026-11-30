@@ -1,6 +1,8 @@
 # ADR 0006 — Ferlo starts agents, and only when you press Enter in the island
 
-**Status:** accepted · 2026-11-29 (the maintainer: "sim, pode seguir com o plano")
+**Status:** accepted · 2026-11-29 (the maintainer: "sim, pode seguir com o plano");
+amended 2026-11-30 for the modes, models and effort (#219; the maintainer:
+"pode deixar todas as opções, o usuário que escolhe")
 
 ## Context
 
@@ -28,6 +30,15 @@ Checked on 29/11, in throwaway folders:
   `workspace-write` sandbox a command reached no network, but it could write
   outside the folder, in `/tmp`: Codex's own sandbox lets it write in the
   folder and in the system's temporary folders. It never asks in this mode.
+- **Plan mode with no screen** (Claude Code 2.1.326, 30/11, #219): in
+  `claude -p --permission-mode plan` there is no `ExitPlanMode` tool (nor
+  `AskUserQuestion`): Claude Code writes its plan in `~/.claude/plans/`, as in
+  a terminal, and ends the run with it as its answer. Its menu of models and
+  its settings in effect come back on its control channel (`initialize`,
+  `get_settings` with `--input-format stream-json`) with no session and no
+  model call; `ultracode` is a session setting it takes through `--settings`.
+  The Codex's "approve for me" is `approval_policy="on-request"` with
+  `approvals_reviewer="auto_review"`, settings `codex exec resume` takes too.
 - **A read-only reviewer**: `claude -p` given only `Read`, `Grep` and `Glob`,
   no hooks and no MCP servers, asked to read a file outside its folder and to
   edit one: the read was refused (it shows in `permission_denials`) and it had
@@ -49,11 +60,17 @@ which this record binds.
 2. **Claude Code and the Codex, through your own CLIs and your own accounts.**
    Ferlo runs `claude -p` or `codex exec` as you would in a terminal: no API
    key, no token kept by Ferlo, your settings, your subscription.
-3. **Claude Code: always the normal permission mode.** Ferlo passes it
-   explicitly (`--permission-mode manual` in 2.1.x), whatever your settings'
-   default. Never `bypassPermissions`, `acceptEdits`, `auto` or `dontAsk`, and
-   no setting in Ferlo to choose one. It cannot ask questions in this mode
-   (`AskUserQuestion` is turned off for the run): it writes them in its answer.
+3. **Claude Code: the permission mode you pick in the box, never one that
+   skips the cards** (#219). Ferlo passes it explicitly, whatever your
+   settings' default: **Manual** (`--permission-mode manual`, the normal mode
+   and the default), **Edit automatically** (`acceptEdits`), **Plan** (`plan`)
+   or **Auto** (`auto`: Claude Code's own check approves what it judges safe,
+   the rest asks). What still needs a permission in each is a card, as in 4.
+   Never `bypassPermissions` or `dontAsk`: they are not in Claude Code's own
+   menu either. A plan done is carried out only on your click ("Run the
+   plan"), which goes on with its conversation in Manual, with your Enter. It
+   cannot ask questions in these modes (`AskUserQuestion` is turned off for
+   the run): it writes them in its answer.
 4. **Claude Code: every permission is a card, and a card nobody answers is a
    "no".** For each run, Ferlo hands Claude Code its own hooks through
    `--settings` (the installer's events; a permission with a 600 s timeout),
@@ -69,19 +86,25 @@ which this record binds.
    rules, and Claude Code's "allow" rules. Settings that turn hooks off leave
    Ferlo without cards, and Claude Code then refuses whatever needs a
    permission. The card says "asked from the island".
-5. **Codex: its own sandbox, and no asking.** Ferlo runs
-   `codex exec --sandbox workspace-write` in the folder and sets the terms on
-   the command line, whatever your Codex settings say:
-   `approval_policy="never"` (nobody approves anything, not even Codex's own
-   reviewer), `sandbox_workspace_write.network_access=false`,
+5. **Codex: its own sandbox, and no asking.** Ferlo runs `codex exec` in the
+   folder in its sandbox, `--sandbox workspace-write` (**Edit
+   automatically**, the default) or `read-only` (**Plan**), and sets the terms
+   on the command line, whatever your Codex settings say:
+   `approval_policy="never"` (nobody approves anything; in **Auto**, #219,
+   `approval_policy="on-request"` with `approvals_reviewer="auto_review"`:
+   only the Codex's own reviewer judges what goes beyond the sandbox, never
+   you nor Ferlo), `sandbox_workspace_write.network_access=false`,
    `sandbox_workspace_write.writable_roots=[]` and `features.apps=false`; and
-   each MCP server Codex knows (`codex mcp list --json`) is turned off by its
+   each MCP server Codex knows there (`codex mcp list --json`, run in the
+   request's folder, so its own settings' servers count too) is turned off by its
    name, since an empty table would merge with yours, not replace it (your
    servers would run outside the sandbox, with nobody to ask). A list Ferlo
    cannot read refuses the request. Codex then
    writes in the folder and in the system's temporary folders, and has no
-   network; whatever needs more is refused, and there are no cards for a
-   Codex request. The island follows its commands from the events it prints.
+   network; whatever needs more is refused (or, in Auto, judged by its
+   reviewer), and there are no cards for a Codex request. Never its full
+   access (`danger-full-access`, the bypass switch). The island follows its
+   commands from the events it prints.
 6. **Only in the folder you chose, once you trusted it.** The run's working
    folder is the one in the box: it must exist and be a folder, given as a
    full path. Ferlo remembers the folder as the system resolves it, and checks
@@ -94,10 +117,15 @@ which this record binds.
    loosen the terms of 5.
 7. **No shell in between.** Ferlo starts the CLI with its arguments as a list,
    never through a shell, and writes what you asked to its standard input,
-   never on its command line. The model is the agent's default or one of a
-   fixed list: Claude Code's aliases (Fable, Opus, Sonnet, Haiku), or the first
-   four models Codex's own catalog lists, best first (`codex debug models`);
-   the box remembers the last one of each agent. What you write is
+   never on its command line. The model is the agent's default or one from
+   its own menu (#219): Claude Code's, asked once per CLI found on its control
+   channel (in the system's temporary folder, no session kept, no hooks, no
+   MCP servers; its aliases when it cannot say), or the models Codex's own
+   catalog lists, best first (`codex debug models`). A model, like an effort,
+   must be a plain lower-case name, never one that could pass for a flag. The
+   box remembers each agent's last model, mode and effort; Claude Code's
+   Ultracode (`"ultracode": true` in the run's `--settings`) is kept nowhere,
+   as Claude Code keeps it nowhere. What you write is
    capped in size. Only a real executable is started: on Windows an `.exe`,
    never a script a shell would read.
 8. **Ferlo finds the CLIs, it never installs them.** It looks on the login

@@ -30,6 +30,7 @@ import {
   REQUEST_DONE_EVENT,
   REQUEST_REVIEW_EVENT,
   REQUEST_UNANSWERED_EVENT,
+  type RequestMode,
   type RequestRecord,
   REQUESTS_EVENT,
   type RequestsView,
@@ -57,7 +58,7 @@ import { doneNotice, fixText, requestById, requestRows, requestsView, reviewNoti
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 const MAX_HEIGHT = 440;
-/** With the terminal drawn taller (its ⤢): `ISLAND_MAX_HEIGHT` in src-tauri/src/main.rs. */
+/** With the terminal drawn taller (its ⤢) or a mode or model menu open: `ISLAND_MAX_HEIGHT` in src-tauri/src/main.rs. */
 const TALL_HEIGHT = 600;
 /** How long the island takes to open or fold. */
 const MORPH_MS = 360;
@@ -963,9 +964,9 @@ function openBox(picked?: FanPick): void {
 }
 
 /** "Reply" on a request: the box again, going on with its conversation; "Ask to fix" fills it with the reviewer's points. */
-function replyTo(record: RequestRecord, draft?: string): void {
+function replyTo(record: RequestRecord, draft?: string, mode?: RequestMode): void {
   if (!record.session) return;
-  openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt }, draft);
+  openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt }, draft, undefined, mode);
   if (!pinned) pinnedByBox = true;
   setPinned(true);
   render();
@@ -1244,6 +1245,8 @@ function panelContent(): HTMLElement[] {
         stop: (id) => void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ }),
         reply: (record) => replyTo(record),
         fix: (record) => replyTo(record, fixText(record)),
+        // The plan goes on in the mode that asks before each action (#219).
+        runPlan: (record) => replyTo(record, t("req.runPlan.text"), "manual"),
         dismiss: (id) => {
           requestNotices.delete(`request-review:${id}`);
           void api.requestsDismissReview(id).catch(() => { /* It stays: a later click tries again. */ });
@@ -1299,7 +1302,8 @@ async function fitWindow(size: Size): Promise<void> {
 
 const fitSize = (rect: { width: number; height: number }): Size => ({
   width: Math.ceil(rect.width),
-  height: Math.min(document.querySelector(".ask-term-block.big") ? TALL_HEIGHT : MAX_HEIGHT, Math.ceil(rect.height)),
+  // The taller terminal, and the mode and model menus while open (#219), may take more.
+  height: Math.min(document.querySelector(".ask-term-block.big, .ask-menu--modes, .ask-menu--models") ? TALL_HEIGHT : MAX_HEIGHT, Math.ceil(rect.height)),
 });
 /** The last fit held the fan (#86): the next one does not ease from it. */
 let fanFit = false;

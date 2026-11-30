@@ -123,7 +123,9 @@ pub const REQUEST_TIMEOUT: u64 = 600;
 /// the exec form (`command` and `args`): no shell reads the path or the id,
 /// on any system (checked with Claude Code 2.1.326). The hooks you installed
 /// see the run's mark and stay silent, so each event reaches Ferlo once.
-pub fn request_settings(relay: &str, request: &str) -> Value {
+/// `ultracode` turns on Claude Code's own setting for the run (#219): it is
+/// session-scoped there, and kept nowhere.
+pub fn request_settings(relay: &str, request: &str, ultracode: bool) -> Value {
     let hooks: Map<String, Value> = SPECS
         .iter()
         .map(|spec| {
@@ -145,7 +147,11 @@ pub fn request_settings(relay: &str, request: &str) -> Value {
             (spec.event.to_owned(), Value::Array(vec![group]))
         })
         .collect();
-    json!({ "hooks": hooks })
+    if ultracode {
+        json!({ "hooks": hooks, "ultracode": true })
+    } else {
+        json!({ "hooks": hooks })
+    }
 }
 
 /// Return `settings` with Cortex hooks merged in.
@@ -307,7 +313,7 @@ mod tests {
     #[test]
     fn a_request_gets_every_hook_and_a_permission_waits_longer_than_the_card() {
         let id = "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d";
-        let settings = request_settings("/d i r/$(x)/cortex-hook", id);
+        let settings = request_settings("/d i r/$(x)/cortex-hook", id, false);
         let hooks = settings["hooks"].as_object().unwrap();
         assert_eq!(hooks.len(), SPECS.len());
         let entry = |event: &str| hooks[event][0]["hooks"][0].clone();
@@ -321,6 +327,11 @@ mod tests {
         assert_eq!(entry("SessionStart")["args"], json!(["--request", id]));
         // Nothing else: no permission mode, no allowed tools.
         assert_eq!(settings.as_object().unwrap().len(), 1);
+        // Ultracode, when you turned it on, and only that besides (#219).
+        let ultra = request_settings("/r", id, true);
+        assert_eq!(ultra["ultracode"], json!(true));
+        assert_eq!(ultra["hooks"], request_settings("/r", id, false)["hooks"]);
+        assert_eq!(ultra.as_object().unwrap().len(), 2);
     }
 
     #[test]

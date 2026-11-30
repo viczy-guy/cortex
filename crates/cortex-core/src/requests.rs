@@ -55,18 +55,19 @@ impl Agent {
     }
 }
 
-/// Claude Code's aliases for its latest models; "" is the one your Claude
-/// Code uses.
+/// Claude Code's aliases for its latest models, when its own list cannot be
+/// read; "" is the one your Claude Code uses.
 pub const CLAUDE_MODELS: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
 
-/// A model the CLI takes as it is: Claude's from [`CLAUDE_MODELS`], Codex's
-/// a name from its catalog. "" is always the agent's own default.
-pub fn valid_model(agent: Agent, model: &str) -> bool {
-    model.is_empty()
-        || match agent {
-            Agent::ClaudeCode => CLAUDE_MODELS.contains(&model),
-            Agent::Codex => is_slug(model),
-        }
+/// A model the CLI takes as it is: a name from the agent's own list (#219),
+/// never one that could pass for a flag. "" is always the agent's default.
+pub fn valid_model(model: &str) -> bool {
+    model.is_empty() || is_slug(model)
+}
+
+/// An effort the CLI takes ("high", "xhigh"…); "" is the agent's default.
+pub fn valid_effort(effort: &str) -> bool {
+    effort.is_empty() || (effort.len() <= 16 && is_slug(effort))
 }
 
 fn is_slug(name: &str) -> bool {
@@ -78,29 +79,200 @@ fn is_slug(name: &str) -> bool {
         })
 }
 
+/// How much an agent does without asking (#219), as its own menu says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    /// Claude Code asks before each action: a card each.
+    Manual,
+    /// Claude Code edits the folder's files without asking; the Codex writes
+    /// in its sandbox.
+    Edits,
+    /// It only reads and writes a plan.
+    Plan,
+    /// The agent's own reviewer approves what it judges safe.
+    Auto,
+}
+
+impl Mode {
+    /// An agent's modes, as its own menu has them, its default first. The
+    /// Codex has no one to ask in Ferlo: it has no manual mode.
+    pub fn all_for(agent: Agent) -> &'static [Mode] {
+        match agent {
+            Agent::ClaudeCode => &[Self::Manual, Self::Edits, Self::Plan, Self::Auto],
+            Agent::Codex => &[Self::Edits, Self::Plan, Self::Auto],
+        }
+    }
+
+    /// The one a request gets when none was picked: as before #219.
+    pub fn default_for(agent: Agent) -> Self {
+        Self::all_for(agent)[0]
+    }
+
+    pub fn fits(self, agent: Agent) -> bool {
+        Self::all_for(agent).contains(&self)
+    }
+}
+
+/// A mode in the saved file: one this version does not know (a newer one
+/// wrote it) is no mode, and the rest of the entry is kept.
+fn saved_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Mode>, D::Error> {
+    Ok(Value::deserialize(d)
+        .ok()
+        .and_then(|v| serde_json::from_value(v).ok()))
+}
+
+/// A model as the box lists it (#219): what the CLI takes (`id`, "" for the
+/// agent's default), its name, what it is for, the efforts it takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModelInfo {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    pub efforts: Vec<String>,
+}
+
+/// Models listed, at most.
+const MAX_MODELS: usize = 30;
+const MAX_MODEL_NAME: usize = 60;
+const MAX_MODEL_ABOUT: usize = 160;
+const MAX_EFFORTS: usize = 8;
+
+fn efforts_of(list: Option<&Value>, key: Option<&str>) -> Vec<String> {
+    list.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| match key {
+            Some(key) => e.get(key)?.as_str(),
+            None => e.as_str(),
+        })
+        .filter(|e| valid_effort(e))
+        .take(MAX_EFFORTS)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The models Codex lists (`codex debug models`), best first, at most `max`.
-pub fn codex_models(catalog: &str, max: usize) -> Vec<String> {
+pub fn codex_models(catalog: &str, max: usize) -> Vec<ModelInfo> {
     let Ok(value) = serde_json::from_str::<Value>(catalog) else {
         return Vec::new();
     };
-    let mut models: Vec<(i64, String)> = value
+    let mut models: Vec<(i64, ModelInfo)> = value
         .get("models")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter(|m| m.get("visibility").and_then(Value::as_str) == Some("list"))
         .filter_map(|m| {
-            let slug = m.get("slug")?.as_str()?;
+            let slug = m.get("slug")?.as_str().filter(|s| is_slug(s))?;
+            let text = |key: &str, max: usize| {
+                cap(m.get(key).and_then(Value::as_str).unwrap_or("").trim(), max)
+            };
+            let name = text("display_name", MAX_MODEL_NAME);
             let priority = m
                 .get("priority")
                 .and_then(Value::as_i64)
                 .unwrap_or(i64::MAX);
-            is_slug(slug).then(|| (priority, slug.to_owned()))
+            let model = ModelInfo {
+                id: slug.to_owned(),
+                name: if name.is_empty() {
+                    slug.to_owned()
+                } else {
+                    name
+                },
+                about: text("description", MAX_MODEL_ABOUT),
+                efforts: efforts_of(m.get("supported_reasoning_levels"), Some("effort")),
+            };
+            Some((priority, model))
         })
         .collect();
     models.sort_by_key(|(priority, _)| *priority);
-    models.dedup_by(|a, b| a.1 == b.1);
-    models.into_iter().map(|(_, slug)| slug).take(max).collect()
+    // Listed twice (two priorities): kept where it ranks best.
+    let mut seen = std::collections::HashSet::new();
+    models.retain(|(_, m)| seen.insert(m.id.clone()));
+    models.into_iter().map(|(_, m)| m).take(max).collect()
+}
+
+/// What Claude Code says it offers (#219): its model menu, and whether
+/// Ultracode can be turned on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClaudeCatalog {
+    pub models: Vec<ModelInfo>,
+    pub ultracode: bool,
+}
+
+/// `claude -p` that only answers what it knows, on its control channel: no
+/// session kept, no hooks, no MCP servers, and nothing reaches a model.
+pub fn claude_catalog_args() -> Vec<String> {
+    [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
+/// What [`claude_catalog_args`] gets on standard input: its menu of models
+/// (`initialize`) and its settings in effect (`get_settings`).
+pub const CLAUDE_CATALOG_ASK: &str = concat!(
+    r#"{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}"#,
+    "\n",
+    r#"{"type":"control_request","request_id":"settings","request":{"subtype":"get_settings"}}"#,
+    "\n",
+);
+
+/// What Claude Code answered to [`CLAUDE_CATALOG_ASK`]; `None` without its
+/// menu (a version without it): the box then lists [`CLAUDE_MODELS`].
+pub fn claude_catalog(output: &str) -> Option<ClaudeCatalog> {
+    let answer = |id: &str| {
+        output
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok())
+            .find(|v| {
+                v.get("type").and_then(Value::as_str) == Some("control_response")
+                    && v.pointer("/response/request_id").and_then(Value::as_str) == Some(id)
+            })
+            .and_then(|v| v.pointer("/response/response").cloned())
+    };
+    let menu = answer("models")?;
+    let mut models: Vec<ModelInfo> = Vec::new();
+    for m in menu.get("models")?.as_array()? {
+        let Some(value) = m.get("value").and_then(Value::as_str) else {
+            continue;
+        };
+        // Its own default is the box's "": no `--model` then.
+        let id = if value == "default" { "" } else { value };
+        if !valid_model(id) || models.iter().any(|known| known.id == id) {
+            continue;
+        }
+        let text = |key: &str, max: usize| {
+            cap(m.get(key).and_then(Value::as_str).unwrap_or("").trim(), max)
+        };
+        models.push(ModelInfo {
+            id: id.to_owned(),
+            name: text("displayName", MAX_MODEL_NAME),
+            about: text("description", MAX_MODEL_ABOUT),
+            efforts: efforts_of(m.get("supportedEffortLevels"), None),
+        });
+        if models.len() == MAX_MODELS {
+            break;
+        }
+    }
+    if models.is_empty() {
+        return None;
+    }
+    let ultracode = answer("settings")
+        .and_then(|s| s.pointer("/applied/ultracodeAvailable")?.as_bool())
+        .unwrap_or(false);
+    Some(ClaudeCatalog { models, ultracode })
 }
 
 /// A request's id: the shape of a UUID, lower case, as `--session-id` takes
@@ -147,18 +319,31 @@ pub enum Start<'a> {
     Resume(&'a str),
 }
 
-/// `claude -p` for a request (ADR 0006): the normal permission mode whatever
-/// your default, Ferlo's hooks for this run (`settings`), no questions
-/// (nobody could answer them in this mode), what you asked on standard
-/// input. The permission mode is `manual` in Claude Code 2.1's flags.
-pub fn claude_args(model: &str, start: Start<'_>, settings: &str) -> Vec<String> {
+/// `claude -p` for a request (ADR 0006): the permission mode you picked in
+/// the box (#219; never one that skips the cards), Ferlo's hooks for this
+/// run (`settings`), no questions (nobody could answer them in this mode),
+/// what you asked on standard input.
+pub fn claude_args(
+    model: &str,
+    mode: Mode,
+    effort: &str,
+    start: Start<'_>,
+    settings: &str,
+) -> Vec<String> {
+    let permission = match mode {
+        // The normal mode's name in Claude Code 2.1's flags.
+        Mode::Manual => "manual",
+        Mode::Edits => "acceptEdits",
+        Mode::Plan => "plan",
+        Mode::Auto => "auto",
+    };
     let mut args: Vec<String> = [
         "-p",
         "--output-format",
         "stream-json",
         "--verbose",
         "--permission-mode",
-        "manual",
+        permission,
         "--disallowedTools",
         "AskUserQuestion",
         "--settings",
@@ -173,40 +358,45 @@ pub fn claude_args(model: &str, start: Start<'_>, settings: &str) -> Vec<String>
     if !model.is_empty() {
         args.extend(["--model".into(), model.to_owned()]);
     }
+    if !effort.is_empty() {
+        args.extend(["--effort".into(), effort.to_owned()]);
+    }
     args
 }
 
-/// `codex exec` for a request: its own sandbox (it writes in the folder and
-/// in the system's temporary folders, and has no network), JSON events, what
-/// you asked on standard input (`-`). It cannot ask in this mode, so what
-/// needs more is refused. Its thread id is only known once it starts.
-pub fn codex_args(model: &str, folder: &str, start: Start<'_>, mcp: &[String]) -> Vec<String> {
+/// `codex exec` for a request: its own sandbox (Plan only reads; else it
+/// writes in the folder and in the system's temporary folders), no network,
+/// JSON events, what you asked on standard input (`-`). Nobody can answer it
+/// in this mode: what needs more is refused, or in Auto judged by the Codex's
+/// own reviewer, which may allow it outside the sandbox, network included.
+/// Its thread id is only known once it starts.
+pub fn codex_args(
+    model: &str,
+    mode: Mode,
+    effort: &str,
+    folder: &str,
+    start: Start<'_>,
+    mcp: &[String],
+) -> Vec<String> {
+    let sandbox = if mode == Mode::Plan {
+        "read-only"
+    } else {
+        "workspace-write"
+    };
     let mut args: Vec<String> = vec!["exec".into()];
     match start {
-        Start::New(_) => args.extend(
-            [
-                "--json",
-                "--skip-git-repo-check",
-                "--sandbox",
-                "workspace-write",
-            ]
-            .map(String::from),
-        ),
+        Start::New(_) => {
+            args.extend(["--json", "--skip-git-repo-check", "--sandbox", sandbox].map(String::from))
+        }
         Start::Resume(thread) => {
             args.extend(["resume".into(), thread.to_owned()]);
             // `resume` takes no `--sandbox`: the same policy, as a setting.
-            args.extend(
-                [
-                    "--json",
-                    "--skip-git-repo-check",
-                    "-c",
-                    "sandbox_mode=\"workspace-write\"",
-                ]
-                .map(String::from),
-            );
+            args.extend(["--json", "--skip-git-repo-check", "-c"].map(String::from));
+            args.push(format!("sandbox_mode=\"{sandbox}\""));
         }
     }
-    args.extend(CODEX_POLICY.map(String::from));
+    args.extend(codex_approvals(mode).iter().map(|a| (*a).to_owned()));
+    args.extend(CODEX_TERMS.map(String::from));
     // Codex merges its settings' tables: an empty `mcp_servers` would keep
     // yours. Each one is turned off by its name instead.
     for name in mcp.iter().filter(|n| is_server_name(n)) {
@@ -218,18 +408,33 @@ pub fn codex_args(model: &str, folder: &str, start: Start<'_>, mcp: &[String]) -
     if !model.is_empty() {
         args.extend(["-m".into(), model.to_owned()]);
     }
+    if !effort.is_empty() {
+        args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
+    }
     args.push("-".into());
     args
 }
 
-/// The sandbox's terms, whatever your Codex settings say (ADR 0006): nobody
-/// to approve anything (not even Codex's own reviewer), no network, no
-/// folder beyond the request's and the temporary ones, and no apps (Codex's
-/// connectors, which would run outside the sandbox with nobody to ask).
-/// Your MCP servers are turned off one by one ([`codex_mcp_servers`]).
-const CODEX_POLICY: [&str; 8] = [
-    "-c",
-    "approval_policy=\"never\"",
+/// Who answers what the sandbox would refuse: nobody, so it is refused; in
+/// Automático (#219) the Codex's own reviewer, its "approve for me".
+fn codex_approvals(mode: Mode) -> &'static [&'static str] {
+    match mode {
+        Mode::Auto => &[
+            "-c",
+            "approval_policy=\"on-request\"",
+            "-c",
+            "approvals_reviewer=\"auto_review\"",
+        ],
+        Mode::Manual | Mode::Edits | Mode::Plan => &["-c", "approval_policy=\"never\""],
+    }
+}
+
+/// The sandbox's terms, whatever your Codex settings say (ADR 0006): no
+/// network, no folder beyond the request's and the temporary ones, and no
+/// apps (Codex's connectors, which would run outside the sandbox with nobody
+/// to ask). Your MCP servers are turned off one by one
+/// ([`codex_mcp_servers`]).
+const CODEX_TERMS: [&str; 6] = [
     "-c",
     "sandbox_workspace_write.network_access=false",
     "-c",
@@ -577,6 +782,9 @@ pub struct Record {
     pub agent: Agent,
     #[serde(default)]
     pub model: String,
+    /// The mode it ran in (#219); `None` before there was a choice.
+    #[serde(default, deserialize_with = "saved_mode")]
+    pub mode: Option<Mode>,
     pub folder: String,
     pub prompt: String,
     pub started_ms: u64,
@@ -634,6 +842,7 @@ impl Record {
             id,
             agent,
             model: model.to_owned(),
+            mode: None,
             folder: folder.to_owned(),
             prompt: prompt.to_owned(),
             started_ms: now_ms,
@@ -655,10 +864,12 @@ impl Record {
     }
 
     /// The reviewer runs after a Claude Code request that went through and
-    /// changed files, when it was on (ADR 0006, 12).
+    /// changed files, when it was on (ADR 0006, 12). Never after a plan: its
+    /// only file is the plan itself, in Claude Code's own folder (#219).
     pub fn wants_review(&self) -> bool {
         self.reviewer
             && self.agent == Agent::ClaudeCode
+            && self.mode != Some(Mode::Plan)
             && self.state == RunState::Done
             && !self.files.is_empty()
             && self.review.is_none()
@@ -840,7 +1051,8 @@ fn cap(text: &str, max: usize) -> String {
     out
 }
 
-/// The last choices in the box, to open it as you left it.
+/// The last choices in the box, to open it as you left it: each agent's
+/// model, mode and effort (#219; `None` and "" are the agent's own).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Last {
     #[serde(default)]
@@ -849,8 +1061,38 @@ pub struct Last {
     pub claude_model: String,
     #[serde(default)]
     pub codex_model: String,
+    #[serde(default, deserialize_with = "saved_mode")]
+    pub claude_mode: Option<Mode>,
+    #[serde(default, deserialize_with = "saved_mode")]
+    pub codex_mode: Option<Mode>,
+    #[serde(default)]
+    pub claude_effort: String,
+    #[serde(default)]
+    pub codex_effort: String,
     #[serde(default)]
     pub folder: Option<String>,
+}
+
+impl Last {
+    /// What a request just sent leaves as the box's choices for its agent.
+    pub fn remember(&mut self, agent: Agent, model: &str, mode: Mode, effort: &str) {
+        self.agent = Some(agent);
+        let (kept_model, kept_mode, kept_effort) = match agent {
+            Agent::ClaudeCode => (
+                &mut self.claude_model,
+                &mut self.claude_mode,
+                &mut self.claude_effort,
+            ),
+            Agent::Codex => (
+                &mut self.codex_model,
+                &mut self.codex_mode,
+                &mut self.codex_effort,
+            ),
+        };
+        model.clone_into(kept_model);
+        *kept_mode = Some(mode);
+        effort.clone_into(kept_effort);
+    }
 }
 
 /// What Ferlo keeps about requests, in a private file of its data folder.
@@ -907,17 +1149,20 @@ pub fn saved_from_json(text: &str, now_ms: u64) -> Saved {
         .get("last")
         .and_then(|l| serde_json::from_value::<Last>(l.clone()).ok())
         .map(|mut last| {
-            if last
-                .agent
-                .is_some_and(|a| !valid_model(a, model_of(&last, a)))
-            {
-                last = Last::default();
-            }
-            if !valid_model(Agent::ClaudeCode, &last.claude_model) {
+            if !valid_model(&last.claude_model) {
                 last.claude_model.clear();
             }
-            if !valid_model(Agent::Codex, &last.codex_model) {
+            if !valid_model(&last.codex_model) {
                 last.codex_model.clear();
+            }
+            if !valid_effort(&last.claude_effort) {
+                last.claude_effort.clear();
+            }
+            if !valid_effort(&last.codex_effort) {
+                last.codex_effort.clear();
+            }
+            if last.codex_mode.is_some_and(|m| !m.fits(Agent::Codex)) {
+                last.codex_mode = None;
             }
             last
         })
@@ -940,13 +1185,6 @@ pub fn saved_from_json(text: &str, now_ms: u64) -> Saved {
         trusted,
         last,
         reviewer,
-    }
-}
-
-fn model_of(last: &Last, agent: Agent) -> &str {
-    match agent {
-        Agent::ClaudeCode => &last.claude_model,
-        Agent::Codex => &last.codex_model,
     }
 }
 
@@ -1438,6 +1676,19 @@ mod tests {
         codex.agent = Agent::ClaudeCode;
         codex.state = RunState::Failed;
         assert!(!codex.wants_review());
+        // A plan's only file is the plan itself (#219).
+        let plan = Record {
+            review: None,
+            mode: Some(Mode::Plan),
+            files: vec!["/home/u/.claude/plans/x.md".into()],
+            ..record.clone()
+        };
+        assert!(!plan.wants_review());
+        assert!(Record {
+            mode: Some(Mode::Edits),
+            ..plan
+        }
+        .wants_review());
     }
 
     #[test]
@@ -1479,37 +1730,133 @@ mod tests {
     }
 
     #[test]
-    fn models_come_from_the_fixed_list_or_codexs_catalog() {
-        assert!(valid_model(Agent::ClaudeCode, ""));
-        assert!(valid_model(Agent::ClaudeCode, "fable"));
-        assert!(!valid_model(Agent::ClaudeCode, "gpt-6"));
-        assert!(!valid_model(
-            Agent::ClaudeCode,
-            "opus --dangerously-skip-permissions"
-        ));
-        assert!(valid_model(Agent::Codex, "gpt-6.2-sol"));
-        for bad in ["-m", "GPT", "a b", "x;y", ".hidden", &"a".repeat(41)] {
-            assert!(!valid_model(Agent::Codex, bad), "{bad}");
+    fn a_model_or_an_effort_is_a_plain_name_never_a_flag() {
+        for good in ["", "fable", "claude-haiku-4-5-20251001", "gpt-6.2-sol"] {
+            assert!(valid_model(good), "{good}");
         }
+        for bad in [
+            "-m",
+            "GPT",
+            "a b",
+            "x;y",
+            ".hidden",
+            "opus --dangerously-skip-permissions",
+            &"a".repeat(41),
+        ] {
+            assert!(!valid_model(bad), "{bad}");
+        }
+        assert!(valid_effort("") && valid_effort("xhigh"));
+        for bad in ["--max", "High", "a\"b", &"x".repeat(17)] {
+            assert!(!valid_effort(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn each_mode_fits_its_agents() {
+        assert_eq!(Mode::default_for(Agent::ClaudeCode), Mode::Manual);
+        assert_eq!(Mode::default_for(Agent::Codex), Mode::Edits);
+        assert!(!Mode::Manual.fits(Agent::Codex));
+        assert_eq!(Mode::all_for(Agent::Codex).len(), 3);
+        for mode in [Mode::Manual, Mode::Edits, Mode::Plan, Mode::Auto] {
+            assert!(mode.fits(Agent::ClaudeCode));
+        }
+        assert_eq!(serde_json::to_string(&Mode::Edits).unwrap(), "\"edits\"");
+        assert!(serde_json::from_str::<Mode>("\"bypassPermissions\"").is_err());
+    }
+
+    #[test]
+    fn claudes_own_menu_lists_its_models_with_what_each_is_for() {
+        let output = [
+            r#"{"type":"system","subtype":"hook_started"}"#,
+            r#"{"type":"control_response","response":{"subtype":"success","request_id":"settings","response":{"applied":{"ultracodeAvailable":true}}}}"#,
+            r#"{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[
+                {"value":"default","displayName":"Default (recommended)","description":"Opus 5.5 · Best for everyday, complex tasks","supportedEffortLevels":["low","high","max"]},
+                {"value":"opus","displayName":"Opus 5.5","description":"For complex work","supportedEffortLevels":["low","--bad"]},
+                {"value":"claude-haiku-4-5-20251001","displayName":"Haiku 4.5","description":"Fastest"},
+                {"value":"--dangerously-skip-permissions","displayName":"Nope"},
+                {"value":"opus","displayName":"Twice"},
+                {"displayName":"No value"}
+            ]}}}"#,
+        ]
+        .map(|line| line.replace('\n', ""))
+        .join("\n");
+        let catalog = claude_catalog(&output).unwrap();
+        assert!(catalog.ultracode);
+        let ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["", "opus", "claude-haiku-4-5-20251001"]);
+        assert_eq!(
+            catalog.models[0].about,
+            "Opus 5.5 · Best for everyday, complex tasks"
+        );
+        assert_eq!(catalog.models[0].efforts, ["low", "high", "max"]);
+        assert_eq!(catalog.models[1].efforts, ["low"]);
+        assert!(catalog.models[2].efforts.is_empty());
+        // Its menu without its settings: no Ultracode.
+        let menu_only = output.lines().last().unwrap();
+        assert!(!claude_catalog(menu_only).unwrap().ultracode);
+        // A version without the menu: the aliases, from the app.
+        assert_eq!(claude_catalog(output.lines().nth(1).unwrap()), None);
+        assert_eq!(claude_catalog("not json"), None);
+        // What asks for it is two lines, each a control request.
+        assert!(CLAUDE_CATALOG_ASK
+            .lines()
+            .all(|l| { serde_json::from_str::<Value>(l).unwrap()["type"] == "control_request" }));
+        let args = claude_catalog_args();
+        assert!(args.contains(&"--no-session-persistence".to_owned()));
+        assert!(args.contains(&r#"{"disableAllHooks":true}"#.to_owned()));
     }
 
     #[test]
     fn codexs_catalog_gives_its_listed_models_best_first() {
         let catalog = r#"{"models":[
-            {"slug":"gpt-b","visibility":"list","priority":2},
+            {"slug":"gpt-b","visibility":"list","priority":2,"display_name":"GPT-B","description":"Fast.",
+             "supported_reasoning_levels":[{"effort":"low"},{"effort":"ultra"},{"effort":"Bad"}]},
             {"slug":"hidden","visibility":"hide","priority":0},
             {"slug":"gpt-a","visibility":"list","priority":1},
             {"slug":"Bad Name","visibility":"list","priority":0},
-            {"slug":"gpt-c","visibility":"list"}
+            {"slug":"gpt-c","visibility":"list"},
+            {"slug":"gpt-a","visibility":"list","priority":5}
         ]}"#;
-        assert_eq!(codex_models(catalog, 2), ["gpt-a", "gpt-b"]);
-        assert_eq!(codex_models(catalog, 9), ["gpt-a", "gpt-b", "gpt-c"]);
+        let ids = |max| -> Vec<String> {
+            codex_models(catalog, max)
+                .into_iter()
+                .map(|m| m.id)
+                .collect()
+        };
+        assert_eq!(ids(2), ["gpt-a", "gpt-b"]);
+        assert_eq!(ids(9), ["gpt-a", "gpt-b", "gpt-c"]);
+        let b = &codex_models(catalog, 2)[1];
+        assert_eq!((b.name.as_str(), b.about.as_str()), ("GPT-B", "Fast."));
+        assert_eq!(b.efforts, ["low", "ultra"]);
+        // No name of its own: its slug.
+        assert_eq!(codex_models(catalog, 1)[0].name, "gpt-a");
         assert!(codex_models("not json", 3).is_empty());
     }
 
     #[test]
+    fn claude_runs_in_the_mode_picked_never_one_that_skips_the_cards() {
+        let mode_of = |mode| {
+            let args = claude_args("", mode, "", Start::New(ID), "{}");
+            let at = args.iter().position(|a| a == "--permission-mode").unwrap();
+            args[at + 1].clone()
+        };
+        assert_eq!(mode_of(Mode::Manual), "manual");
+        assert_eq!(mode_of(Mode::Edits), "acceptEdits");
+        assert_eq!(mode_of(Mode::Plan), "plan");
+        assert_eq!(mode_of(Mode::Auto), "auto");
+        let args = claude_args("opus", Mode::Auto, "max", Start::New(ID), "{}");
+        let effort = args.iter().position(|a| a == "--effort").unwrap();
+        assert_eq!(args[effort + 1], "max");
+        assert!(!args
+            .iter()
+            .any(|a| a.contains("bypass") || a.contains("dontAsk") || a.contains("dangerously")));
+        let plain = claude_args("", Mode::Manual, "", Start::New(ID), "{}");
+        assert!(!plain.contains(&"--effort".to_owned()));
+    }
+
+    #[test]
     fn claude_runs_in_the_normal_mode_with_ferlos_hooks_and_no_questions() {
-        let args = claude_args("", Start::New(ID), "{\"hooks\":{}}");
+        let args = claude_args("", Mode::Manual, "", Start::New(ID), "{\"hooks\":{}}");
         let at = |flag: &str| {
             args.iter()
                 .position(|a| a == flag)
@@ -1526,7 +1873,7 @@ mod tests {
         assert!(!args
             .iter()
             .any(|a| a.contains("bypass") || a.contains("dangerously")));
-        let resumed = claude_args("haiku", Start::Resume(ID), "{}");
+        let resumed = claude_args("haiku", Mode::Manual, "", Start::Resume(ID), "{}");
         let at = |flag: &str| {
             resumed
                 .iter()
@@ -1539,9 +1886,36 @@ mod tests {
     }
 
     #[test]
+    fn codex_plans_read_only_and_only_its_reviewer_approves_in_auto() {
+        let has =
+            |args: &[String], wanted: &[&str]| args.windows(wanted.len()).any(|w| w == wanted);
+        let plan = codex_args("", Mode::Plan, "", "/w", Start::New(ID), &[]);
+        assert!(has(&plan, &["--sandbox", "read-only"]));
+        assert!(has(&plan, &["-c", "approval_policy=\"never\""]));
+        let resumed = codex_args("", Mode::Plan, "", "/w", Start::Resume("t"), &[]);
+        assert!(has(&resumed, &["-c", "sandbox_mode=\"read-only\""]));
+        let auto = codex_args("gpt-a", Mode::Auto, "high", "/w", Start::New(ID), &[]);
+        assert!(has(&auto, &["--sandbox", "workspace-write"]));
+        assert!(has(&auto, &["-c", "approval_policy=\"on-request\""]));
+        assert!(has(&auto, &["-c", "approvals_reviewer=\"auto_review\""]));
+        assert!(!auto.iter().any(|a| a == "approval_policy=\"never\""));
+        assert!(has(&auto, &["-c", "model_reasoning_effort=\"high\""]));
+        // The sandbox's terms in every mode.
+        for args in [&plan, &resumed, &auto] {
+            assert!(CODEX_TERMS.iter().all(|t| args.iter().any(|a| a == t)));
+            assert_eq!(args.last().map(String::as_str), Some("-"));
+        }
+    }
+
+    #[test]
     fn codex_runs_in_its_own_sandbox_in_the_folder_reading_standard_input() {
-        let args = codex_args("", "/work/api", Start::New(ID), &[]);
-        let policy = |args: &[String]| CODEX_POLICY.iter().all(|p| args.iter().any(|a| a == p));
+        let args = codex_args("", Mode::Edits, "", "/work/api", Start::New(ID), &[]);
+        let policy = |args: &[String]| {
+            CODEX_TERMS
+                .iter()
+                .chain(codex_approvals(Mode::Edits))
+                .all(|p| args.iter().any(|a| a == p))
+        };
         assert_eq!(
             &args[..5],
             [
@@ -1554,7 +1928,14 @@ mod tests {
         );
         assert!(policy(&args));
         assert_eq!(&args[args.len() - 3..], ["-C", "/work/api", "-"]);
-        let resumed = codex_args("gpt-a", "/work/api", Start::Resume("thread-1"), &[]);
+        let resumed = codex_args(
+            "gpt-a",
+            Mode::Edits,
+            "",
+            "/work/api",
+            Start::Resume("thread-1"),
+            &[],
+        );
         assert_eq!(&resumed[..3], ["exec", "resume", "thread-1"]);
         assert!(resumed
             .iter()
@@ -1563,7 +1944,10 @@ mod tests {
         assert_eq!(&resumed[resumed.len() - 3..], ["-m", "gpt-a", "-"]);
         assert!(!resumed.contains(&"-C".to_owned()));
         // Each override is a `-c` setting: never the dangerous switches.
-        assert!(CODEX_POLICY.chunks(2).all(|pair| pair[0] == "-c"));
+        assert!(CODEX_TERMS.chunks(2).all(|pair| pair[0] == "-c"));
+        for mode in [Mode::Edits, Mode::Plan, Mode::Auto] {
+            assert!(codex_approvals(mode).chunks(2).all(|pair| pair[0] == "-c"));
+        }
         assert!(!args
             .iter()
             .chain(&resumed)
@@ -1577,7 +1961,7 @@ mod tests {
         let list = r#"[{"name":"codex_app","enabled":false},{"name":"cua_repl","enabled":true},{"name":"node_repl"}]"#;
         let names = codex_mcp_servers(list).unwrap();
         assert_eq!(names, ["codex_app", "cua_repl", "node_repl"]);
-        let args = codex_args("", "/w", Start::New(ID), &names);
+        let args = codex_args("", Mode::Edits, "", "/w", Start::New(ID), &names);
         for name in &names {
             assert!(
                 args.contains(&format!("mcp_servers.{name}.enabled=false")),
@@ -1981,11 +2365,18 @@ mod tests {
         saved.trust("/w0");
         saved.trust("/w0");
         saved.last = Last {
-            agent: Some(Agent::Codex),
-            claude_model: "opus".into(),
-            codex_model: "gpt-a".into(),
             folder: Some("/w1".into()),
+            ..Last::default()
         };
+        saved
+            .last
+            .remember(Agent::ClaudeCode, "opus", Mode::Plan, "max");
+        saved.last.remember(Agent::Codex, "gpt-a", Mode::Auto, "");
+        assert_eq!(saved.last.agent, Some(Agent::Codex));
+        assert_eq!(
+            (saved.last.claude_mode, saved.last.claude_effort.as_str()),
+            (Some(Mode::Plan), "max")
+        );
         let back = saved_from_json(&saved_to_json(&saved), 99);
         assert_eq!(back.log.len(), MAX_LOG);
         assert_eq!(back.log.last().unwrap().state, RunState::Stopped);
@@ -2002,13 +2393,35 @@ mod tests {
                 {{"id":"{ID}","agent":"robot","folder":"/w","prompt":"x","started_ms":0,"state":"done"}},
                 {{"id":"{ID}","agent":"codex","folder":"/w","prompt":"x","started_ms":0,"state":"done"}}],
               "trusted":["/w", 3, ""],
-              "last":{{"agent":"claude-code","claude_model":"gpt"}}}}"#
+              "last":{{"agent":"claude-code","claude_model":"--yolo","codex_mode":"manual",
+                "claude_effort":"x y","claude_mode":"plan"}}}}"#
         );
         let saved = saved_from_json(&text, 0);
         assert_eq!(saved.log.len(), 1);
         assert_eq!(saved.log[0].agent, Agent::Codex);
+        assert_eq!(saved.log[0].mode, None);
         assert_eq!(saved.trusted, ["/w"]);
-        assert_eq!(saved.last, Last::default());
+        // What could pass for a flag, or does not fit its agent, is dropped.
+        assert_eq!(
+            saved.last,
+            Last {
+                agent: Some(Agent::ClaudeCode),
+                claude_mode: Some(Mode::Plan),
+                ..Last::default()
+            }
+        );
+        // A mode a newer version wrote is no mode; the rest stays.
+        let unknown = format!(
+            r#"{{"last":{{"claude_mode":"bypass","claude_model":"opus","folder":"/w"}},
+              "log":[{{"id":"{ID}","agent":"codex","mode":"turbo","folder":"/w","prompt":"x","started_ms":0,"state":"done"}}]}}"#
+        );
+        let saved = saved_from_json(&unknown, 0);
+        assert_eq!(
+            (saved.last.claude_mode, saved.last.claude_model.as_str()),
+            (None, "opus")
+        );
+        assert_eq!(saved.last.folder.as_deref(), Some("/w"));
+        assert_eq!((saved.log.len(), saved.log[0].mode), (1, None));
         assert_eq!(saved_from_json("nonsense", 0), Saved::default());
     }
 }

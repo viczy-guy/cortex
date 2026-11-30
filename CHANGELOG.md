@@ -6,6 +6,16 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- **Mode, model and effort in the box, as in Claude Code's own menus**
+  (#219). The mode, on the right under the field: Claude Code in **Manual**
+  (as before), **Edit automatically**, **Plan** or **Auto**; the Codex in
+  **Edit automatically** (as before), **Plan** or **Auto**. A Claude Code plan
+  done gets **Run the plan**, which goes on in Manual. The model menu is the agent's
+  own list, with each model's version and what it is for; under it, the
+  effort as dots and, for Claude Code, **Ultracode**. Each agent's last
+  model, mode and effort are remembered.
+
 ## [0.11.2] - 2026-11-30
 
 ### Added

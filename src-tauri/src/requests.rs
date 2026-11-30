@@ -16,8 +16,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cortex_core::requests::{
-    self as core, Agent, Last, Record, Review, ReviewState, Reviewer, RunState, Saved, Start,
-    Update, MAX_RUNNING, MAX_WAITING,
+    self as core, Agent, ClaudeCatalog, Last, Mode, ModelInfo, Record, Review, ReviewState,
+    Reviewer, RunState, Saved, Start, Update, MAX_RUNNING, MAX_WAITING,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -37,7 +37,10 @@ const REVIEW_WAIT: Duration = Duration::from_secs(5 * 60);
 /// The requests the island lists (ADR 0006).
 const SHOWN: usize = 10;
 const FOLDERS: usize = 8;
-const CODEX_MODELS: usize = 4;
+/// Every model Codex lists (#219: all of them, you pick).
+const CODEX_MODELS: usize = 30;
+/// Claude Code's menu answers in a second or two: never waited on beyond.
+const CLAUDE_CATALOG_WAIT: Duration = Duration::from_secs(20);
 /// The end of what a CLI says on its error output, for the failure's reason.
 const STDERR_KEEP: usize = 4096;
 /// A longer output line is not one of the events this reads: skipped.
@@ -79,7 +82,11 @@ struct Inner {
     queue: VecDeque<Job>,
     /// Where each agent's CLI is: looked up when the box opens.
     found: HashMap<Agent, Option<PathBuf>>,
-    codex_models: Option<Vec<String>>,
+    /// Each CLI's own menu, read once (#219); `None` until asked, and asked
+    /// again while it came back empty. Claude's menu belongs to the CLI it
+    /// came from.
+    codex_models: Option<Vec<ModelInfo>>,
+    claude_catalog: Option<(PathBuf, Option<ClaudeCatalog>)>,
     last_emit: Option<Instant>,
     /// Ferlo is quitting: nothing new is taken in or started.
     closing: bool,
@@ -99,6 +106,9 @@ struct Job {
     id: String,
     agent: Agent,
     model: String,
+    mode: Mode,
+    effort: String,
+    ultracode: bool,
     folder: String,
     prompt: String,
     resume: Option<String>,
@@ -109,7 +119,12 @@ pub struct AgentView {
     id: &'static str,
     /// Where Ferlo found its CLI; `None`: not installed.
     path: Option<String>,
-    models: Vec<String>,
+    /// Its own menu, its default first; empty while it is read.
+    models: Vec<ModelInfo>,
+    /// Its modes, its default first (#219).
+    modes: &'static [Mode],
+    /// Claude Code says Ultracode can be turned on.
+    ultracode: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -150,18 +165,19 @@ impl RequestsState {
         let inner = self.lock();
         let agents = [Agent::ClaudeCode, Agent::Codex]
             .into_iter()
-            .map(|agent| AgentView {
-                id: agent.id(),
-                path: inner
-                    .found
-                    .get(&agent)
-                    .cloned()
-                    .flatten()
-                    .map(|p| p.to_string_lossy().into_owned()),
-                models: match agent {
-                    Agent::ClaudeCode => core::CLAUDE_MODELS.map(String::from).to_vec(),
-                    Agent::Codex => inner.codex_models.clone().unwrap_or_default(),
-                },
+            .map(|agent| {
+                let path = inner.found.get(&agent).cloned().flatten();
+                let (models, ultracode) = match agent {
+                    Agent::ClaudeCode => claude_menu(&inner, path.as_deref()),
+                    Agent::Codex => (codex_menu(inner.codex_models.as_deref()), false),
+                };
+                AgentView {
+                    id: agent.id(),
+                    path: path.map(|p| p.to_string_lossy().into_owned()),
+                    models,
+                    modes: Mode::all_for(agent),
+                    ultracode,
+                }
             })
             .collect();
         RequestsView {
@@ -173,6 +189,50 @@ impl RequestsState {
             reviewer: inner.saved.reviewer.clone(),
         }
     }
+}
+
+/// Claude Code's own menu, when the CLI found now is the one that gave it;
+/// else its aliases, as before #219.
+fn claude_menu(inner: &Inner, found: Option<&Path>) -> (Vec<ModelInfo>, bool) {
+    match &inner.claude_catalog {
+        Some((path, Some(catalog))) if Some(path.as_path()) == found => {
+            (catalog.models.clone(), catalog.ultracode)
+        }
+        _ => {
+            let models = std::iter::once("")
+                .chain(core::CLAUDE_MODELS)
+                .map(|id| {
+                    let mut letters = id.chars();
+                    let name = letters
+                        .next()
+                        .map(|first| first.to_uppercase().collect::<String>() + letters.as_str())
+                        .unwrap_or_default();
+                    ModelInfo {
+                        id: id.to_owned(),
+                        name,
+                        about: String::new(),
+                        efforts: Vec::new(),
+                    }
+                })
+                .collect();
+            (models, false)
+        }
+    }
+}
+
+/// Codex's default ("") first, with no efforts: which model your settings or
+/// the folder's pick is not known here, so its effort stays its own.
+fn codex_menu(models: Option<&[ModelInfo]>) -> Vec<ModelInfo> {
+    let models = models.unwrap_or_default();
+    let default = ModelInfo {
+        id: String::new(),
+        name: String::new(),
+        about: String::new(),
+        efforts: Vec::new(),
+    };
+    std::iter::once(default)
+        .chain(models.iter().cloned())
+        .collect()
 }
 
 fn file_path() -> Result<PathBuf, String> {
@@ -212,23 +272,36 @@ fn found_now() -> HashMap<Agent, Option<PathBuf>> {
         .collect()
 }
 
-/// The box opened: find the agents again, read Codex's models until they
-/// come. Off the main thread (`async`): a slow login shell must not freeze
-/// the island.
+/// The box opened: find the agents again, read each one's menu of models
+/// (Codex's until it comes; Claude Code's once per CLI found). Off the main
+/// thread (`async`): a slow login shell must not freeze the island.
 #[tauri::command(async)]
 pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> RequestsView {
     let found = found_now();
     let codex = found.get(&Agent::Codex).cloned().flatten();
-    let read_models = {
+    let claude = found.get(&Agent::ClaudeCode).cloned().flatten();
+    let (read_codex, read_claude) = {
         let mut inner = state.lock();
         inner.found = found;
-        let first = inner.codex_models.is_none() && codex.is_some();
-        if first {
+        let codex_first = inner.codex_models.is_none() && codex.is_some();
+        if codex_first {
             inner.codex_models = Some(Vec::new());
         }
-        first
+        // Asked once per CLI found (while one is read, not again); its
+        // aliases meanwhile.
+        let claude_new = claude.as_ref().filter(|path| {
+            inner
+                .claude_catalog
+                .as_ref()
+                .is_none_or(|(asked, _)| asked != *path)
+        });
+        if let Some(path) = claude_new {
+            inner.claude_catalog = Some((path.clone(), None));
+        }
+        (codex.filter(|_| codex_first), claude_new.cloned())
     };
-    if let (true, Some(codex)) = (read_models, codex) {
+    if let Some(codex) = read_codex {
+        let app = app.clone();
         std::thread::spawn(move || {
             let models = codex_catalog(&codex);
             // None read: asked again the next time the box opens.
@@ -237,24 +310,54 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
             emit_view(&app);
         });
     }
+    if let Some(claude) = read_claude {
+        std::thread::spawn(move || {
+            let catalog = claude_catalog(&claude);
+            if catalog.is_none() {
+                eprintln!("cortex: Claude Code's models not read; its aliases are listed");
+            }
+            {
+                let state = app.state::<RequestsState>();
+                let mut inner = state.lock();
+                // Another CLI found meanwhile asked for its own.
+                // None read (a busy start, a slow sign-in): asked again
+                // the next time the box opens, as Codex's.
+                if inner
+                    .claude_catalog
+                    .as_ref()
+                    .is_some_and(|(asked, _)| *asked == claude)
+                {
+                    inner.claude_catalog = catalog.map(|catalog| (claude, Some(catalog)));
+                }
+            }
+            emit_view(&app);
+        });
+    }
     state.view()
 }
 
 /// Start a request (ADR 0006): only from the island's box, only in a folder
-/// you trusted, only with an agent Ferlo found. Answers its id, or why not.
+/// you trusted, only with an agent Ferlo found, in a mode of its own (#219).
+/// Answers its id, or why not.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn requests_start(
     app: AppHandle,
     agent: String,
     model: String,
+    mode: Mode,
+    effort: String,
+    ultracode: bool,
     folder: String,
     prompt: String,
     resume: Option<String>,
 ) -> Result<String, String> {
     let agent = Agent::parse(&agent).ok_or(INVALID)?;
-    if !core::valid_model(agent, &model) {
+    if !core::valid_model(&model) || !core::valid_effort(&effort) || !mode.fits(agent) {
         return Err(INVALID.into());
     }
+    // Ultracode is Claude Code's own.
+    let ultracode = ultracode && agent == Agent::ClaudeCode;
     let prompt = core::clean_prompt(&prompt).ok_or(INVALID)?;
     let folder = folder_of(&folder)?;
     let path = find(agent);
@@ -287,19 +390,19 @@ pub fn requests_start(
         let id = core::new_id(random_u128());
         let mut record = Record::new(id.clone(), agent, &model, &folder, &prompt, now_ms());
         record.reviewer = agent == Agent::ClaudeCode && inner.saved.reviewer.on;
+        record.mode = Some(mode);
         inner.saved.log.push(record);
         inner.saved.trim();
         let last = &mut inner.saved.last;
-        last.agent = Some(agent);
+        last.remember(agent, &model, mode, &effort);
         last.folder = Some(folder.clone());
-        match agent {
-            Agent::ClaudeCode => last.claude_model.clone_from(&model),
-            Agent::Codex => last.codex_model.clone_from(&model),
-        }
         inner.queue.push_back(Job {
             id: id.clone(),
             agent,
             model,
+            mode,
+            effort,
+            ultracode,
             folder,
             prompt,
             resume,
@@ -671,15 +774,27 @@ fn start_process(path: &Path, job: &Job) -> Result<std::process::Child, String> 
             if !relay.is_file() {
                 return Err(MISSING_RELAY.into());
             }
-            let settings =
-                cortex_core::hooks::request_settings(&relay.to_string_lossy(), &job.id).to_string();
-            core::claude_args(&job.model, start, &settings)
+            let settings = cortex_core::hooks::request_settings(
+                &relay.to_string_lossy(),
+                &job.id,
+                job.ultracode,
+            )
+            .to_string();
+            core::claude_args(&job.model, job.mode, &job.effort, start, &settings)
         }
         Agent::Codex => {
-            let mcp = run_quiet(path, &["mcp", "list", "--json"], Duration::from_secs(10))
-                .and_then(|list| core::codex_mcp_servers(&list))
-                .ok_or(CODEX_MCP)?;
-            core::codex_args(&job.model, &job.folder, start, &mcp)
+            // Listed where it will run: a server the folder's own settings
+            // add must be turned off too.
+            let mcp = run_quiet(
+                path,
+                &["mcp", "list", "--json"],
+                Path::new(&job.folder),
+                None,
+                Duration::from_secs(10),
+            )
+            .and_then(|list| core::codex_mcp_servers(&list))
+            .ok_or(CODEX_MCP)?;
+            core::codex_args(&job.model, job.mode, &job.effort, &job.folder, start, &mcp)
         }
     };
     let mut command = Command::new(path);
@@ -1256,24 +1371,68 @@ fn is_executable(path: &Path) -> bool {
 }
 
 /// The models Codex lists, read once (`codex debug models`, 10 s at most).
-fn codex_catalog(codex: &Path) -> Vec<String> {
-    run_quiet(codex, &["debug", "models"], Duration::from_secs(10))
-        .map(|text| core::codex_models(&text, CODEX_MODELS))
-        .unwrap_or_default()
+fn codex_catalog(codex: &Path) -> Vec<ModelInfo> {
+    run_quiet(
+        codex,
+        &["debug", "models"],
+        &std::env::temp_dir(),
+        None,
+        Duration::from_secs(10),
+    )
+    .map(|text| core::codex_models(&text, CODEX_MODELS))
+    .unwrap_or_default()
 }
 
-/// What a CLI prints for `args`, if it ends well within `wait` (it is
-/// killed otherwise), with nothing on its standard input.
-fn run_quiet(program: &Path, args: &[&str], wait: Duration) -> Option<String> {
+/// Claude Code's own menu (#219), asked on its control channel, in the
+/// system's temporary folder: no folder's settings take part.
+fn claude_catalog(claude: &Path) -> Option<ClaudeCatalog> {
+    let args = core::claude_catalog_args();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    run_quiet(
+        claude,
+        &args,
+        &std::env::temp_dir(),
+        Some(core::CLAUDE_CATALOG_ASK),
+        CLAUDE_CATALOG_WAIT,
+    )
+    .and_then(|text| core::claude_catalog(&text))
+}
+
+/// What a CLI prints for `args` in `dir`, if it ends well within `wait` (it
+/// is killed otherwise), with `input` on its standard input, or nothing.
+fn run_quiet(
+    program: &Path,
+    args: &[&str],
+    dir: &Path,
+    input: Option<&'static str>,
+    wait: Duration,
+) -> Option<String> {
     let mut command = Command::new(program);
     command
         .args(args)
+        .current_dir(dir)
         .env("PATH", agent_path())
-        .stdin(Stdio::null())
+        .env_remove(core::ENV_VAR)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    // Dev aid, as for a request: the agent's own home (its sign-in).
+    #[cfg(debug_assertions)]
+    if let Some(home) = std::env::var_os("CORTEX_DEV_AGENT_HOME") {
+        command.env("HOME", home);
+    }
     crate::github::no_console(&mut command);
     let mut child = command.spawn().ok()?;
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        // Its own thread, closed once written: the CLI ends at its end.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(input.as_bytes());
+        });
+    }
     let reader = child.stdout.take().map(|pipe| {
         std::thread::spawn(move || {
             let mut text = String::new();
@@ -1333,11 +1492,15 @@ pub fn dev_ask(app: &AppHandle) {
             return;
         };
         let trusted = requests_trust(app.state::<RequestsState>(), folder.to_owned());
+        let mode = Agent::parse(agent).map_or(Mode::Manual, Mode::default_for);
         let started = trusted.and_then(|folder| {
             requests_start(
                 app.clone(),
                 agent.to_owned(),
                 String::new(),
+                mode,
+                String::new(),
+                false,
                 folder,
                 prompt.to_owned(),
                 None,
