@@ -6,7 +6,9 @@ user picks. Before it: the eyes (#116), and the dot that expands (#101). The
 SVGs are the sources; every file here is generated from them.
 
 - `source.svg` — full bleed, for Windows and Linux.
-- `source-macos.svg` — the same on Apple's grid (824 of 1024).
+- `source-macos.svg` — the same on Apple's grid (824 of 1024), with eyes a
+  shade deeper (`#2dd4bf`): macOS's dark icon style darkens whatever has the
+  background's color, and eyes of that color vanished from the Dock.
 - `source-small.svg` — the Sticker upright and bigger, without its shadow,
   for `32x32.png` and the 16, 24 and 32 px frames of `icon.ico`.
 - `source.png` — `source.svg` rendered at 1024 px, the input of `npx tauri icon`.
