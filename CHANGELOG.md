@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-11-30
+
 ### Added
 - **Conversations in the box** (#225): the box goes on with the agent's last
   conversation until **+ New conversation**, and the Requests tab is now

@@ -20,6 +20,9 @@ import fan from "./news/v0.11.2-fan.jpg";
 import grip from "./news/v0.11.3-grip.jpg";
 import modes from "./news/v0.11.3-mode.jpg";
 import plan from "./news/v0.11.3-plan.jpg";
+import conversations from "./news/v0.11.4-chat.jpg";
+import ring from "./news/v0.11.4-ring.jpg";
+import skillsPage from "./news/v0.11.4-skills.jpg";
 
 type Text = Record<Language, string>;
 
@@ -33,6 +36,37 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.11.4",
+    date: "2026-11-30",
+    items: [
+      {
+        image: conversations,
+        title: { en: "Conversations, with their names", pt: "Conversas, com nome" },
+        text: {
+          en: "The box goes on with the agent's last conversation until + New conversation. The Requests tab is now Conversations: one row each, your messages and the answers inside, and Rename to give it a name, which the notices say.",
+          pt: "A caixa continua a última conversa do agente até + Nova conversa. A aba Pedidos virou Conversas: uma linha por conversa, com as suas mensagens e as respostas dentro, e Renomear para dar um nome, que aparece nos avisos.",
+        },
+      },
+      {
+        image: ring,
+        title: { en: "Who is working, with the island closed", pt: "Quem está trabalhando, com a ilha fechada" },
+        text: {
+          en: "The icon of each agent at work turns in a ring of its color, and tells itself when it finished, needs you or failed; the reviewer reading turns in its own. In Settings → Personalization: Icon in a ring, Mascot at work, Light round the edge or Only the notices.",
+          pt: "O ícone de cada agente trabalhando gira num anel da cor dele, e ele mesmo avisa quando terminou, precisa de você ou falhou; o revisor lendo gira na cor dele. Em Ajustes → Personalização: Ícone com anel, Mascote trabalhando, Luz na borda ou Só os avisos.",
+        },
+      },
+      {
+        image: skillsPage,
+        title: { en: "Skills and plugins", pt: "Skills e plugins" },
+        text: {
+          en: "A page in Settings lists what Claude Code and the Codex have installed: plugins, skills and subagents, with what each is for and a search. Only shown: Ferlo changes nothing.",
+          pt: "Uma página nos Ajustes mostra o que o Claude Code e o Codex têm instalado: plugins, skills e subagentes, com o que cada um faz e uma busca. Só para ver: o Ferlo não muda nada.",
+        },
+      },
+    ],
+    fixes: [],
+  },
   {
     version: "0.11.3",
     date: "2026-11-30",
@@ -132,20 +166,6 @@ export const RELEASES: Release[] = [
         text: {
           en: "Switched on in the box, it reads what a Claude Code request changed and lists what it found; Ask to fix puts its points in the box. It only reads. Its name, color and rules are in Settings → Agents.",
           pt: "Ligado na caixa, ele lê o que um pedido ao Claude Code mudou e lista o que achou; Pedir para corrigir põe os pontos na caixa. Ele só lê. Nome, cor e regras ficam em Ajustes → Agentes.",
-        },
-      },
-    ],
-    fixes: [],
-  },
-  {
-    version: "0.10.1",
-    date: "2026-11-29",
-    items: [
-      {
-        title: { en: "Ferlo in your system too", pt: "Ferlo no seu sistema também" },
-        text: {
-          en: "The installed app is now called Ferlo: in the Start menu and the installed apps on Windows, in Applications on macOS, in the app menu on Linux. Your settings, your rules and your hooks stay as they were.",
-          pt: "O app instalado agora se chama Ferlo: no menu Iniciar e nos apps instalados do Windows, em Aplicativos no macOS, no menu de apps do Linux. Seus ajustes, suas regras e seus hooks continuam como estavam.",
         },
       },
     ],
