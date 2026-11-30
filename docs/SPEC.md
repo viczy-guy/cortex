@@ -398,8 +398,11 @@ invalid question among them. Anything else is left to the terminal.
   read it (its counts, alerts and changes by resource). The three answers
   replace the button, marked "written by Claude Code · may be wrong"; asked
   again for the same plan run, the same answer. A new plan run asks anew.
-- **The terminal**: your login shell in your home folder, inside the box, with
-  a button to make the box bigger. It ends when the box closes.
+- **The terminal**: a click on its icon starts your login shell in your home
+  folder (PowerShell on Windows), inside the box, with ⤢ to make it taller.
+  It keeps running while the island folds; **End** closes it, and so do its
+  `exit` and quitting Ferlo. Esc inside it is the shell's (vim, a pager): the
+  box closes with its ×.
 - **Kept:** the last 50 requests, in a private file in the data folder.
 - **No `claude`:** the box says how to install it; Settings → Claude Code shows
   which one Ferlo found.
