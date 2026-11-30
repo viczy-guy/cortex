@@ -36,7 +36,7 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     version: "0.11.0",
-    date: "2026-11-29",
+    date: "2026-11-30",
     items: [
       {
         image: box,

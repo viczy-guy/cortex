@@ -6,7 +6,7 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-11-29
+## [0.11.0] - 2026-11-30
 
 ### Added
 - **Ask from the island** (#86, ADR 0006): a click on the mascot opens a box.
