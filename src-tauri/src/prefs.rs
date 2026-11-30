@@ -40,6 +40,8 @@ pub struct IslandPrefs {
     pub opening_swap: bool,
     /// How the box appears (#86): "row", "field" or "fan".
     pub box_layout: String,
+    /// The open island's size dragged by its grip (#221); `None` is as it comes.
+    pub size: Option<[f64; 2]>,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -81,6 +83,7 @@ impl From<&Prefs> for IslandPrefs {
             opening_sound: prefs.opening_sound.unwrap_or(true),
             opening_swap: prefs.opening_swap.unwrap_or(true),
             box_layout: prefs.box_layout.as_deref().unwrap_or("row").to_owned(),
+            size: prefs.island_size,
         }
     }
 }
@@ -88,6 +91,16 @@ impl From<&Prefs> for IslandPrefs {
 #[tauri::command]
 pub fn island_prefs() -> IslandPrefs {
     IslandPrefs::from(&load())
+}
+
+/// The grip let go (#221): the open island's size, kept within its bounds;
+/// `None` (a double click on the grip) is the size as it comes again.
+#[tauri::command]
+pub fn island_set_size(app: AppHandle, size: Option<[f64; 2]>) -> Result<(), String> {
+    let size = size.and_then(|[width, height]| cortex_core::placement::open_size(width, height));
+    let prefs = update(|p| p.island_size = size)?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
 }
 
 #[tauri::command]

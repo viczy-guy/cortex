@@ -19,6 +19,7 @@ const COMMANDS: &[&str] = &[
     "autostart_status",
     "autostart_set",
     "island_set_mascot",
+    "island_set_size",
     "island_screens",
     "island_set_position",
     "island_center",

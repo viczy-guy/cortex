@@ -177,6 +177,8 @@ export interface IslandPrefs {
   opening_swap: boolean;
   /** How the box appears (#86). */
   box_layout: BoxLayout;
+  /** The open island's size dragged by its grip (#221); `null` is as it comes. */
+  size: [number, number] | null;
 }
 export type LookColor = "main" | "body" | "bandana";
 export type OpeningSwitch = "animation" | "sound" | "swap";
@@ -335,6 +337,8 @@ export const api = {
   ruleRemove: (rule: AlwaysRule) => invoke<void>("rule_remove", { rule }),
   rulesClear: () => invoke<void>("rules_clear"),
   islandFit: (width: number, height: number) => invoke<void>("island_fit", { width, height }),
+  /** The grip let go (#221); `null` puts the size as it comes back. */
+  islandSetSize: (size: [number, number] | null) => invoke<void>("island_set_size", { size }),
   /** Opened by a click, the island stays open until a click outside (#173). */
   islandPin: (pinned: boolean) => invoke<void>("island_pin", { pinned }),
   islandCutout: () => invoke<IslandCutout | null>("island_cutout"),

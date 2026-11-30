@@ -50,6 +50,13 @@ are doing.
 - States: `folded` (no card waiting — **0% CPU**, no timers, no animation
   frames) → `bar` (on hover) → `expanded` (session detail, approval/question
   cards) on click, or by itself when a card needs the user.
+- **The grip** (#221): open, the island has two strokes in the corner away
+  from its edge (bottom right; bottom left at the right side; the top corner
+  at the bottom corners). Pressed and dragged, the open island grows with the
+  pointer: wider, and taller before its list scrolls (answers, the terminal,
+  cards). Never smaller than as it comes (460 × 440 points) nor larger than
+  the screen; the size is kept, and a double click on the grip puts it back
+  as it came.
 - Folded, the island is a black notch at the top (the shape of the MacBook
   camera cutout) or a tab at the selected edge. It shows the mascot in the
   middle and, when pull requests wait for the user's review, the pull request

@@ -42,7 +42,7 @@ body {
   align-items: stretch;
   width: max-content;
   min-width: var(--notch-min-width);
-  max-width: 460px;
+  max-width: var(--open-w, 460px);
   flex: none;
   margin: 0 auto auto;
   padding: 0 10px;
@@ -116,9 +116,10 @@ body {
   justify-content: flex-end;
 }
 
-/* With cards: the full width. Must match `ISLAND_WIDTH` in src-tauri/src/main.rs. */
+/* With cards: the full width, as it comes (`OPEN_SIZE` in cortex-core) or as
+   its grip dragged it (#221): `--open-w`, and `--grow-h` the height it gained. */
 .island--open {
-  width: 460px;
+  width: var(--open-w, 460px);
   padding-bottom: 10px;
 }
 
@@ -505,7 +506,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 330px;
+  max-height: calc(330px + var(--grow-h, 0px));
   overflow-y: auto;
 }
 
@@ -1396,7 +1397,7 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 }
 .ask-menu--modes, .ask-menu--models { max-height: none; overflow: visible; }
 /* Open, they need room: the panel grows as for the taller terminal. */
-.panel:has(.ask-menu--modes, .ask-menu--models) { max-height: 560px; }
+.panel:has(.ask-menu--modes, .ask-menu--models) { max-height: calc(560px + var(--grow-h, 0px)); }
 .ask-menu-title { padding: 2px 8px 4px; color: var(--text-faint); font-size: 11px; }
 .ask-menu-list { display: flex; flex-direction: column; gap: 2px; max-height: 214px; overflow-y: auto; }
 .ask-rich { display: flex; flex: none; align-items: center; gap: 8px; white-space: normal; }
@@ -1486,15 +1487,15 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 .ask-term-state { flex: 1; }
 .ask-term-bar .btn { padding: 2px 10px; font-size: 11px; }
 .ask-term {
-  height: 210px;
+  height: calc(210px + var(--grow-h, 0px));
   padding: 6px 4px 6px 8px;
   border-radius: 7px;
   background: var(--surface-solid);
   overflow: hidden;
 }
-.ask-term-block.big .ask-term { height: 410px; }
+.ask-term-block.big .ask-term { height: calc(410px + var(--grow-h, 0px)); }
 /* Taller, the panel lets it be: the island's window grows to 600 at most then. */
-.panel:has(.ask-term-block.big) { max-height: 560px; }
+.panel:has(.ask-term-block.big) { max-height: calc(560px + var(--grow-h, 0px)); }
 .ask-term .xterm { height: 100%; }
 
 /* The fan (#86): the icons out of the closed island, in an arc. The window
@@ -1567,7 +1568,7 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 .req-body { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; }
 .req-where, .req-facts { color: var(--text-faint); font-size: 11px; }
 .req-answer {
-  max-height: 160px;
+  max-height: calc(160px + var(--grow-h, 0px));
   overflow-y: auto;
   padding: 7px 9px;
   border-radius: 7px;
@@ -1648,3 +1649,24 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 .req-points { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 16px; color: var(--text); font-size: 12px; line-height: 1.45; }
 .req-points code { font-family: var(--font-mono); font-size: 11px; color: var(--reviewer); }
 .req-review-note { color: var(--text-faint); font-size: 10.5px; }
+
+/* The grip (#221): two strokes in the open island's corner away from its
+   edge. Dragged, the island grows; while it is dragged the list takes all
+   the height asked, so the island follows the pointer. */
+.island:has(> .island-grip) { position: relative; }
+.island-grip {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  color: var(--text-faint);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.island-grip:hover, .island[data-resizing] > .island-grip { color: var(--text); }
+.island-grip svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.island[data-position="right"] > .island-grip { right: auto; left: 2px; transform: scaleX(-1); cursor: nesw-resize; }
+.island[data-position="bottom-left"] > .island-grip { bottom: auto; top: 2px; transform: scaleY(-1); cursor: nesw-resize; }
+.island[data-position="bottom-right"] > .island-grip { right: auto; bottom: auto; left: 2px; top: 2px; transform: scale(-1); }
+.island[data-resizing] .panel { min-height: calc(330px + var(--grow-h, 0px)); }

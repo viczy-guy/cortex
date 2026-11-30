@@ -9,6 +9,7 @@
     "allow-snapshot",
     "allow-island-fit",
     "allow-island-drag",
+    "allow-island-set-size",
     "allow-island-pin",
     "allow-island-gaze-origin",
     "allow-island-cutout",
