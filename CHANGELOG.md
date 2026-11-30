@@ -24,6 +24,10 @@ follows [Semantic Versioning](https://semver.org).
   reads: no edits, no commands, no network. Its name, color, what it looks at,
   how strict it is, its model and one rule of yours are in Settings → Agents,
   which also shows where Ferlo found Claude Code and the Codex.
+- **Explain an Atlantis plan** (#162): a click on **Explain** in a plan's card
+  asks Claude Code what the plan changes, what is risky and whether it can be
+  undone, in plain words. It reads only the plan as Ferlo shows it, with no
+  tools; the answer is marked as written by Claude Code, which may be wrong.
 
 ## [0.10.1] - 2026-11-29
 

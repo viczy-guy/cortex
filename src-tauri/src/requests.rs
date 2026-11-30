@@ -83,8 +83,9 @@ struct Inner {
     last_emit: Option<Instant>,
     /// Ferlo is quitting: nothing new is taken in or started.
     closing: bool,
-    /// The reviewers running: their process, by the request they review.
-    reviewing: HashMap<String, u32>,
+    /// The runs that answer once (the reviewers, "Explain"): their process,
+    /// by the request they review or the explanation.
+    once: HashMap<String, u32>,
 }
 
 struct Running {
@@ -375,13 +376,20 @@ pub fn requests_dismiss_review(app: AppHandle, id: String) -> bool {
     dismissed
 }
 
-/// "Choose…": the system's folder picker. `None` when you cancel it.
-#[tauri::command(async)]
-pub fn requests_pick_folder(app: AppHandle) -> Option<String> {
-    use tauri_plugin_dialog::DialogExt;
-    let picked = app.dialog().file().blocking_pick_folder()?;
-    let path = picked.into_path().ok()?;
-    folder_of(&path.to_string_lossy()).ok()
+/// "Choose…": the system's folder picker. `None` when you cancel it. It
+/// waits on a thread of its own while the picker is open, never on the
+/// runtime that serves the agents' socket.
+#[tauri::command]
+pub async fn requests_pick_folder(app: AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app.dialog().file().blocking_pick_folder()?;
+        let path = picked.into_path().ok()?;
+        folder_of(&path.to_string_lossy()).ok()
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// "Trust this folder?" answered yes: requests may run there from now on.
@@ -440,7 +448,7 @@ pub fn stop_all(app: &AppHandle) {
     let state = app.state::<RequestsState>();
     let mut inner = state.lock();
     inner.closing = true;
-    for pid in inner.reviewing.values() {
+    for pid in inner.once.values() {
         kill_tree(*pid, true);
     }
     for running in inner.running.values_mut() {
@@ -829,7 +837,6 @@ fn start_review(app: &AppHandle, record: Record) {
         };
         {
             let mut inner = state.lock();
-            inner.reviewing.remove(&record.id);
             if let Some(review) = inner
                 .saved
                 .log
@@ -875,10 +882,28 @@ fn run_review(
     if folder_of(&record.folder).as_deref() != Ok(record.folder.as_str()) {
         return Err(FOLDER_CHANGED.into());
     }
-    let mut command = Command::new(claude);
+    let folder = Path::new(&record.folder);
+    let (output, said) = run_once(app, &record.id, claude, folder, args, prompt, REVIEW_WAIT)?;
+    core::read_review(&output).map_err(|error| or_said(error, &said))
+}
+
+/// A `claude -p` that answers once (the reviewer, "Explain"): started under
+/// the lock, so Ferlo quitting either comes first, and it never starts, or
+/// finds its process to stop; killed beyond `wait`. Answers what it printed
+/// (capped) and the end of what it said on its error output.
+pub(crate) fn run_once(
+    app: &AppHandle,
+    key: &str,
+    program: &Path,
+    folder: &Path,
+    args: &[String],
+    prompt: &str,
+    wait: Duration,
+) -> Result<(String, String), String> {
+    let mut command = Command::new(program);
     command
         .args(args)
-        .current_dir(&record.folder)
+        .current_dir(folder)
         .env("PATH", agent_path())
         .env_remove(core::ENV_VAR)
         .stdin(Stdio::piped())
@@ -894,16 +919,14 @@ fn run_review(
         command.process_group(0);
     }
     crate::github::no_console(&mut command);
-    // Started under the lock: Ferlo quitting either comes first, and it never
-    // starts, or finds its process to stop.
+    let state = app.state::<RequestsState>();
     let mut child = {
-        let state = app.state::<RequestsState>();
         let mut inner = state.lock();
         if inner.closing {
             return Err(CLOSING.into());
         }
         let child = command.spawn().map_err(|e| e.to_string())?;
-        inner.reviewing.insert(record.id.clone(), child.id());
+        inner.once.insert(key.to_owned(), child.id());
         child
     };
     if let Some(mut stdin) = child.stdin.take() {
@@ -924,20 +947,27 @@ fn run_review(
         .take()
         .map(|pipe| std::thread::spawn(move || tail(pipe)));
     let started = Instant::now();
-    loop {
+    let ended = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() < REVIEW_WAIT => {
+            Ok(Some(_)) => break Ok(()),
+            Ok(None) if started.elapsed() < wait => {
                 std::thread::sleep(Duration::from_millis(200));
             }
             _ => {
                 kill_tree(child.id(), true);
                 let _ = child.wait();
-                return Err("timeout".into());
+                break Err("timeout".to_owned());
             }
         }
-    }
-    if app.state::<RequestsState>().lock().closing {
+    };
+    let closing = {
+        let mut inner = state.lock();
+        inner.once.remove(key);
+        inner.closing
+    };
+    ended?;
+    // Killed by Ferlo quitting: that, not what it managed to print.
+    if closing {
         return Err(CLOSING.into());
     }
     let output = reader
@@ -946,16 +976,36 @@ fn run_review(
     let said = errors
         .and_then(|t| join_within(t, DRAIN))
         .unwrap_or_default();
-    core::read_review(&output).map_err(|error| {
-        if error == "no answer" {
-            said.lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .map_or(error, |l| l.trim().chars().take(300).collect())
-        } else {
-            error
-        }
-    })
+    Ok((output, said))
+}
+
+/// A reader found no answer: the CLI's own last words, when it said any.
+pub(crate) fn or_said(error: String, said: &str) -> String {
+    if error != "no answer" {
+        return error;
+    }
+    said.lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map_or(error, |l| l.trim().chars().take(300).collect())
+}
+
+/// Where Claude Code is: as found when the box last opened, else looked up
+/// again (installed since, or moved).
+pub(crate) fn claude_path(app: &AppHandle) -> Option<PathBuf> {
+    let state = app.state::<RequestsState>();
+    let found = state
+        .lock()
+        .found
+        .get(&Agent::ClaudeCode)
+        .cloned()
+        .flatten();
+    if let Some(path) = found.filter(|p| is_executable(p)) {
+        return Some(path);
+    }
+    let path = find(Agent::ClaudeCode);
+    state.lock().found.insert(Agent::ClaudeCode, path.clone());
+    path
 }
 
 fn emit_done(app: &AppHandle, id: &str) {
@@ -1251,7 +1301,7 @@ fn run_quiet(program: &Path, args: &[&str], wait: Duration) -> Option<String> {
 
 /// 128 bits that cannot be guessed, without a crate: the standard library's
 /// hasher keys come from the system's random source.
-fn random_u128() -> u128 {
+pub(crate) fn random_u128() -> u128 {
     use std::hash::{BuildHasher, Hasher};
     let half = || {
         let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();

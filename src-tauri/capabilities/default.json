@@ -34,6 +34,7 @@
     "allow-requests-set-reviewer",
     "allow-requests-reviewer-on",
     "allow-requests-dismiss-review",
+    "allow-explain-plan",
     "allow-island-keys"
   ]
 }

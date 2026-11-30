@@ -1220,6 +1220,7 @@ function panelContent(): HTMLElement[] {
         focus = url === open ? "" : url;
         render();
       },
+      redraw: render,
     };
     for (const watched of cards) list.append(atlantisCard(watched, watched.pull.url === open, actions));
     return [...question, tabs, list];

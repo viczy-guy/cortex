@@ -9,6 +9,7 @@ import { button, el } from "../shared/dom";
 import { t } from "../shared/i18n";
 import type { AtlantisRun, Plan, Watched } from "../shared/ipc";
 import { atlantisIcon } from "./notch";
+import { explainButton, explanation } from "./explain";
 import { planChips, planSummary } from "./plans";
 
 /** A plan or an apply going now. */
@@ -242,6 +243,8 @@ export interface CardActions {
   open: (url: string) => void;
   /** The card's head: it opens, or closes. */
   toggle: (url: string) => void;
+  /** Draw the island again: an explanation came. */
+  redraw: () => void;
 }
 
 /** A pull request in the Atlantis tab: the steps always; open, what runs now, the plan, the projects and the links. */
@@ -266,12 +269,16 @@ export function atlantisCard(w: Watched, opened: boolean, actions: CardActions):
   if (!opened) return card;
   card.append(nowLine(w, plan, actions.open));
   if (plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied") card.append(...planSummary(plan));
+  const explained = explanation(w.pull.url, plan);
+  if (explained) card.append(explained);
   const projects = projectList(plan, actions.open);
   if (projects) card.append(projects);
   const links = el("div", "atl-acts");
   links.append(button("btn-neutral", t("plan.openPr"), () => actions.open(w.pull.url)));
   const comment = plan.comment_url;
   if (comment) links.append(button("btn-neutral", t("plan.full"), () => actions.open(comment)));
+  const explain = explainButton(w.pull.url, plan, actions.redraw);
+  if (explain) links.append(explain);
   card.append(links);
   return card;
 }

@@ -61,6 +61,7 @@ const COMMANDS: &[&str] = &[
     "requests_set_reviewer",
     "requests_reviewer_on",
     "requests_dismiss_review",
+    "explain_plan",
     "island_keys",
 ];
 

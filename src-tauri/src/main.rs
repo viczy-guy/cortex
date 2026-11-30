@@ -5,6 +5,7 @@
 mod autostart;
 mod away;
 mod displays;
+mod explain;
 mod files;
 mod gaze;
 mod github;
@@ -874,6 +875,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::with_rules(rules::load()))
         .manage(requests::RequestsState::load())
+        .manage(explain::ExplainState::default())
         .manage(updates::UpdateState::new(prefs.updates))
         .manage(github::GithubState::new(prefs))
         .manage(Mutex::new(IslandPlacement {
@@ -944,6 +946,7 @@ fn main() {
             requests::requests_set_reviewer,
             requests::requests_reviewer_on,
             requests::requests_dismiss_review,
+            explain::explain_plan,
             island_keys
         ])
         .setup(move |app| {
