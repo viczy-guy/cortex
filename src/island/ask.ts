@@ -12,8 +12,9 @@
 
 import { button, el } from "../shared/dom";
 import { t } from "../shared/i18n";
-import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestMode, type RequestsView, type Reviewer } from "../shared/ipc";
+import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestChat, type RequestMode, type RequestsView, type Reviewer } from "../shared/ipc";
 import { agentGlyph, agentName } from "./notch";
+import { chatRecords } from "./requests";
 import { blurTerminal, endTerminal, startTerminal, terminalDrawn, terminalError, terminalFocused, terminalHost, terminalState } from "./terminal";
 
 type Who = RequestAgent | "terminal";
@@ -33,15 +34,16 @@ interface Pending {
 }
 
 
-/** Going on with a request's conversation ("Reply" in the Requests tab). */
+/** A conversation to go on with ("Go on here" in the Conversations tab, #225). */
 export interface Resume {
-  session: string;
+  chat: string;
   agent: RequestAgent;
   folder: string;
-  prompt: string;
 }
 
 const MAX_PROMPT = 20_000;
+/** As `MAX_CHAT_NAME` in cortex-core. */
+const MAX_CHAT_NAME = 60;
 /** Five lines of the field. */
 const MAX_FIELD_HEIGHT = 96;
 
@@ -71,7 +73,10 @@ const state = {
   keysTaken: false,
   error: null as string | null,
   sending: false,
-  resume: null as Resume | null,
+  /** The conversation you picked to go on with (#225); else the agent's newest. */
+  chatPick: null as string | null,
+  /** "+ New conversation": the next message starts one. */
+  fresh: false,
   /** The last choices, taken once from the log. */
   seeded: false,
   /** The terminal drawn taller (its ⤢). */
@@ -154,9 +159,10 @@ export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?
   state.error = null;
   state.trust = null;
   state.rowShown = false;
-  state.resume = resume ?? null;
   state.modeOnce = mode ?? null;
   if (resume) {
+    state.chatPick = resume.chat;
+    state.fresh = false;
     state.who = resume.agent;
     state.folder = resume.folder;
   }
@@ -164,6 +170,10 @@ export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?
   else if (picked) {
     // The click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
     if (picked === "terminal" && terminalState() === "off") startTerminal(rerender);
+    if (picked !== state.who) {
+      state.chatPick = null;
+      state.fresh = false;
+    }
     state.who = picked;
     state.chosen = true;
   }
@@ -194,7 +204,7 @@ export function closeAsk(): void {
 function seed(view: RequestsView | null, folders: string[]): void {
   if (!state.seeded && view) {
     state.seeded = true;
-    if (!state.resume) {
+    if (!state.chatPick) {
       if (view.last.agent && !state.chosen) state.who = view.last.agent;
       state.folder = view.last.folder ?? folders[0] ?? null;
     }
@@ -239,14 +249,9 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
     box.append(trustPrompt(state.trust));
     return box;
   }
-  if (state.resume) {
-    const line = el("div", "ask-resume");
-    line.append(el("span", undefined, t("ask.resuming")), el("span", "ask-resume-text", state.resume.prompt));
-    line.append(button("btn-icon", "×", () => {
-      state.resume = null;
-      rerender();
-    }));
-    box.append(line);
+  if (state.who !== "terminal") {
+    const line = chatLine(view);
+    if (line) box.append(line);
   }
   if (state.who === "terminal") {
     box.append(terminalBlock());
@@ -348,7 +353,7 @@ function textField(): HTMLTextAreaElement {
     });
     area = node;
   }
-  area.placeholder = t(state.resume ? "ask.placeholderResume" : "ask.placeholder");
+  area.placeholder = t(currentChat(lastView) ? "ask.placeholderResume" : "ask.placeholder");
   area.setAttribute("aria-label", t("ask.placeholder"));
   if (area.value !== state.draft) area.value = state.draft;
   area.disabled = state.sending;
@@ -474,6 +479,8 @@ function reviewerBadge(view: RequestsView): HTMLElement {
 function pick(who: Who): void {
   // A click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
   if (who === "terminal" && terminalState() === "off") startTerminal(rerender);
+  // Another agent: its own newest conversation (#225); the same one keeps yours.
+  const other = who !== state.who;
   state.who = who;
   state.chosen = true;
   state.menu = null;
@@ -486,8 +493,10 @@ function pick(who: Who): void {
     state.rowShown = false;
     focus = area ? { start: area.selectionStart, end: area.selectionEnd } : { start: state.draft.length, end: state.draft.length };
   }
-  // Going on with a conversation is that agent's: another one starts anew.
-  if (state.resume && state.resume.agent !== who) state.resume = null;
+  if (other) {
+    state.chatPick = null;
+    state.fresh = false;
+  }
   rerender();
 }
 
@@ -605,13 +614,10 @@ function trustPrompt(pending: Pending): HTMLElement {
 /** The folder and the model, each a click to change. */
 function quietLine(view: RequestsView | null): HTMLElement {
   const line = el("div", "ask-line");
-  const folder = button(`ask-pick${state.menu === "folder" ? " on" : ""}`, state.folder ? shortFolder(state.folder) : t("ask.folderPick"), () => toggleMenu("folder"));
-  folder.title = state.folder ?? t("ask.folderPick");
-  // Going on with a conversation: its folder, which does not change.
-  if (state.resume) {
-    folder.disabled = true;
-    folder.title = t("ask.resumeFolder", state.resume.folder);
-  }
+  // In a conversation, its folder: another one starts a new conversation (#225).
+  const where = currentChat(view)?.folder ?? state.folder;
+  const folder = button(`ask-pick${state.menu === "folder" ? " on" : ""}`, where ? shortFolder(where) : t("ask.folderPick"), () => toggleMenu("folder"));
+  folder.title = where ?? t("ask.folderPick");
   const agent = state.who === "terminal" ? null : state.who;
   line.append(folder);
   if (agent) {
@@ -702,7 +708,7 @@ function folderMenu(folders: string[]): HTMLElement {
   const menu = el("div", "ask-menu");
   for (const folder of folders.slice(0, 8)) {
     const item = button(`ask-item${folder === state.folder ? " on" : ""}`, shortFolder(folder), () => {
-      state.folder = folder;
+      setFolder(folder);
       state.menu = null;
       rerender();
     });
@@ -712,7 +718,7 @@ function folderMenu(folders: string[]): HTMLElement {
   menu.append(button("ask-item ask-choose", t("ask.folderChoose"), () => {
     state.picking = true;
     api.requestsPickFolder().then((folder) => {
-      if (folder) state.folder = folder;
+      if (folder) setFolder(folder);
     }).catch(() => { /* Cancelled, or no picker: the folder stays. */ }).finally(() => {
       state.picking = false;
       state.menu = null;
@@ -840,8 +846,146 @@ function errorText(code: string): string {
       return t("ask.err.closing");
     case "folder-moved":
       return t("ask.err.folderMoved");
+    case "chat-busy":
+      return t("ask.err.chatBusy");
     default:
       return code;
+  }
+}
+
+/** A folder picked: in a conversation elsewhere, the next message starts a new one there (#225). */
+function setFolder(folder: string): void {
+  const chat = currentChat(lastView);
+  if (chat && chat.folder !== folder) {
+    state.fresh = true;
+    state.chatPick = null;
+  }
+  state.folder = folder;
+}
+
+/** The conversation the box goes on with (#225): the one you picked, else the agent's newest; none after "+ New conversation". One with no session yet is still it while it runs (one message at a time), not once it failed without one. */
+function currentChat(view: RequestsView | null): RequestChat | null {
+  if (state.fresh || state.who === "terminal" || !view) return null;
+  const mine = view.chats.filter((c) => c.agent === state.who);
+  const chat = mine.find((c) => c.id === state.chatPick) ?? mine[0];
+  return chat && (chat.session || chat.busy) ? chat : null;
+}
+
+/** Over the field: the conversation you are in, or that the next message starts one. */
+function chatLine(view: RequestsView | null): HTMLElement | null {
+  const chat = currentChat(view);
+  const line = el("div", "ask-chat");
+  if (chat) {
+    if (renamingChat() === chat.id) line.append(renameField());
+    else {
+      line.append(el("span", "ask-chat-name", chat.name));
+      const edit = button("btn-icon ask-chat-edit", "✎", () => startRename(chat));
+      edit.title = t("chat.rename");
+      edit.setAttribute("aria-label", t("chat.rename"));
+      line.append(edit);
+    }
+    const count = chatRecords(chat).length;
+    line.append(el("span", "ask-chat-n", `· ${chat.busy ? t("chat.answering") : t("chat.messages", count)}`));
+    line.append(button("btn-neutral ask-chat-new", t("chat.new"), () => {
+      state.fresh = true;
+      state.chatPick = null;
+      state.error = null;
+      state.focusField = true;
+      rerender();
+    }));
+    return line;
+  }
+  if (!state.fresh) return null;
+  line.append(el("span", "ask-chat-name", t("chat.fresh")), el("span", "ask-chat-n", `· ${t("chat.freshNote")}`));
+  // Back to the conversation left, when there is one to go on with.
+  state.fresh = false;
+  const before = currentChat(view);
+  state.fresh = true;
+  if (before) {
+    line.append(button("btn-neutral ask-chat-new", t("chat.back"), () => {
+      state.fresh = false;
+      state.error = null;
+      state.focusField = true;
+      rerender();
+    }));
+  }
+  return line;
+}
+
+/** Renaming a conversation (#225), in the box or its row: one field across redraws, the keys taken while you type. */
+let renaming: { chat: string; input: HTMLInputElement; before: string; ownKeys: boolean; select: boolean; done?: () => void } | null = null;
+
+export const renamingChat = (): string | null => renaming?.chat ?? null;
+
+export function startRename(chat: RequestChat, done?: () => void): void {
+  if (renaming) finishRename(false);
+  const input = document.createElement("input");
+  input.className = "chat-rename-input";
+  input.maxLength = MAX_CHAT_NAME;
+  input.value = chat.name;
+  input.setAttribute("aria-label", t("chat.rename"));
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finishRename(true);
+    } else if (event.key === "Escape") {
+      // Esc ends the renaming, not the box around it.
+      event.preventDefault();
+      event.stopPropagation();
+      finishRename(false);
+    }
+  });
+  input.addEventListener("blur", () => {
+    // A redraw detaches it: only a blur with it still drawn is a click elsewhere.
+    if (input.isConnected && document.activeElement !== input) finishRename(false);
+  });
+  // A character being composed (an accent) is not cut by a redraw, as in the box's field.
+  input.addEventListener("compositionstart", () => {
+    state.composing = true;
+  });
+  input.addEventListener("compositionend", () => {
+    state.composing = false;
+    rerender();
+  });
+  const ownKeys = !state.keysTaken;
+  if (ownKeys) void api.islandKeys(true).catch(() => { /* Typing then needs a click in the field. */ });
+  renaming = { chat: chat.id, input, before: chat.name, ownKeys, select: true, done };
+  rerender();
+}
+
+function finishRename(save: boolean): void {
+  const done = renaming;
+  if (!done) return;
+  renaming = null;
+  state.composing = false;
+  const name = done.input.value.trim();
+  if (save && name !== done.before) void api.requestsRename(done.chat, name).catch(() => { /* The old name stays. */ });
+  if (done.ownKeys && !state.keysTaken) void api.islandKeys(false).catch(() => { /* The keyboard comes back with the next click elsewhere. */ });
+  done.done?.();
+  rerender();
+}
+
+/** The name's field, and how it ends. */
+export function renameField(): HTMLElement {
+  const node = el("div", "chat-rename");
+  if (renaming) node.append(renaming.input, el("small", undefined, t("chat.renameHint")));
+  return node;
+}
+
+/** Called once the island drew: the field gets the keys back; gone from sight (the island folded, the row closed), the renaming ends. */
+export function renameDrawn(): void {
+  if (!renaming) return;
+  const input = renaming.input;
+  if (!input.isConnected) {
+    // After this draw, not inside it: ending redraws the island.
+    queueMicrotask(() => finishRename(false));
+    return;
+  }
+  if (document.activeElement !== input) input.focus({ preventScroll: true });
+  if (renaming.select) {
+    renaming.select = false;
+    input.select();
   }
 }
 
@@ -857,15 +1001,22 @@ async function submit(): Promise<void> {
   }
   const agent = state.who;
   const model = chosenModel(lastView, agent);
+  const chat = currentChat(lastView);
+  // One message at a time in a conversation: the box says so before trying.
+  if (chat?.busy) {
+    state.error = "chat-busy";
+    rerender();
+    return;
+  }
   await send({
     agent,
     model: model.id,
     mode: state.modes[agent],
     effort: effortFor(model, agent),
     ultracode: ultracodeOn(lastView, agent),
-    folder: state.folder,
+    folder: chat?.folder ?? state.folder,
     prompt,
-    resume: state.resume?.session ?? null,
+    resume: chat?.session ?? null,
   });
 }
 
@@ -882,7 +1033,9 @@ async function send(pending: Pending): Promise<void> {
       state.draft = "";
       if (area) area.value = "";
     }
-    state.resume = null;
+    // Sent: the next time, the box goes on with this conversation.
+    state.chatPick = null;
+    state.fresh = false;
     state.sending = false;
     closeAsk();
     sent(id);

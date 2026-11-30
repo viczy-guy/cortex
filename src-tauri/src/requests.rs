@@ -16,8 +16,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cortex_core::requests::{
-    self as core, Agent, ClaudeCatalog, Last, Mode, ModelInfo, Record, Review, ReviewState,
-    Reviewer, RunState, Saved, Start, Update, MAX_RUNNING, MAX_WAITING,
+    self as core, Agent, Chat, ClaudeCatalog, Last, Mode, ModelInfo, Record, Review, ReviewState,
+    Reviewer, RunState, Saved, Start, Update, MAX_CHATS, MAX_RUNNING, MAX_WAITING,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -34,9 +34,11 @@ pub const REVIEW_EVENT: &str = "cortex://request-review";
 /// The reviewer's run, at most: it is killed beyond.
 const REVIEW_WAIT: Duration = Duration::from_secs(5 * 60);
 
-/// The requests the island lists (ADR 0006).
-const SHOWN: usize = 10;
 const FOLDERS: usize = 8;
+/// The newest requests the island gets whole; older messages come shortened,
+/// since the view is sent again every few hundred milliseconds while one runs.
+const WHOLE: usize = 10;
+const SHORT_TEXT: usize = 1500;
 /// Every model Codex lists (#219: all of them, you pick).
 const CODEX_MODELS: usize = 30;
 /// Claude Code's menu answers in a second or two: never waited on beyond.
@@ -45,8 +47,9 @@ const CLAUDE_CATALOG_WAIT: Duration = Duration::from_secs(20);
 const STDERR_KEEP: usize = 4096;
 /// A longer output line is not one of the events this reads: skipped.
 const MAX_LINE: usize = 4 << 20;
-/// The saved file read at launch, at most.
-const MAX_FILE: u64 = 4 << 20;
+/// The saved file read at launch, at most: well above what the log can hold
+/// (#225), since a file cut short would lose the trusted folders too.
+const MAX_FILE: u64 = 16 << 20;
 /// A run is told about at most this often while it works; its end, always.
 const EMIT_EVERY: Duration = Duration::from_millis(250);
 /// Stopped, an agent gets this long to end before it is killed.
@@ -63,6 +66,8 @@ pub const MISSING_RELAY: &str = "missing-relay";
 pub const FOLDER_CHANGED: &str = "folder-changed";
 pub const BUSY: &str = "busy";
 pub const INVALID: &str = "invalid";
+/// The conversation is still answering (#225): one message at a time.
+pub const CHAT_BUSY: &str = "chat-busy";
 /// Codex's MCP servers could not be listed, so not turned off: no request.
 pub const CODEX_MCP: &str = "codex-mcp";
 /// Ferlo is quitting: nothing new starts.
@@ -129,8 +134,10 @@ pub struct AgentView {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RequestsView {
-    /// The last ones, newest first.
+    /// The requests of the conversations shown, newest first.
     records: Vec<Record>,
+    /// The last conversations, newest first (#225).
+    chats: Vec<Chat>,
     agents: Vec<AgentView>,
     last: Last,
     folders: Vec<String>,
@@ -180,8 +187,24 @@ impl RequestsState {
                 }
             })
             .collect();
+        let chats = core::chats(&inner.saved, MAX_CHATS);
         RequestsView {
-            records: inner.saved.log.iter().rev().take(SHOWN).cloned().collect(),
+            records: inner
+                .saved
+                .log
+                .iter()
+                .rev()
+                .filter(|r| chats.iter().any(|c| c.id == r.chat_id()))
+                .enumerate()
+                .map(|(at, r)| {
+                    if at < WHOLE {
+                        r.clone()
+                    } else {
+                        r.shortened(SHORT_TEXT)
+                    }
+                })
+                .collect(),
+            chats,
             agents,
             last: inner.saved.last.clone(),
             folders: inner.saved.recent_folders(FOLDERS),
@@ -374,15 +397,21 @@ pub fn requests_start(
         if inner.queue.len() >= MAX_WAITING {
             return Err(BUSY.into());
         }
-        // Only a conversation this log started, with the same agent, there.
-        if let Some(session) = &resume {
-            let known = inner.saved.log.iter().any(|r| {
-                r.agent == agent && r.folder == folder && r.session.as_deref() == Some(session)
-            });
-            if !known {
-                return Err(INVALID.into());
+        // Only a conversation this log started, with the same agent, there,
+        // and not while it still answers.
+        let chat = match &resume {
+            Some(session) => {
+                let chat = inner
+                    .saved
+                    .chat_of_session(agent, &folder, session)
+                    .ok_or(INVALID)?;
+                if inner.saved.chat_busy(&chat) {
+                    return Err(CHAT_BUSY.into());
+                }
+                Some(chat)
             }
-        }
+            None => None,
+        };
         if path.is_none() {
             return Err(MISSING_AGENT.into());
         }
@@ -391,11 +420,13 @@ pub fn requests_start(
         let mut record = Record::new(id.clone(), agent, &model, &folder, &prompt, now_ms());
         record.reviewer = agent == Agent::ClaudeCode && inner.saved.reviewer.on;
         record.mode = Some(mode);
+        record.chat = chat;
         inner.saved.log.push(record);
         inner.saved.trim();
         let last = &mut inner.saved.last;
         last.remember(agent, &model, mode, &effort);
         last.folder = Some(folder.clone());
+        inner.saved.note_folder(&folder);
         inner.queue.push_back(Job {
             id: id.clone(),
             agent,
@@ -450,6 +481,25 @@ pub fn requests_reviewer_on(app: AppHandle, on: bool) -> Reviewer {
     };
     emit_view(&app);
     kept
+}
+
+/// Your name for a conversation (#225); an empty one gives it back its first
+/// message.
+#[tauri::command(async)]
+pub fn requests_rename(app: AppHandle, chat: String, name: String) -> bool {
+    let renamed = {
+        let state = app.state::<RequestsState>();
+        let mut inner = state.lock();
+        let renamed = core::is_request_id(&chat) && inner.saved.rename(&chat, &name);
+        if renamed {
+            persist(&inner.saved);
+        }
+        renamed
+    };
+    if renamed {
+        emit_view(&app);
+    }
+    renamed
 }
 
 /// "Ignore" on a review: the island no longer shows it.
