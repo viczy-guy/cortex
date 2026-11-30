@@ -110,16 +110,24 @@ export const fanOpen = (): boolean => state.fan;
 /** Personalization: how the box appears; a fan out already goes. */
 export function setAskLayout(layout: BoxLayout): void {
   state.layout = layout;
-  if (layout !== "fan") state.fan = false;
+  if (layout !== "fan") closeFan();
 }
 
-/** The mascot's click with the fan: its icons come out; the island stays closed. */
+/** The mascot's click with the fan: its icons come out; the island stays closed. It takes the keys, as the box does: Esc puts the fan away, and a click elsewhere blurs it (Windows, Linux). */
 export function openFan(): void {
   state.fan = true;
+  if (state.keysTaken) return;
+  state.keysTaken = true;
+  void api.islandKeys(true).catch(() => { /* A click elsewhere still comes on macOS. */ });
 }
 
+/** The fan goes; the keys go back unless the box took over from it. */
 export function closeFan(): void {
+  if (!state.fan) return;
   state.fan = false;
+  if (state.open || !state.keysTaken) return;
+  state.keysTaken = false;
+  void api.islandKeys(false).catch(() => { /* The keyboard comes back with the next click elsewhere. */ });
 }
 export const askPicking = (): boolean => state.picking;
 export const askComposing = (): boolean => state.composing;
@@ -445,6 +453,8 @@ function pick(who: Who): void {
   state.chosen = true;
   state.menu = null;
   state.error = null;
+  // "Trust this folder?" was for the request to the one before: it goes with it.
+  state.trust = null;
   state.focusField = true;
   // Picked: the caret is back in the field, where it was; in one field, the row goes.
   if (who !== "terminal") {

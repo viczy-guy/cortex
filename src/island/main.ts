@@ -144,6 +144,8 @@ let revealed = false;
 let awayDrawn = false;
 /** Opened by a click (the Atlantis sign, an Atlantis notice): open until a click outside (#173). */
 let pinned = false;
+/** The island was pinned by the box or the fan: closed (Esc, ×, a pick sent), it unpins. */
+let pinnedByBox = false;
 /** The list's tab, once Atlantis has something to show; `null` until the user picks one. */
 let tab: Tab | null = null;
 /** The Atlantis card open: its pull request's URL; "" once the user closed it. */
@@ -672,6 +674,7 @@ function listenForDrags(): void {
       press.dragging = true;
       root.setPointerCapture(event.pointerId);
       void api.islandDrag("start", 0, 0).catch(() => { /* It stays where it was. */ });
+      closeFan();
       setPinned(false);
       window.clearTimeout(hideTimer);
       hideTimer = undefined;
@@ -724,6 +727,10 @@ function reveal(): void {
 function render(): void {
   // A character being composed in the box: the island is drawn once it is done.
   if (askComposing()) return;
+  if (pinnedByBox && !askOpen() && !fanOpen()) {
+    pinnedByBox = false;
+    setPinned(false);
+  }
   // A card waits on the user: it cannot wait for the opening screen.
   if (snapshot.approvals.length > 0) reveal();
   const pending = new Set(snapshot.approvals.map((a) => a.request_id));
@@ -939,7 +946,10 @@ function onMascot(event: Event): boolean {
 
 /** The box opens on your click, and the island stays open until a click elsewhere; with the fan, the icons come out first, unless something waits on you. */
 function openBox(picked?: FanPick): void {
-  if (picked === undefined && askLayout() === "fan" && nothingWaits() && !askOpen()) {
+  // Open already: the mascot's click keeps it as it is (Reply's conversation, the trust question).
+  if (askOpen() && picked === undefined) return;
+  if (!pinned) pinnedByBox = true;
+  if (picked === undefined && askLayout() === "fan" && nothingWaits()) {
     if (fanOpen()) closeFan();
     else openFan();
     setPinned(fanOpen());
@@ -956,6 +966,7 @@ function openBox(picked?: FanPick): void {
 function replyTo(record: RequestRecord, draft?: string): void {
   if (!record.session) return;
   openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt }, draft);
+  if (!pinned) pinnedByBox = true;
   setPinned(true);
   render();
 }
@@ -1542,6 +1553,14 @@ async function start(): Promise<void> {
   await listen(OUTSIDE_CLICK_EVENT, foldAway);
   // Windows / Linux: the island only learns of an outside click if it had focus.
   window.addEventListener("blur", foldAway);
+  // Esc puts the fan away (#86).
+  document.addEventListener("keydown", (event) => {
+    if (!fanOpen() || event.key !== "Escape" || event.isComposing) return;
+    event.preventDefault();
+    closeFan();
+    setPinned(false);
+    render();
+  });
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {
     if (!fanOpen() || !(event.target instanceof Element) || !event.target.isConnected) return;
@@ -1556,6 +1575,8 @@ async function start(): Promise<void> {
   // A terminal from before a reload has no box to show it: it ends (ADR 0006, 13).
   void api.terminalReset().catch(() => { /* It ends with Ferlo. */ });
   setAskHooks(render, (id) => {
+    // Sent: the island stays open on the request, until a click elsewhere.
+    pinnedByBox = false;
     requestOpen = id;
     tab = "requests";
     expanded = false;
