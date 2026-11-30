@@ -108,6 +108,8 @@ fn explain(
     let mut make = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    #[cfg(not(unix))]
+    let _ = &mut make;
     make.create(&folder).map_err(|e| e.to_string())?;
     let ran = requests::run_once(
         app,
