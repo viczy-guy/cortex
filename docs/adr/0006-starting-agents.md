@@ -118,15 +118,19 @@ which this record binds.
     sessions.
 11. **"Explain" runs with no tools.** `claude -p` with `--tools ""`, no MCP
     servers (`--strict-mcp-config`), no hooks (`--settings` with
-    `disableAllHooks`, which outranks the folder's settings), in an empty
-    temporary folder,
+    `disableAllHooks`, which outranks your settings and the folder's; hooks
+    your organization manages, if any, still run, as in every Claude Code
+    session on the machine), in an empty temporary folder,
     with the plan's text on standard input, capped. No warning and no
     confirmation before it (the maintainer's call on 29/11): the click is the
     request. The answer is marked "written by Claude Code · may be wrong".
 12. **The experimental reviewer only reads.** Off unless you switch it on in
     the box. When a Claude Code request that changed files ends, Ferlo runs a
     second `claude -p` in the same folder with only `Read`, `Grep` and `Glob`,
-    no hooks (as in 11) and no MCP servers, and hands it what changed. It
+    no hooks (as in 11) and no MCP servers, and hands it what changed: git's
+    diff of the request's files inside the folder, the paths taken as
+    written, with no converter, external diff or file monitor of the
+    repository's. It
     cannot edit, run a command or reach the network. It reads what your Claude
     Code may read there without asking; anything else would need a
     permission, and with no hook to answer it is refused. Your instruction to
@@ -158,8 +162,8 @@ which this record binds.
 - A request survives a crash of Ferlo: the agent then gets no more cards
   (every permission is a "no"), so it ends doing only what needs none.
   Quitting Ferlo stops every request.
-- The island takes the keyboard while its box or its terminal is open and you
-  clicked inside it, and gives it back when you click elsewhere or close it.
-  It never takes it by itself.
+- The island takes the keyboard from the click that opens its box (or its
+  terminal), once the box is drawn, and gives it back when you close it or
+  click elsewhere. It never takes it by itself.
 - Not decided here: the agents you create, which run isolated (A7), with their
   own record.

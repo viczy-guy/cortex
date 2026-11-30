@@ -69,7 +69,9 @@ function save(change: Partial<Reviewer>): void {
   const next = { ...current, ...change };
   current = next;
   if (controls) show(controls, next);
-  api.requestsSetReviewer(next).then((kept) => {
+  // The switch has its own call: an older copy here never turns it back on.
+  const call = "on" in change ? api.requestsReviewerOn(next.on) : api.requestsSetReviewer(next);
+  call.then((kept) => {
     current = kept;
     if (controls) {
       controls.error.hidden = true;

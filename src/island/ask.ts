@@ -178,6 +178,8 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
 
 /** Called once the island drew: the keyboard is taken (only now, the box in sight), and the text field gets back its focus and caret. */
 export function askDrawn(): void {
+  const trust = document.querySelector<HTMLElement>(".ask-trust");
+  if (state.open && trust && !trust.contains(document.activeElement)) trust.focus({ preventScroll: true });
   if (!state.open || !area || !area.isConnected) return;
   if (state.wantKeys) {
     state.wantKeys = false;
@@ -312,6 +314,8 @@ function yoursNotice(): HTMLElement {
 /** "Trust this folder?": once per folder, and it says what trusting means. "Trust and send" sends the request you sent, as it was. */
 function trustPrompt(pending: Pending): HTMLElement {
   const box = el("div", "ask-trust");
+  // Focusable: it takes the text field's focus (`askDrawn`), so Esc still reaches the box.
+  box.tabIndex = -1;
   box.append(el("b", undefined, t("ask.trust.title")), el("code", "ask-path", pending.folder), el("p", undefined, t("ask.trust.text")));
   const actions = el("div", "actions");
   const yes = button("btn-allow", t("ask.trust.yes"), () => {
@@ -327,10 +331,10 @@ function trustPrompt(pending: Pending): HTMLElement {
         return;
       }
       void send(pending);
-    }).catch(() => {
+    }).catch((error: unknown) => {
       if (state.trust !== pending) return;
       state.trust = null;
-      state.error = "invalid";
+      state.error = error === "folder-changed" ? "folder-moved" : "invalid";
     }).finally(() => {
       state.trusting = false;
       rerender();
@@ -371,7 +375,7 @@ function quietLine(view: RequestsView | null): HTMLElement {
     const reviewer = view.reviewer;
     line.append(el("span", "ask-dot", "\u00B7"));
     const toggle = button(`ask-pick ask-reviewer-pick${reviewer.on ? " on" : ""}`, t(reviewer.on ? "ask.reviewer.on" : "ask.reviewer.off", reviewer.name), () => {
-      void api.requestsSetReviewer({ ...reviewer, on: !reviewer.on }).catch(() => { /* Unchanged: the switch shows it. */ });
+      void api.requestsReviewerOn(!reviewer.on).catch(() => { /* Unchanged: the switch shows it. */ });
     });
     toggle.style.setProperty("--reviewer", reviewer.color);
     toggle.setAttribute("aria-pressed", String(reviewer.on));
@@ -451,6 +455,8 @@ function errorText(code: string): string {
       return t("ask.err.codexMcp");
     case "closing":
       return t("ask.err.closing");
+    case "folder-moved":
+      return t("ask.err.folderMoved");
     default:
       return code;
   }

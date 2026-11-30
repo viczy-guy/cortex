@@ -135,7 +135,7 @@ function reviewBlock(record: RequestRecord, actions: RequestActions): HTMLElemen
   }
   if (review.state === "failed") {
     head.append(el("b", undefined, t("req.review.failed", name)));
-    node.append(head, el("div", "req-error", review.error === "timeout" ? t("req.review.timeout") : (review.error ?? "")));
+    node.append(head, el("div", "req-error", reviewErrorText(review.error)));
     return node;
   }
   head.append(el("b", undefined, review.points.length > 0 ? t("req.review.found", name, review.points.length) : t("req.review.none", name)));
@@ -158,6 +158,26 @@ function reviewBlock(record: RequestRecord, actions: RequestActions): HTMLElemen
   }
   node.append(el("small", "req-review-note", t("req.review.note", name)));
   return node;
+}
+
+/** Words for why a review failed when Ferlo knows it; anything else is the CLI's own. */
+function reviewErrorText(error: string | null | undefined): string {
+  switch (error) {
+    case "timeout":
+      return t("req.review.timeout");
+    case "stopped":
+    case "closing":
+      return t("req.review.stopped");
+    case "no answer":
+    case "no points":
+      return t("req.review.noAnswer");
+    case "folder-changed":
+      return t("req.err.folderChanged");
+    case "missing-agent":
+      return t("req.err.missingAgent");
+    default:
+      return error?.trim() || t("req.review.noAnswer");
+  }
 }
 
 function baseName(path: string): string {

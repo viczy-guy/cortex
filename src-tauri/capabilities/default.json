@@ -32,6 +32,7 @@
     "allow-requests-pick-folder",
     "allow-requests-reviewer",
     "allow-requests-set-reviewer",
+    "allow-requests-reviewer-on",
     "allow-requests-dismiss-review",
     "allow-island-keys"
   ]

@@ -317,18 +317,35 @@ pub fn requests_reviewer(state: State<'_, RequestsState>) -> Reviewer {
     state.lock().saved.reviewer.clone()
 }
 
-/// Change the mini reviewer: kept as it may be (`Reviewer::clean`).
+/// Change the mini reviewer: kept as it may be (`Reviewer::clean`). Its
+/// switch is not one of what changes here (`requests_reviewer_on`): a copy
+/// of the settings older than your last click never turns it back on.
 #[tauri::command(async)]
 pub fn requests_set_reviewer(app: AppHandle, reviewer: Reviewer) -> Reviewer {
-    let reviewer = reviewer.clean();
-    {
+    let kept = {
         let state = app.state::<RequestsState>();
         let mut inner = state.lock();
-        inner.saved.reviewer = reviewer.clone();
+        let on = inner.saved.reviewer.on;
+        inner.saved.reviewer = Reviewer { on, ..reviewer }.clean();
         persist(&inner.saved);
-    }
+        inner.saved.reviewer.clone()
+    };
     emit_view(&app);
-    reviewer
+    kept
+}
+
+/// The mini reviewer's switch, in the box or in Settings.
+#[tauri::command(async)]
+pub fn requests_reviewer_on(app: AppHandle, on: bool) -> Reviewer {
+    let kept = {
+        let state = app.state::<RequestsState>();
+        let mut inner = state.lock();
+        inner.saved.reviewer.on = on;
+        persist(&inner.saved);
+        inner.saved.reviewer.clone()
+    };
+    emit_view(&app);
+    kept
 }
 
 /// "Ignore" on a review: the island no longer shows it.
@@ -368,9 +385,13 @@ pub fn requests_pick_folder(app: AppHandle) -> Option<String> {
 }
 
 /// "Trust this folder?" answered yes: requests may run there from now on.
+/// The folder shown is the one trusted: one that now resolves elsewhere (a
+/// link swapped meanwhile) is refused, not trusted where it points.
 #[tauri::command(async)]
 pub fn requests_trust(state: State<'_, RequestsState>, folder: String) -> Result<String, String> {
-    let folder = folder_of(&folder)?;
+    if folder_of(&folder)? != folder {
+        return Err(FOLDER_CHANGED.into());
+    }
     let mut inner = state.lock();
     inner.saved.trust(&folder);
     persist(&inner.saved);
@@ -792,6 +813,7 @@ fn start_review(app: &AppHandle, record: Record) {
                     &record.files,
                     &diff,
                     portuguese,
+                    &format!("{:032x}", random_u128()),
                 );
                 let model = core::reviewer_model(&reviewer, &record.model);
                 run_review(
@@ -870,15 +892,18 @@ fn run_review(
         command.process_group(0);
     }
     crate::github::no_console(&mut command);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
-    {
+    // Started under the lock: Ferlo quitting either comes first, and it never
+    // starts, or finds its process to stop.
+    let mut child = {
         let state = app.state::<RequestsState>();
         let mut inner = state.lock();
         if inner.closing {
-            kill_tree(child.id(), true);
+            return Err(CLOSING.into());
         }
+        let child = command.spawn().map_err(|e| e.to_string())?;
         inner.reviewing.insert(record.id.clone(), child.id());
-    }
+        child
+    };
     if let Some(mut stdin) = child.stdin.take() {
         let prompt = prompt.to_owned();
         std::thread::spawn(move || {
@@ -931,11 +956,30 @@ fn run_review(
 /// What changed in the request's files, from git when the folder is a
 /// repository: capped, never through a shell.
 fn changes(folder: &str, files: &[String]) -> String {
+    let paths = core::diff_paths(folder, files);
+    // With no path at all, git would show every change in the repository.
+    if paths.is_empty() {
+        return String::new();
+    }
     let Some(git) = find_git() else {
         return String::new();
     };
-    let mut args: Vec<&str> = vec!["-C", folder, "diff", "--no-color", "--no-ext-diff", "--"];
-    args.extend(files.iter().map(String::as_str));
+    // Paths as written, never patterns; no converter, external diff or file
+    // monitor from the repository's config. A clean filter (git-lfs) still
+    // runs, as it does for any `git status` of yours there.
+    let mut args: Vec<&str> = vec![
+        "-c",
+        "core.fsmonitor=",
+        "--literal-pathspecs",
+        "-C",
+        folder,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--",
+    ];
+    args.extend(paths.iter().map(String::as_str));
     let mut diff = run_quiet(&git, &args, Duration::from_secs(5)).unwrap_or_default();
     if diff.len() > core::MAX_DIFF_BYTES {
         let mut end = core::MAX_DIFF_BYTES;

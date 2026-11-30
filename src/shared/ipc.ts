@@ -354,7 +354,9 @@ export const api = {
   requestsStop: (id: string) => invoke<boolean>("requests_stop", { id }),
   requestsPickFolder: () => invoke<string | null>("requests_pick_folder"),
   requestsReviewer: () => invoke<Reviewer>("requests_reviewer"),
+  /** Everything but its switch, which is `requestsReviewerOn`. */
   requestsSetReviewer: (reviewer: Reviewer) => invoke<Reviewer>("requests_set_reviewer", { reviewer }),
+  requestsReviewerOn: (on: boolean) => invoke<Reviewer>("requests_reviewer_on", { on }),
   requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
   /** The box or terminal is open: the island may take the keyboard (ADR 0006). */
   islandKeys: (on: boolean) => invoke<void>("island_keys", { on }),

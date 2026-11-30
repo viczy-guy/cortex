@@ -942,6 +942,7 @@ fn main() {
             requests::requests_pick_folder,
             requests::requests_reviewer,
             requests::requests_set_reviewer,
+            requests::requests_reviewer_on,
             requests::requests_dismiss_review,
             island_keys
         ])
