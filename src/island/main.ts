@@ -1245,8 +1245,8 @@ function panelContent(): HTMLElement[] {
         stop: (id) => void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ }),
         reply: (record) => replyTo(record),
         fix: (record) => replyTo(record, fixText(record)),
-        // The plan goes on in the mode that asks again (#219): Manual, or the Codex's sandbox.
-        runPlan: (record) => replyTo(record, t("req.runPlan.text"), record.agent === "codex" ? "edits" : "manual"),
+        // The plan goes on in the mode that asks before each action (#219).
+        runPlan: (record) => replyTo(record, t("req.runPlan.text"), "manual"),
         dismiss: (id) => {
           requestNotices.delete(`request-review:${id}`);
           void api.requestsDismissReview(id).catch(() => { /* It stays: a later click tries again. */ });

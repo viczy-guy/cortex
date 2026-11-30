@@ -95,17 +95,22 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// The one a request gets when none was picked: as before #219.
-    pub fn default_for(agent: Agent) -> Self {
+    /// An agent's modes, as its own menu has them, its default first. The
+    /// Codex has no one to ask in Ferlo: it has no manual mode.
+    pub fn all_for(agent: Agent) -> &'static [Mode] {
         match agent {
-            Agent::ClaudeCode => Self::Manual,
-            Agent::Codex => Self::Edits,
+            Agent::ClaudeCode => &[Self::Manual, Self::Edits, Self::Plan, Self::Auto],
+            Agent::Codex => &[Self::Edits, Self::Plan, Self::Auto],
         }
     }
 
-    /// The Codex has no one to ask in Ferlo: it has no manual mode.
+    /// The one a request gets when none was picked: as before #219.
+    pub fn default_for(agent: Agent) -> Self {
+        Self::all_for(agent)[0]
+    }
+
     pub fn fits(self, agent: Agent) -> bool {
-        !(agent == Agent::Codex && self == Self::Manual)
+        Self::all_for(agent).contains(&self)
     }
 }
 
@@ -182,7 +187,9 @@ pub fn codex_models(catalog: &str, max: usize) -> Vec<ModelInfo> {
         })
         .collect();
     models.sort_by_key(|(priority, _)| *priority);
-    models.dedup_by(|a, b| a.1.id == b.1.id);
+    // Listed twice (two priorities): kept where it ranks best.
+    let mut seen = std::collections::HashSet::new();
+    models.retain(|(_, m)| seen.insert(m.id.clone()));
     models.into_iter().map(|(_, m)| m).take(max).collect()
 }
 
@@ -357,11 +364,12 @@ pub fn claude_args(
     args
 }
 
-/// `codex exec` for a request: its own sandbox (Planejar only reads; else it
+/// `codex exec` for a request: its own sandbox (Plan only reads; else it
 /// writes in the folder and in the system's temporary folders), no network,
 /// JSON events, what you asked on standard input (`-`). Nobody can answer it
-/// in this mode: what needs more is refused, or in Automático judged by the
-/// Codex's own reviewer. Its thread id is only known once it starts.
+/// in this mode: what needs more is refused, or in Auto judged by the Codex's
+/// own reviewer, which may allow it outside the sandbox, network included.
+/// Its thread id is only known once it starts.
 pub fn codex_args(
     model: &str,
     mode: Mode,
@@ -856,10 +864,12 @@ impl Record {
     }
 
     /// The reviewer runs after a Claude Code request that went through and
-    /// changed files, when it was on (ADR 0006, 12).
+    /// changed files, when it was on (ADR 0006, 12). Never after a plan: its
+    /// only file is the plan itself, in Claude Code's own folder (#219).
     pub fn wants_review(&self) -> bool {
         self.reviewer
             && self.agent == Agent::ClaudeCode
+            && self.mode != Some(Mode::Plan)
             && self.state == RunState::Done
             && !self.files.is_empty()
             && self.review.is_none()
@@ -1666,6 +1676,19 @@ mod tests {
         codex.agent = Agent::ClaudeCode;
         codex.state = RunState::Failed;
         assert!(!codex.wants_review());
+        // A plan's only file is the plan itself (#219).
+        let plan = Record {
+            review: None,
+            mode: Some(Mode::Plan),
+            files: vec!["/home/u/.claude/plans/x.md".into()],
+            ..record.clone()
+        };
+        assert!(!plan.wants_review());
+        assert!(Record {
+            mode: Some(Mode::Edits),
+            ..plan
+        }
+        .wants_review());
     }
 
     #[test]
@@ -1733,6 +1756,7 @@ mod tests {
         assert_eq!(Mode::default_for(Agent::ClaudeCode), Mode::Manual);
         assert_eq!(Mode::default_for(Agent::Codex), Mode::Edits);
         assert!(!Mode::Manual.fits(Agent::Codex));
+        assert_eq!(Mode::all_for(Agent::Codex).len(), 3);
         for mode in [Mode::Manual, Mode::Edits, Mode::Plan, Mode::Auto] {
             assert!(mode.fits(Agent::ClaudeCode));
         }
@@ -1790,7 +1814,8 @@ mod tests {
             {"slug":"hidden","visibility":"hide","priority":0},
             {"slug":"gpt-a","visibility":"list","priority":1},
             {"slug":"Bad Name","visibility":"list","priority":0},
-            {"slug":"gpt-c","visibility":"list"}
+            {"slug":"gpt-c","visibility":"list"},
+            {"slug":"gpt-a","visibility":"list","priority":5}
         ]}"#;
         let ids = |max| -> Vec<String> {
             codex_models(catalog, max)

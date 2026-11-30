@@ -387,10 +387,11 @@ invalid question among them. Anything else is left to the terminal.
   and **Auto** (Claude Code's own check approves what it judges safe; the rest
   becomes a card). The Codex: **Edit automatically** (the default: its
   sandbox, as before), **Plan** (its sandbox, read-only) and **Auto** (its
-  sandbox; what goes beyond it, the Codex's own reviewer judges). A plan done
-  gets **Run the plan** in the Requests tab: the same conversation goes on in
-  Manual (the Codex: Edit automatically), with "Go ahead and carry out the
-  plan." in the box for your Enter. Never a mode that skips the cards
+  sandbox; what goes beyond it, the Codex's own reviewer judges). A Claude
+  Code plan done gets **Run the plan** in the Requests tab: the same
+  conversation goes on in Manual, with "Go ahead and carry out the plan." in
+  the box for your Enter (the Codex's Plan writes no plan: only its sandbox is
+  read-only). The reviewer never runs after a plan. Never a mode that skips the cards
   (`bypassPermissions`, `dontAsk`, the Codex's full access).
 - **Model:** the agent's own menu, read from its CLI (Claude Code's on its
   control channel, without a session or a model call; the Codex's catalog):
@@ -415,7 +416,8 @@ invalid question among them. Anything else is left to the terminal.
   fourth waits its turn. Quitting with requests running asks first.
 - **Codex** runs in its own sandbox: it writes in the folder and in the
   system's temporary folders (in Plan, nowhere), has no network and never
-  asks (no cards).
+  asks (no cards). In Auto, what goes beyond the sandbox (the network
+  included) its own reviewer may allow.
 - **The reviewer** (experimental, off by default): after a Claude Code request
   that changed files, a second read-only run lists what it found, as a card
   with **Ask to fix**, **Ignore** and **Copy**. Its settings (name, color, what

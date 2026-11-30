@@ -287,6 +287,8 @@ export interface RequestAgentView {
   path: string | null;
   /** Its default first. */
   models: ModelInfo[];
+  /** Its modes, its default first (#219). */
+  modes: RequestMode[];
   /** Claude Code says Ultracode can be turned on. */
   ultracode: boolean;
 }

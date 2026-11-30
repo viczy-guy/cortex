@@ -32,11 +32,6 @@ interface Pending {
   resume: string | null;
 }
 
-/** Each agent's modes, as its own menu has them (#219); the first is its default. */
-const MODES: Record<RequestAgent, RequestMode[]> = {
-  "claude-code": ["manual", "edits", "plan", "auto"],
-  codex: ["edits", "plan", "auto"],
-};
 
 /** Going on with a request's conversation ("Reply" in the Requests tab). */
 export interface Resume {
@@ -205,11 +200,11 @@ function seed(view: RequestsView | null, folders: string[]): void {
     }
     const last = view.last;
     state.models = { "claude-code": last.claude_model, codex: last.codex_model };
-    state.modes = { "claude-code": last.claude_mode ?? "manual", codex: last.codex_mode ?? "edits" };
+    state.modes = { "claude-code": last.claude_mode ?? modesOf(view, "claude-code")[0] ?? "manual", codex: last.codex_mode ?? modesOf(view, "codex")[0] ?? "edits" };
     state.efforts = { "claude-code": last.claude_effort, codex: last.codex_effort };
   }
   if (state.modeOnce && state.who !== "terminal") {
-    if (MODES[state.who].includes(state.modeOnce)) state.modes = { ...state.modes, [state.who]: state.modeOnce };
+    if (modesOf(view, state.who).includes(state.modeOnce)) state.modes = { ...state.modes, [state.who]: state.modeOnce };
     state.modeOnce = null;
   }
 }
@@ -265,7 +260,7 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   if (oneField && !state.rowShown) box.append(el("div", "ask-hint", t("ask.tabHint")));
   if (state.menu === "folder") box.append(folderMenu(folders));
   if (state.menu === "model") box.append(modelMenu(view));
-  if (state.menu === "mode") box.append(modeMenu());
+  if (state.menu === "mode") box.append(modeMenu(view));
   return box;
 }
 
@@ -657,12 +652,17 @@ function toggleMenu(menu: "folder" | "model" | "mode"): void {
 const modeAbout = (agent: RequestAgent, mode: RequestMode): string =>
   agent === "codex" && mode !== "manual" ? t(`ask.mode.codex.${mode}.about`) : t(`ask.mode.${mode}.about`);
 
+/** The agent's modes as Rust says them, its default first; before the view comes, the one picked. */
+function modesOf(view: RequestsView | null, agent: RequestAgent): RequestMode[] {
+  return view?.agents.find((a) => a.id === agent)?.modes ?? [state.modes[agent]];
+}
+
 /** The mode menu: each of the agent's modes, what it does, the one picked. */
-function modeMenu(): HTMLElement {
+function modeMenu(view: RequestsView | null): HTMLElement {
   const menu = el("div", "ask-menu ask-menu--modes");
   const agent = state.who === "terminal" ? "claude-code" : state.who;
   menu.append(el("div", "ask-menu-title", t("ask.mode.title")));
-  for (const mode of MODES[agent]) {
+  for (const mode of modesOf(view, agent)) {
     const on = mode === state.modes[agent];
     const item = button(`ask-item ask-rich${on ? " on" : ""}`, "", () => {
       state.modes = { ...state.modes, [agent]: mode };

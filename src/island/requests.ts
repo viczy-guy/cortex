@@ -73,7 +73,7 @@ export interface RequestActions {
   reply: (record: RequestRecord) => void;
   /** "Ask to fix": the reviewer's points, in the box for your Enter. */
   fix: (record: RequestRecord) => void;
-  /** "Run the plan" (#219): going on with a plan's conversation, in a mode that asks again. */
+  /** "Run the plan" (#219): going on with a Claude Code plan's conversation, in Manual. */
   runPlan: (record: RequestRecord) => void;
   dismiss: (id: string) => void;
 }
@@ -116,8 +116,9 @@ function body(record: RequestRecord, actions: RequestActions): HTMLElement {
   if (record.state === "waiting" || record.state === "running") {
     buttons.append(button("btn-deny", t("req.stop"), () => actions.stop(record.id)));
   } else if (record.session) {
-    // A plan done: carrying it out is the next step (#219).
-    if (record.mode === "plan" && record.state === "done") buttons.append(button("btn-allow", t("req.runPlan"), () => actions.runPlan(record)));
+    // A plan done: carrying it out is the next step (#219). Only Claude Code
+    // writes one; the Codex's Plan is its sandbox read-only.
+    if (record.agent === "claude-code" && record.mode === "plan" && record.state === "done") buttons.append(button("btn-allow", t("req.runPlan"), () => actions.runPlan(record)));
     buttons.append(button("btn-neutral", t("req.reply"), () => actions.reply(record)));
   }
   if (buttons.childElementCount > 0) node.append(buttons);

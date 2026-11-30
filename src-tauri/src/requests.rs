@@ -121,6 +121,8 @@ pub struct AgentView {
     path: Option<String>,
     /// Its own menu, its default first; empty while it is read.
     models: Vec<ModelInfo>,
+    /// Its modes, its default first (#219).
+    modes: &'static [Mode],
     /// Claude Code says Ultracode can be turned on.
     ultracode: bool,
 }
@@ -173,6 +175,7 @@ impl RequestsState {
                     id: agent.id(),
                     path: path.map(|p| p.to_string_lossy().into_owned()),
                     models,
+                    modes: Mode::all_for(agent),
                     ultracode,
                 }
             })
@@ -284,7 +287,8 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
         if codex_first {
             inner.codex_models = Some(Vec::new());
         }
-        // Asked once per CLI: one that cannot answer keeps the aliases.
+        // Asked once per CLI found (while one is read, not again); its
+        // aliases meanwhile.
         let claude_new = claude.as_ref().filter(|path| {
             inner
                 .claude_catalog
@@ -316,12 +320,14 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
                 let state = app.state::<RequestsState>();
                 let mut inner = state.lock();
                 // Another CLI found meanwhile asked for its own.
+                // None read (a busy start, a slow sign-in): asked again
+                // the next time the box opens, as Codex's.
                 if inner
                     .claude_catalog
                     .as_ref()
                     .is_some_and(|(asked, _)| *asked == claude)
                 {
-                    inner.claude_catalog = Some((claude, catalog));
+                    inner.claude_catalog = catalog.map(|catalog| (claude, Some(catalog)));
                 }
             }
             emit_view(&app);
