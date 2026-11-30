@@ -2,7 +2,8 @@
 
 **Status:** accepted · 2026-11-29 (the maintainer: "sim, pode seguir com o plano");
 amended 2026-11-30 for the modes, models and effort (#219; the maintainer:
-"pode deixar todas as opções, o usuário que escolhe")
+"pode deixar todas as opções, o usuário que escolhe") and for conversations
+(#225: the box goes on with the last one, "continuar a última")
 
 ## Context
 
@@ -138,10 +139,16 @@ which this record binds.
    one leaves the queue; a running one's whole process group is asked to end
    and killed after 5 seconds (on Windows, its process tree), and its open card
    goes with it. Quitting Ferlo with requests running asks first, and stops
-   them all, the ones being started too.
-10. **What Ferlo keeps.** The last 50 requests (what you asked, the folder, the
-    model, when, how it ended, the final answer) in a private file in Ferlo's
-    data folder. Ferlo sends nothing anywhere: the conversation goes from the
+   them all, the ones being started too. One message at a time per
+   conversation (#225): going on with one still answering is refused
+   (`chat-busy`), so two runs never share a session.
+10. **What Ferlo keeps.** The 10 newest conversations, each with its last 50
+    requests, 100 in all (what you asked, the folder, the model, when, how it
+    ended, the final answer, the conversation it belongs to and the name you
+    gave it, #225) in a private file in Ferlo's data folder. A request goes on
+    with a conversation only through a session this file knows, with the same
+    agent, in the same folder; the name you type is one line of at most 60
+    characters, drawn as text. Ferlo sends nothing anywhere: the conversation goes from the
     CLI to its maker, as from a terminal, and stays where the CLI keeps its
     sessions.
 11. **"Explain" runs with no tools.** `claude -p` with `--tools ""`, no MCP

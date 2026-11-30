@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- **Conversations in the box** (#225): the box goes on with the agent's last
+  conversation until **+ New conversation**, and the Requests tab is now
+  **Conversations**, one row per conversation with its messages inside (yours
+  in bubbles, each answer under it), **Go on here**, and **Rename**. Notices
+  say the conversation's name.
+
 ## [0.11.3] - 2026-11-30
 
 ### Added

@@ -46,7 +46,7 @@ import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis";
-import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, openAsk, openFan, setAskHooks, setAskLayout } from "./ask";
+import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./ask";
 import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
 import { githubCard, shownAccounts } from "./github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -54,7 +54,7 @@ import { livelyMascot, onGaze, poke, react, setBusy, setLively } from "./lively"
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./reviews";
-import { doneNotice, fixText, requestById, requestRows, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./requests";
+import { chatBusy, chatOf, chatRows, chatSession, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./requests";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
@@ -136,8 +136,10 @@ const awaySummary = new Map<string, ViewNotice>();
 const requestNotices = new Map<string, ViewNotice>();
 /** The ones that just came: spoken once, as a session's change of state is. */
 const requestSpoken: ViewNotice[] = [];
-/** The request open in the Requests tab. */
+/** The conversation open in the Conversations tab: its id, or one of its requests' (#225). */
 let requestOpen: string | null = null;
+/** Conversations showing all their messages ("See the earlier ones"). */
+const chatsAll = new Set<string>();
 /** The summary's notices as they stand, worked out once per render. */
 let summaryNow: ViewNotice[] = [];
 /** The summary's soft sound is owed: it rings once, when the summary first shows. */
@@ -1048,6 +1050,7 @@ function render(): void {
   }
   setClock(!away && root.querySelector("[data-since]") !== null);
   askDrawn();
+  renameDrawn();
   void fitWindowToContent(before, fade);
 }
 
@@ -1092,10 +1095,11 @@ function openBox(picked?: FanPick): void {
   render();
 }
 
-/** "Reply" on a request: the box again, going on with its conversation; "Ask to fix" fills it with the reviewer's points. */
+/** "Go on here" on a conversation: the box again, in it; "Ask to fix" fills it with the reviewer's points. */
 function replyTo(record: RequestRecord, draft?: string, mode?: RequestMode): void {
-  if (!record.session) return;
-  openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt }, draft, undefined, mode);
+  const chat = chatOf(record.id);
+  if (!chat || !chatSession(chat)) return;
+  openAsk({ chat: chat.id, agent: chat.agent, folder: chat.folder }, draft, undefined, mode);
   if (!pinned) pinnedByBox = true;
   setPinned(true);
   render();
@@ -1343,20 +1347,20 @@ function panelContent(): HTMLElement[] {
     const cards = listing ? atlantisCards() : [];
     const reviews = listing ? reviewsNow() : { rows: [], more: 0 };
     const reviewCount = reviews.rows.length + reviews.more;
-    const records = listing ? (requestsView()?.records ?? []) : [];
-    if (notices.length + cards.length + reviewCount + records.length === 0) return question;
+    const chats = listing ? (requestsView()?.chats ?? []) : [];
+    if (notices.length + cards.length + reviewCount + chats.length === 0) return question;
     const rows = noticeRows(notices, { act: actOn, clearAll, plan: goToCard });
-    if (cards.length + reviewCount + records.length === 0) return [...question, rows];
+    if (cards.length + reviewCount + chats.length === 0) return [...question, rows];
     const has = (id: Tab): boolean =>
-      id === "reviews" ? reviewCount > 0 : id === "atlantis" ? cards.length > 0 : id === "requests" ? records.length > 0 : true;
-    const shown: Tab = tab && has(tab) ? tab : notices.length > 0 ? "notices" : reviewCount > 0 ? "reviews" : records.length > 0 ? "requests" : "atlantis";
+      id === "reviews" ? reviewCount > 0 : id === "atlantis" ? cards.length > 0 : id === "requests" ? chats.length > 0 : true;
+    const shown: Tab = tab && has(tab) ? tab : notices.length > 0 ? "notices" : reviewCount > 0 ? "reviews" : chats.length > 0 ? "requests" : "atlantis";
     const runs = cards.filter((w) => running(w.pull.plan)).length;
-    const going = records.filter((r) => r.state === "running" || r.state === "waiting").length;
+    const going = chats.filter(chatBusy).length;
     const counts = {
       notices: notices.length,
       reviews: reviewCount > 0 ? reviewCount : null,
       runs: cards.length > 0 ? runs : null,
-      requests: records.length > 0 ? going : null,
+      requests: chats.length > 0 ? going : null,
     };
     const tabs = atlantisTabs(shown, counts, (picked) => {
       tab = picked;
@@ -1368,13 +1372,27 @@ function panelContent(): HTMLElement[] {
       return [...question, tabs, reviewRows(reviews.rows, reviews.more, openReview)];
     }
     if (shown === "requests") {
-      return [...question, tabs, requestRows(records, requestOpen, {
+      const open = requestOpen ? (chatOf(requestOpen)?.id ?? null) : null;
+      return [...question, tabs, chatRows(chats, open, chatsAll, {
         toggle: (id) => {
-          requestOpen = requestOpen === id ? null : id;
+          requestOpen = open === id ? null : id;
           render();
         },
         stop: (id) => void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ }),
-        reply: (record) => replyTo(record),
+        reply: (chat) => {
+          const latest = chat.records.at(-1);
+          const record = latest ? requestById(latest) : undefined;
+          if (record) replyTo(record);
+        },
+        rename: (chat) => {
+          // Typing a name keeps the island open, as the box does.
+          setPinned(true);
+          startRename(chat);
+        },
+        earlier: (id) => {
+          chatsAll.add(id);
+          render();
+        },
         fix: (record) => replyTo(record, fixText(record)),
         // The plan goes on in the mode that asks before each action (#219).
         runPlan: (record) => replyTo(record, t("req.runPlan.text"), "manual"),

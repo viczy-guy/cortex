@@ -1,13 +1,13 @@
 /**
- * The Requests tab (#86, ADR 0006): the last ten asked from the island,
- * newest first. A row opens its answer; a running one can be stopped, an
- * ended one answered again (the same conversation, from the box).
+ * The Conversations tab (#86, ADR 0006; #225): the last ten conversations
+ * started from the island, newest first. A row opens its messages; a running
+ * one can be stopped, an ended one gone on with (the box, in it).
  */
 
 import { button, el } from "../shared/dom";
 import { language, t } from "../shared/i18n";
-import type { RequestRecord, RequestsView } from "../shared/ipc";
-import { shortFolder } from "./ask";
+import type { RequestChat, RequestRecord, RequestsView } from "../shared/ipc";
+import { renameField, renamingChat, shortFolder } from "./ask";
 import type { ViewNotice } from "./notices";
 import { agentIcon, agentName } from "./notch";
 
@@ -21,6 +21,23 @@ export function setRequestsView(next: RequestsView): void {
 
 /** The request of this id, as last told. */
 export const requestById = (id: string): RequestRecord | undefined => view?.records.find((r) => r.id === id);
+
+/** The conversation of a request, or of this id itself. */
+export const chatOf = (id: string): RequestChat | undefined => view?.chats.find((c) => c.id === id || c.records.includes(id));
+
+/** A conversation's requests, oldest first. */
+export const chatRecords = (chat: RequestChat): RequestRecord[] =>
+  chat.records.map((id) => requestById(id)).filter((r): r is RequestRecord => r !== undefined);
+
+/** The session to go on with: the newest request that has one. */
+export const chatSession = (chat: RequestChat): string | null =>
+  chatRecords(chat).reverse().find((r) => r.session)?.session ?? null;
+
+/** Its newest request is still waiting or running: one message at a time. */
+export const chatBusy = (chat: RequestChat): boolean => {
+  const latest = chatRecords(chat).at(-1);
+  return latest?.state === "waiting" || latest?.state === "running";
+};
 
 /** Words for what Ferlo itself reports; anything else is the CLI's own. */
 export function failureText(record: RequestRecord): string {
@@ -68,61 +85,106 @@ function clock(ms: number): string {
 }
 
 export interface RequestActions {
-  toggle: (id: string) => void;
+  /** A conversation opened or closed. */
+  toggle: (chat: string) => void;
   stop: (id: string) => void;
-  reply: (record: RequestRecord) => void;
+  /** "Go on here": the box, in this conversation. */
+  reply: (chat: RequestChat) => void;
   /** "Ask to fix": the reviewer's points, in the box for your Enter. */
   fix: (record: RequestRecord) => void;
   /** "Run the plan" (#219): going on with a Claude Code plan's conversation, in Manual. */
   runPlan: (record: RequestRecord) => void;
   dismiss: (id: string) => void;
+  /** "Rename" (#225). */
+  rename: (chat: RequestChat) => void;
+  /** "See the earlier ones": every message of the conversation. */
+  earlier: (chat: string) => void;
 }
 
-/** The rows, one open at most. */
-export function requestRows(records: RequestRecord[], open: string | null, actions: RequestActions): HTMLElement {
+/** Messages shown in an open conversation until you ask for the earlier ones. */
+const SHOWN_MESSAGES = 2;
+
+/** One row per conversation, one open at most. */
+export function chatRows(chats: RequestChat[], open: string | null, all: ReadonlySet<string>, actions: RequestActions): HTMLElement {
   const list = el("div", "req-rows");
-  for (const record of records) {
-    const row = el("div", `req-row req-${record.state}${record.id === open ? " open" : ""}`);
-    const head = button("req-head", "", () => actions.toggle(record.id));
-    head.setAttribute("aria-expanded", String(record.id === open));
+  for (const chat of chats) {
+    const records = chatRecords(chat);
+    const latest = records.at(-1);
+    if (!latest) continue;
+    const row = el("div", `req-row req-${latest.state}${chat.id === open ? " open" : ""}`);
+    row.style.setProperty("--you", `var(--agent-${chat.agent})`);
+    const head = button("req-head", "", () => actions.toggle(chat.id));
+    head.setAttribute("aria-expanded", String(chat.id === open));
     const text = el("span", "req-text");
-    text.append(el("span", "req-prompt", firstLine(record.prompt, 80)), el("small", "req-state", stateText(record)));
-    head.append(agentIcon(record.agent), text, el("span", "req-time", clock(record.started_ms)));
-    row.append(head);
-    if (record.id === open) row.append(body(record, actions));
+    text.append(el("span", "req-prompt", chat.name), el("small", "req-state", stateText(latest)));
+    const side = el("span", "req-side");
+    side.append(el("span", "req-time", clock(latest.started_ms)), el("small", "req-n", t("chat.messages", records.length)));
+    // Renaming: the field takes the name's place, outside the button that opens it.
+    if (renamingChat() === chat.id) {
+      const top = el("div", "req-head req-head--rename");
+      top.append(agentIcon(chat.agent), renameField(), side);
+      row.append(top);
+    } else {
+      head.append(agentIcon(chat.agent), text, side);
+      row.append(head);
+    }
+    if (chat.id === open) row.append(chatBody(chat, records, all.has(chat.id), actions));
     list.append(row);
   }
   return list;
 }
 
-function body(record: RequestRecord, actions: RequestActions): HTMLElement {
+function chatBody(chat: RequestChat, records: RequestRecord[], everything: boolean, actions: RequestActions): HTMLElement {
   const node = el("div", "req-body");
-  const where = [agentName(record.agent), shortFolder(record.folder), ...(record.mode ? [t(`ask.mode.${record.mode}`)] : [])];
-  node.append(el("div", "req-where", where.join(" · ")));
+  const latest = records[records.length - 1];
+  const top = el("div", "chat-head");
+  const where = [agentName(chat.agent), shortFolder(chat.folder), ...(latest?.mode ? [t(`ask.mode.${latest.mode}`)] : [])];
+  top.append(el("div", "req-where", where.join(" · ")), button("btn-neutral chat-small", `✎ ${t("chat.rename")}`, () => actions.rename(chat)));
+  node.append(top);
+  const messages = el("div", "chat-msgs");
+  const hidden = everything ? 0 : Math.max(0, records.length - SHOWN_MESSAGES);
+  if (hidden > 0) messages.append(button("btn-neutral chat-small chat-earlier", t("chat.earlier", hidden), () => actions.earlier(chat.id)));
+  for (const record of records.slice(hidden)) messages.append(...message(record, actions));
+  node.append(messages);
+  const buttons = el("div", "actions");
+  if (latest && (latest.state === "waiting" || latest.state === "running")) {
+    buttons.append(button("btn-deny", t("req.stop"), () => actions.stop(latest.id)));
+  } else if (latest && chatSession(chat)) {
+    // A plan done: carrying it out is the next step (#219). Only Claude Code
+    // writes one; the Codex's Plan is its sandbox read-only.
+    if (latest.agent === "claude-code" && latest.mode === "plan" && latest.state === "done") buttons.append(button("btn-allow", t("req.runPlan"), () => actions.runPlan(latest)));
+    buttons.append(button("btn-neutral", t("chat.goOn"), () => actions.reply(chat)));
+  }
+  if (buttons.childElementCount > 0) node.append(buttons);
+  return node;
+}
+
+/** One message of yours, and what came back: the answer, what it changed, why it failed, what the reviewer found. */
+function message(record: RequestRecord, actions: RequestActions): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const you = el("div", "msg-you", record.prompt);
+  you.append(el("small", "msg-time", clock(record.started_ms)));
+  out.push(you);
   if (record.answer) {
     const answer = el("div", "req-answer", record.answer);
     answer.dataset.scroll = `req:${record.id}`;
-    node.append(answer);
+    out.push(answer);
+  }
+  if (record.state === "waiting" || record.state === "running") {
+    const run = el("div", "msg-run");
+    run.append(el("i"), el("span", undefined, record.current ?? t(record.state === "waiting" ? "req.waiting" : "req.running")));
+    out.push(run);
   }
   const facts: string[] = [];
   if (record.files.length > 0) facts.push(t("req.files", record.files.length));
   if (record.refused > 0) facts.push(t("req.refused", record.refused));
   if (record.unanswered > 0) facts.push(t("req.unanswered", record.unanswered));
-  if (facts.length > 0) node.append(el("div", "req-facts", facts.join(" · ")));
-  if (record.state === "failed") node.append(el("div", "req-error", failureText(record)));
+  if (record.state === "stopped") facts.push(t("req.stopped"));
+  if (facts.length > 0) out.push(el("div", "req-facts", facts.join(" · ")));
+  if (record.state === "failed") out.push(el("div", "req-error", failureText(record)));
   const review = reviewBlock(record, actions);
-  if (review) node.append(review);
-  const buttons = el("div", "actions");
-  if (record.state === "waiting" || record.state === "running") {
-    buttons.append(button("btn-deny", t("req.stop"), () => actions.stop(record.id)));
-  } else if (record.session) {
-    // A plan done: carrying it out is the next step (#219). Only Claude Code
-    // writes one; the Codex's Plan is its sandbox read-only.
-    if (record.agent === "claude-code" && record.mode === "plan" && record.state === "done") buttons.append(button("btn-allow", t("req.runPlan"), () => actions.runPlan(record)));
-    buttons.append(button("btn-neutral", t("req.reply"), () => actions.reply(record)));
-  }
-  if (buttons.childElementCount > 0) node.append(buttons);
-  return node;
+  if (review) out.push(review);
+  return out;
 }
 
 /** What the mini reviewer found (ADR 0006, 12): its points, and what to do with them. */
@@ -221,7 +283,7 @@ export function reviewNotice(record: RequestRecord): ViewNotice | null {
     key: `request-review:${record.id}`,
     tone: "blue",
     say: t("req.review.found", name, review.points.length),
-    detail: firstLine(review.points[0]?.text ?? "", 80),
+    detail: chatOf(record.id)?.name ?? firstLine(review.points[0]?.text ?? "", 80),
     again: make,
   });
   return make();
@@ -234,7 +296,7 @@ export function doneNotice(record: RequestRecord): ViewNotice | null {
     key: `request:${record.id}`,
     tone: record.state === "done" ? "green" : "red",
     say: t(record.state === "done" ? "req.say.done" : "req.say.failed", agentName(record.agent)),
-    detail: record.state === "done" ? firstLine(record.answer, 80) || shortFolder(record.folder) : failureText(record),
+    detail: chatOf(record.id)?.name ?? (record.state === "done" ? firstLine(record.answer, 80) || shortFolder(record.folder) : failureText(record)),
     again: make,
   });
   return make();
@@ -246,7 +308,7 @@ export function unansweredNotice(record: RequestRecord): ViewNotice {
     key: `request-wait:${record.id}`,
     tone: "amber",
     say: t("req.say.waited"),
-    detail: firstLine(record.prompt, 80),
+    detail: chatOf(record.id)?.name ?? firstLine(record.prompt, 80),
     again: make,
   });
   return make();

@@ -1477,8 +1477,13 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 .ask-yours-box { padding: 8px 10px; border: 1px dashed var(--surface-border); border-radius: 8px; }
 .ask-yours-head { display: flex; align-items: center; gap: 6px; }
 .ask-chip { padding: 0 6px; border-radius: 6px; background: var(--btn-neutral-bg); color: var(--text-dim); font-size: 10.5px; }
-.ask-resume { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-faint); font-size: 11px; }
-.ask-resume-text { flex: 1; min-width: 0; overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
+/* The conversation the box goes on with (#225). */
+.ask-chat { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 2px; color: var(--text-faint); font-size: 11.5px; }
+.ask-chat-name { min-width: 0; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ask-chat-edit { flex: none; width: auto; height: auto; margin: 0; padding: 0 3px; color: var(--text-faint); font-size: 12px; }
+.ask-chat-n { flex: none; white-space: nowrap; }
+.ask-chat-new { flex: none; margin-left: auto; padding: 2px 9px; font-size: 11px; }
+.ask-chat .chat-rename { flex: 1; }
 .ask-soon { color: var(--text-dim); font-size: 12px; line-height: 1.45; }
 
 /* The terminal (#86, ADR 0006, 13): your shell in the box. */
@@ -1566,6 +1571,49 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 .req-done .req-state { color: var(--tone-green); }
 .req-failed .req-state { color: var(--tone-red); }
 .req-time { flex: none; color: var(--text-faint); font-size: 10.5px; }
+/* A conversation's row (#225): its time over how many messages. */
+.req-side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 1px; }
+.req-n { color: var(--text-faint); font-size: 10px; }
+.req-head--rename { cursor: default; }
+.chat-head { display: flex; align-items: center; gap: 8px; }
+.chat-head .req-where { flex: 1; min-width: 0; }
+.chat-small { flex: none; padding: 2px 9px; font-size: 11px; }
+.chat-earlier { align-self: center; }
+.chat-msgs { display: flex; flex-direction: column; gap: 6px; }
+.msg-you {
+  align-self: flex-end;
+  max-width: 86%;
+  padding: 6px 10px;
+  border-radius: 12px 12px 4px 12px;
+  background: color-mix(in srgb, var(--you, var(--brand)) 16%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg-time { display: block; margin-top: 2px; color: var(--text-faint); font-size: 10px; text-align: right; }
+.msg-run { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--state-working); font-size: 11.5px; font-weight: 600; }
+.msg-run span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-run i { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--ring-track); border-top-color: var(--state-working); border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) {
+  .msg-run i { animation: atl-spin 1.2s linear infinite; }
+}
+.island--away .msg-run i { animation: none; }
+.chat-rename { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.chat-rename small { color: var(--text-faint); font-size: 10px; }
+.chat-rename-input {
+  width: 100%;
+  padding: 3px 7px;
+  border: 1.5px solid var(--brand);
+  border-radius: 7px;
+  background: var(--surface-raised-solid);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
 .req-body { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; }
 .req-where, .req-facts { color: var(--text-faint); font-size: 11px; }
 .req-answer {

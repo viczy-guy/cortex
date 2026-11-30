@@ -395,7 +395,7 @@ invalid question among them. Anything else is left to the terminal.
   becomes a card). The Codex: **Edit automatically** (the default: its
   sandbox, as before), **Plan** (its sandbox, read-only) and **Auto** (its
   sandbox; what goes beyond it, the Codex's own reviewer judges). A Claude
-  Code plan done gets **Run the plan** in the Requests tab: the same
+  Code plan done gets **Run the plan** in the Conversations tab: the same
   conversation goes on in Manual, with "Go ahead and carry out the plan." in
   the box for your Enter (the Codex's Plan writes no plan: only its sandbox is
   read-only). The reviewer never runs after a plan. Never a mode that skips the cards
@@ -416,11 +416,24 @@ invalid question among them. Anything else is left to the terminal.
 - **After Enter** the request is a session like any other: the island shows
   the agent's icon and what it does. A permission is a card marked "asked from
   the island", which waits up to 9 minutes; unanswered, it is a "no", with an
-  amber notice. When the agent finishes, a green notice shows the first line
-  of its answer.
-- **Requests**, a tab in the island's list: the last 10, each with what you
-  asked, the answer and **Stop** while it runs. Up to 3 run at a time; a
-  fourth waits its turn. Quitting with requests running asks first.
+  amber notice. When the agent finishes, a green notice says so, with the
+  conversation's name.
+- **Conversations** (#225): the box goes on with the agent's last
+  conversation, its name and how many messages over the field, until
+  **+ New conversation** (then "New conversation · named after its first
+  message", and **Back to the last one**). Another agent goes to its own last
+  conversation; another folder starts a new one, since a conversation lives
+  in its folder. One message at a time: while the conversation still answers,
+  Enter says so. The mode and model picked count from the next message on.
+- **Conversations**, a tab in the island's list: the last 10, one row each
+  (its name, what it does now, the time and how many messages). Open, its
+  messages in order: yours in bubbles on the right, each answer under it,
+  the last two first and **See the earlier ones** for the rest; **Stop**
+  while it runs, **Go on here** once it ended. **Rename** (✎ in the row or in
+  the box) turns the name into a field: Enter saves, Esc cancels, empty gives
+  back the first message. Ferlo keeps the 10 newest conversations, each with
+  its last 50 messages, 100 in all. Up to 3 requests run at a time; a fourth
+  waits its turn. Quitting with requests running asks first.
 - **Codex** runs in its own sandbox: it writes in the folder and in the
   system's temporary folders (in Plan, nowhere), has no network and never
   asks (no cards). In Auto, what goes beyond the sandbox (the network

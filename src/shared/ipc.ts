@@ -241,6 +241,8 @@ export interface RequestRecord {
   answer: string;
   /** The agent's conversation, to go on with it. */
   session: string | null;
+  /** The conversation it belongs to (#225): the first request's id; `null` for a first request. */
+  chat: string | null;
   files: string[];
   refused: number;
   unanswered: number;
@@ -294,9 +296,22 @@ export interface RequestAgentView {
   /** Claude Code says Ultracode can be turned on. */
   ultracode: boolean;
 }
+/** A conversation (#225): requests that went on with each other. */
+export interface RequestChat {
+  id: string;
+  /** Yours, or its first message's first line. */
+  name: string;
+  named: boolean;
+  agent: RequestAgent;
+  folder: string;
+  /** Its requests' ids, oldest first. */
+  records: string[];
+}
 export interface RequestsView {
-  /** The last ten, newest first. */
+  /** The requests of the conversations shown, newest first. */
   records: RequestRecord[];
+  /** The last conversations, newest first (#225). */
+  chats: RequestChat[];
   agents: RequestAgentView[];
   /** Each agent's last choices; `null` and "" are the agent's own. */
   last: {
@@ -397,6 +412,8 @@ export const api = {
   requestsSetReviewer: (reviewer: Reviewer) => invoke<Reviewer>("requests_set_reviewer", { reviewer }),
   requestsReviewerOn: (on: boolean) => invoke<Reviewer>("requests_reviewer_on", { on }),
   requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
+  /** Your name for a conversation (#225); "" gives it back its first message. */
+  requestsRename: (chat: string, name: string) => invoke<boolean>("requests_rename", { chat, name }),
   /** "Explain" under a plan (#162), the run the card shows: refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
   explainPlan: (url: string, plannedAt: string) => invoke<Explanation>("explain_plan", { url, plannedAt }),
   /** The terminal (#86, ADR 0006, 13): your shell starts; what it prints comes as bytes, its end as `{ exit }`. */
