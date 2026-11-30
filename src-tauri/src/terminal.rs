@@ -496,7 +496,8 @@ mod tests {
         std::thread::spawn(move || {
             let _ = done.send(child.wait());
         });
-        assert!(ended.recv_timeout(Duration::from_secs(10)).is_ok());
+        // A loaded runner took more than 10 s once (#216's CI): the hang-up still ends it.
+        assert!(ended.recv_timeout(Duration::from_secs(30)).is_ok());
         let _ = std::fs::remove_dir_all(&home);
     }
 
