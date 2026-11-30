@@ -139,7 +139,8 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   // composed, or it is the shell's (vim, a pager).
   terminalHadFocus = terminalFocused();
   box.addEventListener("keydown", (event) => {
-    const inShell = event.target instanceof Element && event.target.closest(".ask-term") !== null;
+    const live = terminalState() === "on" || terminalState() === "starting";
+    const inShell = live && event.target instanceof Element && event.target.closest(".ask-term") !== null;
     if (event.key === "Escape" && !event.isComposing && !inShell) {
       event.preventDefault();
       closeAsk();
@@ -199,8 +200,14 @@ export function askDrawn(): void {
     });
   }
   if (state.who === "terminal" && !state.trust) {
-    // The keys go to the shell, unless you are on one of the box's own buttons.
-    terminalDrawn(terminalHadFocus || !box.contains(document.activeElement));
+    if (terminalState() === "on" || terminalState() === "starting") {
+      // The keys go to the shell, unless you are on one of the box's own buttons.
+      terminalDrawn(terminalHadFocus || !box.contains(document.activeElement));
+      return;
+    }
+    // No shell running: its last words stay in sight, and the box keeps the focus, so Esc closes it.
+    terminalDrawn(false);
+    if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
     return;
   }
   if (area?.isConnected) {

@@ -115,6 +115,15 @@ fn open(
     let pair = native_pty_system()
         .openpty(size(cols, rows))
         .map_err(|e| failed("pseudo-terminal", &e))?;
+    // Reader and writer before the shell: a failure leaves no shell behind.
+    let mut reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|e| failed("reader", &e))?;
+    let mut writer = pair
+        .master
+        .take_writer()
+        .map_err(|e| failed("writer", &e))?;
     let child = pair
         .slave
         .spawn_command(shell())
@@ -129,14 +138,7 @@ fn open(
             ending: None,
         },
     );
-    let mut reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|e| failed("reader", &e))?;
-    let mut writer = pair
-        .master
-        .take_writer()
-        .map_err(|e| failed("writer", &e))?;
+    let (dead, died) = mpsc::channel::<()>();
     let (input, queue) = mpsc::sync_channel::<Vec<u8>>(QUEUED);
     let stop_writing = Arc::new(AtomicBool::new(false));
     *lock(&state.shown) = Some(Term {
@@ -156,10 +158,11 @@ fn open(
                 break;
             }
         }
-        // Dropped, portable-pty's writer sends a newline and an end of file to
-        // the shell, which would run a line you are still typing.
-        // shortcut: one descriptor stays open per terminal until Ferlo quits; upgrade when portable-pty can close it quietly.
-        std::mem::forget(writer);
+        // Dropped while the shell lives, portable-pty's writer sends it a
+        // newline and an end of file, which would run a line you are still
+        // typing: it goes once the shell is gone.
+        let _ = died.recv();
+        drop(writer);
     });
     let printed = output.clone();
     let reading = std::thread::spawn(move || {
@@ -182,6 +185,7 @@ fn open(
     let app = app.clone();
     std::thread::spawn(move || {
         let code = wait(&app, id, pid);
+        let _ = dead.send(());
         // Its pseudo-terminal goes with it (on Windows only that ends the
         // reader), outside the lock and on this thread: closing it may wait.
         let gone = {
@@ -222,12 +226,7 @@ fn wait(app: &AppHandle, id: u64, pid: Option<u32>) -> u32 {
                 Ok(None) => {
                     if shell.ending.is_some_and(|at| at.elapsed() >= GRACE) {
                         shell.ending = None;
-                        match pid {
-                            Some(pid) => crate::requests::kill_tree(pid, true),
-                            None => {
-                                let _ = shell.child.kill();
-                            }
-                        }
+                        kill_now(shell, pid);
                     }
                 }
             }
@@ -291,17 +290,21 @@ pub fn terminal_close(app: AppHandle, id: u64) -> bool {
 }
 
 /// The island (re)started: a terminal it no longer shows is ended, not left
-/// running out of reach.
+/// running out of reach, the one being started too (its start finishes
+/// first: a start takes milliseconds).
 #[tauri::command]
 pub fn terminal_reset(app: AppHandle) {
-    let gone = lock(&app.state::<TerminalState>().shown).take();
+    let state = app.state::<TerminalState>();
+    let _one = lock(&state.opening);
+    let gone = lock(&state.shown).take();
     if let Some(term) = gone {
         end(&app, term);
     }
 }
 
-/// Ferlo is closing: every shell goes with it, at once. The shown one's
-/// pseudo-terminal is left to the system (closing a ConPTY may wait).
+/// Ferlo is closing: every shell goes with it, at once, killed while not
+/// reaped. The shown one's pseudo-terminal is left to the system (closing a
+/// ConPTY may wait).
 pub fn stop_all(app: &AppHandle) {
     let state = app.state::<TerminalState>();
     state.closing.store(true, Ordering::Relaxed);
@@ -311,25 +314,58 @@ pub fn stop_all(app: &AppHandle) {
         std::mem::forget(term);
     }
     for shell in lock(&state.shells).values_mut() {
-        let _ = shell.child.kill();
-        if let Some(pid) = shell.child.process_id() {
-            crate::requests::kill_tree(pid, true);
+        let pid = shell.child.process_id();
+        kill_now(shell, pid);
+    }
+}
+
+/// Kill a shell not reaped yet and what it started: its process group on
+/// macOS and Linux, its process tree on Windows (found only while it
+/// lives). Only with no PID, portable-pty's own kill, which may reap it.
+fn kill_now(shell: &mut Shell, pid: Option<u32>) {
+    match pid {
+        Some(pid) => crate::requests::kill_tree(pid, true),
+        None => {
+            let _ = shell.child.kill();
         }
     }
 }
 
-/// Hang the shell up (a SIGHUP on macOS and Linux, which it passes to its
-/// jobs; the process ended on Windows); its waiter kills it after [`GRACE`]
-/// if it is still there. The kill's own answer is not trusted (ADR 0006,
-/// 13): the waiter's is.
+/// A hang-up, as a terminal closing sends it: the shell passes it to its
+/// jobs. Sent by its PID while it is not reaped (under the `shells` lock):
+/// portable-pty's own kill would reap it, then kill it 200 ms later. On
+/// Windows the pseudo-terminal's close is the hang-up.
+fn hang_up(pid: u32) {
+    #[cfg(unix)]
+    {
+        use std::process::{Command, Stdio};
+        let _ = Command::new("/bin/kill")
+            .args(["-HUP", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(windows)]
+    let _ = pid;
+}
+
+/// Hang the shell up and close its pseudo-terminal; its waiter kills it
+/// after [`GRACE`] if it is still there (ADR 0006, 13: no kill's own answer
+/// is trusted, only the waiter's). On a thread of its own: the hang-up
+/// starts `/bin/kill`, and closing a ConPTY may wait.
 fn end(app: &AppHandle, term: Term) {
     term.stop_writing.store(true, Ordering::Relaxed);
-    if let Some(shell) = lock(&app.state::<TerminalState>().shells).get_mut(&term.id) {
-        let _ = shell.child.kill();
-        shell.ending = Some(Instant::now());
-    }
-    // Closing the pseudo-terminal may wait (ConPTY): on a thread of its own.
-    std::thread::spawn(move || drop(term));
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Some(shell) = lock(&app.state::<TerminalState>().shells).get_mut(&term.id) {
+            if let Some(pid) = shell.child.process_id() {
+                hang_up(pid);
+            }
+            shell.ending = Some(Instant::now());
+        }
+        drop(term);
+    });
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
@@ -353,9 +389,15 @@ fn shell() -> CommandBuilder {
         let has_locale = ["LC_ALL", "LC_CTYPE", "LANG"]
             .iter()
             .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
-        // Started from the Dock there is no locale: text would not be UTF-8.
+        // Started from the Dock or a menu there is no locale: text would not
+        // be UTF-8. macOS knows "UTF-8" alone; glibc wants "C.UTF-8".
         if !has_locale {
-            command.env("LC_CTYPE", "UTF-8");
+            let utf8 = if cfg!(target_os = "macos") {
+                "UTF-8"
+            } else {
+                "C.UTF-8"
+            };
+            command.env("LC_CTYPE", utf8);
         }
         command
     }

@@ -129,7 +129,8 @@ function open(node: HTMLElement): Terminal {
       background: token("--surface-solid", "#111318"),
       foreground: token("--text", "#ebeef5"),
       cursor: token("--text", "#ebeef5"),
-      selectionBackground: "rgba(94, 234, 212, 0.3)",
+      // The brand color, a third opaque (`#rrggbb` + alpha).
+      selectionBackground: `${token("--brand", "#5eead4")}4d`,
     },
   });
   const fitting = new FitAddon();
@@ -182,14 +183,15 @@ function send(data: string): void {
   writes = writes.then(() => write(id, data));
 }
 
-/** The shell not reading yet: it waits and tries again, so nothing you typed or pasted is lost or cut; it stops when that shell ends. */
+/** The shell not reading yet: it waits and tries again, so nothing you typed or pasted is lost or cut; once that shell ended, what is left is dropped without a call. */
 async function write(id: number, data: string): Promise<void> {
   for (;;) {
+    if (status.state !== "on" || status.id !== id) return;
     try {
       await api.terminalWrite(id, data);
       return;
     } catch (error) {
-      if (error !== "full" || status.state !== "on" || status.id !== id) return;
+      if (error !== "full") return;
       await new Promise((resume) => window.setTimeout(resume, RETRY_MS));
     }
   }
