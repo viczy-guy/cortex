@@ -56,7 +56,8 @@ picture, with drawings, is in [docs/visao](docs/visao/README.md) (in Portuguese)
       own sandbox. A Requests tab, your own shell in the island, Claude Code
       explaining an Atlantis plan on a click (#162), and an experimental mini
       reviewer that only reads (ADR 0006).
-- [ ] **A5 · v0.12.0 — More agents.** Codex CLI and Gemini CLI; showing when one
+- [ ] **A5 · v0.12.0 — More agents.** Codex CLI and Gemini CLI started anywhere
+      (their own hooks, not only from the island's box); showing when one
       agent calls another; Always rules per agent and per folder; a red card
       with no Always for destructive actions.
 - [ ] **A6 · v0.13.0 — Act on pull requests.** A notice when someone requests

@@ -42,8 +42,8 @@ export const RELEASES: Release[] = [
         image: box,
         title: { en: "Ask from the island", pt: "Peça pela ilha" },
         text: {
-          en: "A click on the mascot opens a box: pick Claude Code or Codex, the folder and the model, write what you need and press Enter. It runs with your own CLI and account; Claude Code's permissions come as cards, and the answer comes back as a notice and in the new Requests tab.",
-          pt: "Um clique no mascote abre uma caixa: escolha o Claude Code ou o Codex, a pasta e o modelo, escreva o que precisa e aperte Enter. Roda com o seu próprio CLI e a sua conta; as permissões do Claude Code chegam como cartões, e a resposta volta num aviso e na nova aba Pedidos.",
+          en: "A click on the mascot opens a box: pick Claude Code or Codex, the folder and the model, write what you need and press Enter. It runs with your own CLI and account; Claude Code's permissions come as cards; a notice says when it ends, and the whole answer is in the new Requests tab.",
+          pt: "Um clique no mascote abre uma caixa: escolha o Claude Code ou o Codex, a pasta e o modelo, escreva o que precisa e aperte Enter. Roda com o seu próprio CLI e a sua conta; as permissões do Claude Code chegam como cartões; um aviso diz quando termina, e a resposta inteira fica na nova aba Pedidos.",
         },
       },
       {
