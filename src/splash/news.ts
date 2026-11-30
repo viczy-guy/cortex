@@ -18,7 +18,8 @@ import box from "./news/v0.11.0-box.jpg";
 import explain from "./news/v0.11.0-explain.jpg";
 import reviewer from "./news/v0.11.0-reviewer.jpg";
 import terminal from "./news/v0.11.0-terminal.jpg";
-import sideOpen from "./news/v0.9.3-side-open.jpg";
+import planned from "./news/v0.11.2-box.jpg";
+import fan from "./news/v0.11.2-fan.jpg";
 
 type Text = Record<Language, string>;
 
@@ -32,6 +33,29 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.11.2",
+    date: "2026-11-30",
+    items: [
+      {
+        image: planned,
+        title: { en: "The box, as it was planned", pt: "A caixa, como foi planejada" },
+        text: {
+          en: "Who answers are round icons, the one answering now with a ring of its color, and you write in one field with its icon. New icons for Claude Code and Codex. The mini reviewer, switched on, says what it looks at, or what it misses to run; Adjust… opens its settings.",
+          pt: "Quem responde são ícones redondos, o que vai responder com um anel da cor dele, e você escreve num campo só, com o ícone dele. Ícones novos para o Claude Code e o Codex. O mini revisor, ligado, diz o que olha, ou o que falta para rodar; Ajustar… abre os ajustes dele.",
+        },
+      },
+      {
+        image: fan,
+        title: { en: "Three ways to call the agents", pt: "Três jeitos de chamar os agentes" },
+        text: {
+          en: "In Settings → Personalization: Row, One field (its icon, or Tab, shows who can answer) or Fan, where the icons come out of the closed island in an arc (a column at the sides).",
+          pt: "Em Ajustes → Personalização: Fileira, Um campo só (o ícone dele, ou Tab, mostra quem pode responder) ou Leque, em que os ícones saem da ilha fechada, em arco (em coluna nas laterais).",
+        },
+      },
+    ],
+    fixes: [],
+  },
   {
     version: "0.11.1",
     date: "2026-11-30",
@@ -131,20 +155,5 @@ export const RELEASES: Release[] = [
         pt: "A atualização baixada espera em um arquivo, não na memória, e a assinatura é conferida de novo antes de instalar.",
       },
     ],
-  },
-  {
-    version: "0.9.3",
-    date: "2026-11-27",
-    items: [
-      {
-        image: sideOpen,
-        title: { en: "Opens along the side", pt: "Abre pela lateral" },
-        text: {
-          en: "At the left or right edge the island opens as on top: it grows along the edge, and the list or the card comes out beside it.",
-          pt: "Na esquerda ou na direita, a ilha abre como no topo: cresce ao longo da borda, e a lista ou o card sai ao lado.",
-        },
-      },
-    ],
-    fixes: [],
   },
 ];
