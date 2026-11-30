@@ -218,9 +218,9 @@ mod tests {
                 skills: vec!["open".into()]
             }]
         );
-        let real = std::fs::canonicalize(&home).unwrap();
         #[cfg(unix)]
         {
+            let real = std::fs::canonicalize(&home).unwrap();
             assert_eq!(read_small(&real, &skill.join("linked.md"), MAX_SMALL), None);
             assert!(folders(&real, &home.join("plugins/cache/linked")).is_empty());
             assert_eq!(
