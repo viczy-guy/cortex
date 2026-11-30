@@ -49,12 +49,15 @@ picture, with drawings, is in [docs/visao](docs/visao/README.md) (in Portuguese)
       opening with sound, and an icon in place of each agent's initials.
       (Installing with no click was dropped by the maintainer: the button is
       enough. A test channel moved to Ideas.)
-- [ ] **A4 · v0.11.0 — Ask from the island.** A prompt box in the island: pick
-      the agent, the model and the folder. It runs through the CLIs you already
-      have installed and signed in; everything the agent wants to do still goes
-      through the same approval cards. With it, Claude Code explains an
-      Atlantis plan on a click (#162).
-- [ ] **A5 · v0.12.0 — More agents.** Codex CLI and Gemini CLI; showing when one
+- [x] **A4 · v0.11.0 — Ask from the island.** A box in the island (a click on
+      the mascot): Claude Code or Codex, the model and the folder, through the
+      CLIs you already have and your own accounts. Claude Code's permissions
+      are cards (one nobody answers in 9 minutes is a no); Codex runs in its
+      own sandbox. A Requests tab, your own shell in the island, Claude Code
+      explaining an Atlantis plan on a click (#162), and an experimental mini
+      reviewer that only reads (ADR 0006).
+- [ ] **A5 · v0.12.0 — More agents.** Codex CLI and Gemini CLI started anywhere
+      (their own hooks, not only from the island's box); showing when one
       agent calls another; Always rules per agent and per folder; a red card
       with no Always for destructive actions.
 - [ ] **A6 · v0.13.0 — Act on pull requests.** A notice when someone requests
