@@ -937,6 +937,9 @@ fn run_review(
             }
         }
     }
+    if app.state::<RequestsState>().lock().closing {
+        return Err(CLOSING.into());
+    }
     let output = reader
         .and_then(|r| join_within(r, DRAIN))
         .unwrap_or_default();

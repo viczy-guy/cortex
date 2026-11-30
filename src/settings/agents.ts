@@ -49,6 +49,8 @@ interface Controls {
 let controls: Controls | null = null;
 let current: Reviewer | null = null;
 let typing: number | undefined;
+/** The last save: an older one's reply arrives late and is not shown. */
+let saving = 0;
 
 /** The mini reviewer's settings: experimental, off by default, only reads. */
 export function renderReviewer(block: HTMLElement, reviewer: Reviewer | null): void {
@@ -71,14 +73,16 @@ function save(change: Partial<Reviewer>): void {
   if (controls) show(controls, next);
   // The switch has its own call: an older copy here never turns it back on.
   const call = "on" in change ? api.requestsReviewerOn(next.on) : api.requestsSetReviewer(next);
+  const mine = ++saving;
   call.then((kept) => {
+    if (mine !== saving) return;
     current = kept;
     if (controls) {
       controls.error.hidden = true;
       show(controls, kept);
     }
   }).catch(() => {
-    if (controls) controls.error.hidden = false;
+    if (mine === saving && controls) controls.error.hidden = false;
   });
 }
 

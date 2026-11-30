@@ -83,8 +83,8 @@ export function openAsk(resume?: Resume, draft?: string): void {
   state.menu = null;
   state.error = null;
   state.trust = null;
+  state.resume = resume ?? null;
   if (resume) {
-    state.resume = resume;
     state.who = resume.agent;
     state.folder = resume.folder;
   }
@@ -127,6 +127,7 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   seed(view, folders);
   const box = el("div", "ask");
   box.dataset.who = state.who;
+  box.tabIndex = -1;
   // Esc closes the box from anywhere in it, unless a character is being composed.
   box.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.isComposing) {
@@ -176,11 +177,10 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   return box;
 }
 
-/** Called once the island drew: the keyboard is taken (only now, the box in sight), and the text field gets back its focus and caret. */
+/** Called once the island drew: the keyboard is taken (only now, the box in sight), and the text field gets back its focus and caret; with none (the trust question, the terminal), the box takes the focus, so Esc reaches it. */
 export function askDrawn(): void {
-  const trust = document.querySelector<HTMLElement>(".ask-trust");
-  if (state.open && trust && !trust.contains(document.activeElement)) trust.focus({ preventScroll: true });
-  if (!state.open || !area || !area.isConnected) return;
+  const box = document.querySelector<HTMLElement>(".ask");
+  if (!state.open || !box) return;
   if (state.wantKeys) {
     state.wantKeys = false;
     state.keysTaken = true;
@@ -188,9 +188,13 @@ export function askDrawn(): void {
       /* Typing then needs a click in the box. */
     });
   }
-  if (!focus) return;
-  area.focus({ preventScroll: true });
-  area.setSelectionRange(focus.start, focus.end);
+  if (area?.isConnected) {
+    if (!focus) return;
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(focus.start, focus.end);
+  } else if (!box.contains(document.activeElement)) {
+    box.focus({ preventScroll: true });
+  }
 }
 
 function textField(): HTMLTextAreaElement {
@@ -314,8 +318,6 @@ function yoursNotice(): HTMLElement {
 /** "Trust this folder?": once per folder, and it says what trusting means. "Trust and send" sends the request you sent, as it was. */
 function trustPrompt(pending: Pending): HTMLElement {
   const box = el("div", "ask-trust");
-  // Focusable: it takes the text field's focus (`askDrawn`), so Esc still reaches the box.
-  box.tabIndex = -1;
   box.append(el("b", undefined, t("ask.trust.title")), el("code", "ask-path", pending.folder), el("p", undefined, t("ask.trust.text")));
   const actions = el("div", "actions");
   const yes = button("btn-allow", t("ask.trust.yes"), () => {

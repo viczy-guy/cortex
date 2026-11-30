@@ -80,8 +80,12 @@ pub fn island_keys(app: &AppHandle, on: bool) {
         };
         if on {
             panel.make_key_window();
-        } else {
-            panel.resign_key_window();
+        } else if panel.as_panel().isKeyWindow() {
+            // `resignKeyWindow` only tells a window it lost key status: the
+            // window server keeps it key. Ordered out and back in, the panel
+            // is no longer key, and the keyboard goes back to the app in front.
+            panel.hide();
+            panel.show();
         }
     });
 }

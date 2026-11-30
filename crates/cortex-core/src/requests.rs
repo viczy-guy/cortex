@@ -1302,24 +1302,6 @@ pub fn read_review(output: &str) -> Result<Vec<Point>, String> {
         .collect())
 }
 
-/// "Ask to fix": the points, put in the box for your Enter.
-pub fn fix_request(points: &[Point], portuguese: bool) -> String {
-    let head = if portuguese {
-        "Corrija estes pontos que o revisor encontrou:"
-    } else {
-        "Fix these points the reviewer found:"
-    };
-    let lines: Vec<String> = points
-        .iter()
-        .map(|p| match p.line {
-            Some(line) => format!("- {}:{line}: {}", p.file, p.text),
-            None if p.file.is_empty() => format!("- {}", p.text),
-            None => format!("- {}: {}", p.file, p.text),
-        })
-        .collect();
-    format!("{head}\n{}", lines.join("\n"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1430,10 +1412,6 @@ mod tests {
         );
         assert!(read_review("garbage").is_err());
         assert!(read_review(r#"{"is_error":false}"#).is_err());
-        let fix = fix_request(&points, true);
-        assert!(fix.starts_with("Corrija"));
-        assert!(fix.contains("- lib.rs:1: `add` subtracts"));
-        assert!(fix.contains("- No test covers it."));
     }
 
     #[test]

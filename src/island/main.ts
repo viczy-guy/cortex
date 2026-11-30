@@ -1028,6 +1028,7 @@ function bar(): HTMLElement {
   center.append(mascotNode());
   // A click on the mascot opens the box (#86); elsewhere it stays a poke.
   center.addEventListener("click", (event) => {
+    if (!onMascot(event)) return;
     event.stopPropagation();
     openBox();
   });

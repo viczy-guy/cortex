@@ -1226,6 +1226,7 @@ body {
 
 /* ---- The box (#86, ADR 0006): who answers, what you ask, where ---------- */
 
+.ask:focus { outline: none; }
 .ask {
   --ask-color: var(--agent-claude-code);
   display: flex;
