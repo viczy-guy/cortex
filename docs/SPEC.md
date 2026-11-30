@@ -392,6 +392,12 @@ invalid question among them. Anything else is left to the terminal.
   with **Ask to fix**, **Ignore** and **Copy**. Its settings (name, color, what
   it looks at, how strict, which model, one instruction of up to 300
   characters) are in Settings → Agents.
+- **Explain** (#162): under an Atlantis plan that changes something, a button
+  among the card's links asks Claude Code, with no tools, what the plan
+  changes, what is risky and whether it can be undone, from the plan as Ferlo
+  read it (its counts, alerts and changes by resource). The three answers
+  replace the button, marked "written by Claude Code · may be wrong"; asked
+  again for the same plan run, the same answer. A new plan run asks anew.
 - **The terminal**: your login shell in your home folder, inside the box, with
   a button to make the box bigger. It ends when the box closes.
 - **Kept:** the last 50 requests, in a private file in the data folder.

@@ -358,6 +358,8 @@ export const api = {
   requestsSetReviewer: (reviewer: Reviewer) => invoke<Reviewer>("requests_set_reviewer", { reviewer }),
   requestsReviewerOn: (on: boolean) => invoke<Reviewer>("requests_reviewer_on", { on }),
   requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
+  /** "Explain" under a plan (#162): refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
+  explainPlan: (url: string) => invoke<Explanation>("explain_plan", { url }),
   /** The box or terminal is open: the island may take the keyboard (ADR 0006). */
   islandKeys: (on: boolean) => invoke<void>("island_keys", { on }),
 };
@@ -399,6 +401,12 @@ export interface AtlantisLive {
   since: string;
   url: string | null;
 }
+/** Claude Code's three answers about a plan (#162), from `cortex_core::explain`. */
+export interface Explanation {
+  changes: string;
+  risks: string;
+  undo: string;
+}
 /** A pull request's latest Atlantis run (#161), from `cortex_core::atlantis`. */
 export interface Plan {
   stage: "planning" | "planned" | "plan_failed" | "locked" | "applying" | "applied" | "apply_failed";
@@ -421,6 +429,8 @@ export interface Plan {
   error: string | null;
   locked_by: number | null;
   comment_url: string | null;
+  /** When its plan ran, as GitHub writes it: an explanation is kept by it. */
+  planned_at: string;
   /** Every account its projects are in (the folder before the region), production first (#173). */
   envs: { name: string; production: boolean }[];
   /** While a plan or an apply runs: what runs now. */

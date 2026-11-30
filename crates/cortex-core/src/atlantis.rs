@@ -208,8 +208,7 @@ pub struct Plan {
     #[serde(skip)]
     pub at: String,
     /// When its plan ran: a comment is only ever read as this plan's when
-    /// posted then.
-    #[serde(skip)]
+    /// posted then. The island keeps an explanation (#162) by it.
     pub planned_at: String,
     /// The account that wrote the plan's status: only its comments are read.
     #[serde(skip)]

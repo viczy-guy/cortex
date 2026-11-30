@@ -138,6 +138,20 @@ impl GithubState {
             self.wake.notify_one();
         }
     }
+
+    /// The pull request at this address, as last read, with its plan:
+    /// "Explain" (#162) reads the plan Ferlo holds, never one it is handed.
+    pub fn pull(&self, url: &str) -> Option<cortex_core::github::PullRequest> {
+        let inner = self.lock();
+        inner
+            .status
+            .accounts
+            .iter()
+            .filter_map(|account| account.summary.as_ref())
+            .flat_map(|s| s.mine.iter().chain(&s.review_requests).chain(&s.merged))
+            .find(|pull| pull.url == url && pull.plan.is_some())
+            .cloned()
+    }
 }
 
 fn find_gh() -> Option<PathBuf> {
