@@ -39,6 +39,7 @@
     "allow-terminal-write",
     "allow-terminal-resize",
     "allow-terminal-close",
+    "allow-terminal-reset",
     "allow-island-keys"
   ]
 }

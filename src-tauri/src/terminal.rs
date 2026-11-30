@@ -2,38 +2,57 @@
 //! a pseudo-terminal, in your home folder, started only by your click. What
 //! reaches it is what the island writes (your keys, your paste, the
 //! terminal's replies to the shell); what it prints goes back on the
-//! island's own channel. It ends on your ×, when the shell exits, or with
-//! Ferlo. Only the island calls in here (`capabilities/default.json`).
+//! island's own channel. It ends on your "End", when the shell exits, or
+//! with Ferlo. Only the island calls in here (`capabilities/default.json`).
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
 /// One write from the island, at most: a paste comes in pieces.
 const MAX_WRITE: usize = 64 * 1024;
-/// Writes waiting for the shell to read them, at most.
-const QUEUED: usize = 256;
+/// Writes waiting for the shell to read them, at most; past that the island
+/// waits and tries again.
+const QUEUED: usize = 1024;
 /// What the shell prints, read and sent in pieces this size at most.
 const CHUNK: usize = 32 * 1024;
 /// Hung up, the shell gets this long before it is killed.
 const GRACE: Duration = Duration::from_secs(2);
+/// How often the waiter looks whether the shell ended.
+const POLL: Duration = Duration::from_millis(200);
+/// The shell ended: its last output gets this long to arrive before the end
+/// is told.
+const DRAIN: Duration = Duration::from_secs(1);
 
 /// Why a call did nothing, for the island to word: a code.
 /// The terminal is not the one open now (ended, or another since).
 pub const NOT_OPEN: &str = "not-open";
-/// The shell has not read what was written: this write is dropped.
+/// The shell has not read what was written yet: try again.
 pub const FULL: &str = "full";
 pub const INVALID: &str = "invalid";
+/// The pseudo-terminal or the shell could not start (the reason is logged).
+pub const FAILED: &str = "failed";
+/// Ferlo is quitting: nothing new starts.
+pub const CLOSING: &str = "closing";
 
 #[derive(Default)]
 pub struct TerminalState {
-    inner: Mutex<Option<Term>>,
+    /// The terminal the island shows.
+    shown: Mutex<Option<Term>>,
+    /// Every shell not reaped yet, by terminal. Only its own waiter reaps it,
+    /// under this lock: a PID found here is still that shell's, so killing
+    /// by it never reaches another process.
+    shells: Mutex<HashMap<u64, Shell>>,
+    /// One start at a time; Ferlo quitting waits for the one going.
+    opening: Mutex<()>,
+    closing: AtomicBool,
 }
 
 struct Term {
@@ -42,100 +61,179 @@ struct Term {
     /// To the thread that writes: a shell that does not read never blocks
     /// the island.
     input: SyncSender<Vec<u8>>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
-    pid: Option<u32>,
-    exited: Arc<AtomicBool>,
+    /// "End": what is still queued is not written.
+    stop_writing: Arc<AtomicBool>,
+}
+
+struct Shell {
+    child: Box<dyn Child + Send + Sync>,
+    /// When "End" hung it up: killed if it is still there after [`GRACE`].
+    ending: Option<Instant>,
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-impl TerminalState {
-    fn lock(&self) -> MutexGuard<'_, Option<Term>> {
-        self.inner.lock().expect("terminal mutex poisoned")
-    }
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().expect("terminal mutex poisoned")
 }
 
 /// Your click on the terminal: your shell starts, sized to the box. One at a
-/// time: a new one ends the one before.
-#[tauri::command(async)]
-pub fn terminal_open(
+/// time: a new one ends the one before. Off the runtime that serves the
+/// agents' socket.
+#[tauri::command]
+pub async fn terminal_open(
     app: AppHandle,
     cols: u16,
     rows: u16,
     output: Channel<InvokeResponseBody>,
 ) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || open(&app, cols, rows, output))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn open(
+    app: &AppHandle,
+    cols: u16,
+    rows: u16,
+    output: Channel<InvokeResponseBody>,
+) -> Result<u64, String> {
     let state = app.state::<TerminalState>();
-    let old = state.lock().take();
-    if let Some(old) = old {
-        end(old);
+    let _one = lock(&state.opening);
+    if state.closing.load(Ordering::Relaxed) {
+        return Err(CLOSING.into());
     }
-    restrict_library_search();
+    let old = lock(&state.shown).take();
+    if let Some(old) = old {
+        end(app, old);
+    }
+    restrict_library_search()?;
+    let failed = |what: &str, error: &dyn std::fmt::Display| {
+        eprintln!("cortex: terminal: {what}: {error}");
+        FAILED.to_owned()
+    };
     let pair = native_pty_system()
         .openpty(size(cols, rows))
-        .map_err(|e| e.to_string())?;
-    let mut child = pair
+        .map_err(|e| failed("pseudo-terminal", &e))?;
+    let child = pair
         .slave
         .spawn_command(shell())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| failed("shell", &e))?;
     drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    let (input, queue) = mpsc::sync_channel::<Vec<u8>>(QUEUED);
+    let pid = child.process_id();
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let exited = Arc::new(AtomicBool::new(false));
-    *state.lock() = Some(Term {
+    lock(&state.shells).insert(
+        id,
+        Shell {
+            child,
+            ending: None,
+        },
+    );
+    let mut reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|e| failed("reader", &e))?;
+    let mut writer = pair
+        .master
+        .take_writer()
+        .map_err(|e| failed("writer", &e))?;
+    let (input, queue) = mpsc::sync_channel::<Vec<u8>>(QUEUED);
+    let stop_writing = Arc::new(AtomicBool::new(false));
+    *lock(&state.shown) = Some(Term {
         id,
         master: pair.master,
         input,
-        killer: child.clone_killer(),
-        pid: child.process_id(),
-        exited: exited.clone(),
+        stop_writing: stop_writing.clone(),
     });
     std::thread::spawn(move || {
         for bytes in queue {
-            if writer
-                .write_all(&bytes)
-                .and_then(|()| writer.flush())
-                .is_err()
+            if stop_writing.load(Ordering::Relaxed)
+                || writer
+                    .write_all(&bytes)
+                    .and_then(|()| writer.flush())
+                    .is_err()
             {
                 break;
             }
         }
+        // Dropped, portable-pty's writer sends a newline and an end of file to
+        // the shell, which would run a line you are still typing.
+        // shortcut: one descriptor stays open per terminal until Ferlo quits; upgrade when portable-pty can close it quietly.
+        std::mem::forget(writer);
     });
     let printed = output.clone();
-    std::thread::spawn(move || {
+    let reading = std::thread::spawn(move || {
         let mut chunk = vec![0u8; CHUNK];
+        let mut sending = true;
+        // To the end even once the island stops listening: a full pipe would
+        // stall the shell, and on Windows the pseudo-terminal's close.
         loop {
             match reader.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if printed
-                        .send(InvokeResponseBody::Raw(chunk[..n].to_vec()))
-                        .is_err()
-                    {
-                        break;
-                    }
+                    sending = sending
+                        && printed
+                            .send(InvokeResponseBody::Raw(chunk[..n].to_vec()))
+                            .is_ok();
                 }
             }
         }
     });
+    let app = app.clone();
     std::thread::spawn(move || {
-        let code = child.wait().map_or(1, |status| status.exit_code());
-        exited.store(true, Ordering::Relaxed);
-        // Its pseudo-terminal goes with it: on Windows only that ends the
-        // reader. Dropped outside the lock: closing it may wait for output.
+        let code = wait(&app, id, pid);
+        // Its pseudo-terminal goes with it (on Windows only that ends the
+        // reader), outside the lock and on this thread: closing it may wait.
         let gone = {
             let state = app.state::<TerminalState>();
-            let mut inner = state.lock();
-            match inner.as_ref() {
-                Some(term) if term.id == id => inner.take(),
+            let mut shown = lock(&state.shown);
+            match shown.as_ref() {
+                Some(term) if term.id == id => shown.take(),
                 _ => None,
             }
         };
         drop(gone);
+        // Its last words come before its end.
+        crate::requests::join_within(reading, DRAIN);
         let _ = output.send(InvokeResponseBody::Json(format!("{{\"exit\":{code}}}")));
     });
     Ok(id)
+}
+
+/// The shell's waiter: it alone reaps it, under the lock. Hung up by "End"
+/// and still there after [`GRACE`], it is killed, with what it started.
+fn wait(app: &AppHandle, id: u64, pid: Option<u32>) -> u32 {
+    let state = app.state::<TerminalState>();
+    loop {
+        {
+            let mut shells = lock(&state.shells);
+            let Some(shell) = shells.get_mut(&id) else {
+                return 1;
+            };
+            match shell.child.try_wait() {
+                Ok(Some(status)) => {
+                    shells.remove(&id);
+                    return status.exit_code();
+                }
+                Err(_) => {
+                    shells.remove(&id);
+                    return 1;
+                }
+                Ok(None) => {
+                    if shell.ending.is_some_and(|at| at.elapsed() >= GRACE) {
+                        shell.ending = None;
+                        match pid {
+                            Some(pid) => crate::requests::kill_tree(pid, true),
+                            None => {
+                                let _ = shell.child.kill();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 /// Your keys and your paste, and the terminal's replies to the shell. On
@@ -149,8 +247,8 @@ pub fn terminal_write(
     if data.len() > MAX_WRITE {
         return Err(INVALID.into());
     }
-    let inner = state.lock();
-    let term = inner.as_ref().filter(|t| t.id == id).ok_or(NOT_OPEN)?;
+    let shown = lock(&state.shown);
+    let term = shown.as_ref().filter(|t| t.id == id).ok_or(NOT_OPEN)?;
     term.input
         .try_send(data.into_bytes())
         .map_err(|error| match error {
@@ -167,52 +265,71 @@ pub fn terminal_resize(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    let inner = state.lock();
-    let term = inner.as_ref().filter(|t| t.id == id).ok_or(NOT_OPEN)?;
+    let shown = lock(&state.shown);
+    let term = shown.as_ref().filter(|t| t.id == id).ok_or(NOT_OPEN)?;
     term.master
         .resize(size(cols, rows))
         .map_err(|e| e.to_string())
 }
 
-/// Your ×: the shell is hung up, then killed if it lingers.
+/// Your "End": the shell is hung up, then killed if it lingers.
 #[tauri::command]
-pub fn terminal_close(state: State<'_, TerminalState>, id: u64) -> bool {
+pub fn terminal_close(app: AppHandle, id: u64) -> bool {
     let gone = {
-        let mut inner = state.lock();
-        match inner.as_ref() {
-            Some(term) if term.id == id => inner.take(),
+        let state = app.state::<TerminalState>();
+        let mut shown = lock(&state.shown);
+        match shown.as_ref() {
+            Some(term) if term.id == id => shown.take(),
             _ => None,
         }
     };
     let found = gone.is_some();
     if let Some(term) = gone {
-        end(term);
+        end(&app, term);
     }
     found
 }
 
-/// Ferlo is closing: the shell goes with it.
+/// The island (re)started: a terminal it no longer shows is ended, not left
+/// running out of reach.
+#[tauri::command]
+pub fn terminal_reset(app: AppHandle) {
+    let gone = lock(&app.state::<TerminalState>().shown).take();
+    if let Some(term) = gone {
+        end(&app, term);
+    }
+}
+
+/// Ferlo is closing: every shell goes with it, at once. The shown one's
+/// pseudo-terminal is left to the system (closing a ConPTY may wait).
 pub fn stop_all(app: &AppHandle) {
-    let gone = app.state::<TerminalState>().lock().take();
-    if let Some(mut term) = gone {
-        let _ = term.killer.kill();
+    let state = app.state::<TerminalState>();
+    state.closing.store(true, Ordering::Relaxed);
+    let _one = lock(&state.opening);
+    if let Some(term) = lock(&state.shown).take() {
+        term.stop_writing.store(true, Ordering::Relaxed);
+        std::mem::forget(term);
+    }
+    for shell in lock(&state.shells).values_mut() {
+        let _ = shell.child.kill();
+        if let Some(pid) = shell.child.process_id() {
+            crate::requests::kill_tree(pid, true);
+        }
     }
 }
 
 /// Hang the shell up (a SIGHUP on macOS and Linux, which it passes to its
-/// jobs; the process ended on Windows), close its pseudo-terminal, and kill
-/// it after [`GRACE`] if it is still there. The kill's own answer is not
-/// trusted (ADR 0006, 13): the waiter's is.
-fn end(mut term: Term) {
-    let _ = term.killer.kill();
-    let (pid, exited) = (term.pid, term.exited.clone());
-    std::thread::spawn(move || {
-        drop(term);
-        std::thread::sleep(GRACE);
-        if let Some(pid) = pid.filter(|_| !exited.load(Ordering::Relaxed)) {
-            crate::requests::kill_tree(pid, true);
-        }
-    });
+/// jobs; the process ended on Windows); its waiter kills it after [`GRACE`]
+/// if it is still there. The kill's own answer is not trusted (ADR 0006,
+/// 13): the waiter's is.
+fn end(app: &AppHandle, term: Term) {
+    term.stop_writing.store(true, Ordering::Relaxed);
+    if let Some(shell) = lock(&app.state::<TerminalState>().shells).get_mut(&term.id) {
+        let _ = shell.child.kill();
+        shell.ending = Some(Instant::now());
+    }
+    // Closing the pseudo-terminal may wait (ConPTY): on a thread of its own.
+    std::thread::spawn(move || drop(term));
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
@@ -268,23 +385,27 @@ fn shell() -> CommandBuilder {
 /// On Windows the pseudo-terminal library loads `conpty.dll` by its name
 /// (it prefers a copy shipped beside the program): from the first terminal
 /// on, libraries load only from Ferlo's folder and the system's, never from
-/// the current folder or the `PATH` (ADR 0006, 13).
-fn restrict_library_search() {
+/// the current folder or the `PATH` (ADR 0006, 13). If Windows refuses, no
+/// terminal starts.
+fn restrict_library_search() -> Result<(), String> {
     #[cfg(windows)]
     {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
+        static RESTRICTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let restricted = *RESTRICTED.get_or_init(|| {
             #[link(name = "kernel32")]
             extern "system" {
                 fn SetDefaultDllDirectories(flags: u32) -> i32;
             }
             const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x0000_1000;
             // SAFETY: a documented Win32 call taking only a constant flag.
-            unsafe {
-                SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-            }
+            unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) != 0 }
         });
+        if !restricted {
+            eprintln!("cortex: terminal: the library search could not be restricted");
+            return Err(FAILED.into());
+        }
     }
+    Ok(())
 }
 
 #[cfg(test)]

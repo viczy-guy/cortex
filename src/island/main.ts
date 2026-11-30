@@ -1500,6 +1500,8 @@ async function start(): Promise<void> {
   document.documentElement.addEventListener("mouseenter", () => setHovered(true));
   document.documentElement.addEventListener("mouseleave", () => setHovered(false));
   let snapshotChanged = false;
+  // A terminal from before a reload has no box to show it: it ends (ADR 0006, 13).
+  void api.terminalReset().catch(() => { /* It ends with Ferlo. */ });
   setAskHooks(render, (id) => {
     requestOpen = id;
     tab = "requests";

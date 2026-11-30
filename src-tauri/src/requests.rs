@@ -649,7 +649,7 @@ fn skip_line(reader: &mut impl BufRead) -> bool {
 }
 
 /// The thread's result if it ends within `wait`; else it is left behind.
-fn join_within<T>(handle: JoinHandle<T>, wait: Duration) -> Option<T> {
+pub(crate) fn join_within<T>(handle: JoinHandle<T>, wait: Duration) -> Option<T> {
     let started = Instant::now();
     while !handle.is_finished() {
         if started.elapsed() >= wait {

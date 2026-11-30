@@ -370,6 +370,8 @@ export const api = {
   terminalWrite: (id: number, data: string) => invoke<void>("terminal_write", { id, data }),
   terminalResize: (id: number, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: number) => invoke<boolean>("terminal_close", { id }),
+  /** The island (re)started: a terminal it no longer shows ends. */
+  terminalReset: () => invoke<void>("terminal_reset"),
   /** The box or terminal is open: the island may take the keyboard (ADR 0006). */
   islandKeys: (on: boolean) => invoke<void>("island_keys", { on }),
 };
@@ -411,8 +413,8 @@ export interface AtlantisLive {
   since: string;
   url: string | null;
 }
-/** What the terminal sends: what the shell printed, or that it ended. */
-export type TerminalOutput = ArrayBuffer | { exit: number };
+/** What the terminal sends: what the shell printed (bytes; a large piece may come as a list of numbers), or that it ended. */
+export type TerminalOutput = ArrayBuffer | number[] | { exit: number };
 /** Claude Code's three answers about a plan (#162), from `cortex_core::explain`. */
 export interface Explanation {
   changes: string;

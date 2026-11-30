@@ -306,7 +306,7 @@ function terminalBlock(): HTMLElement {
   const now = terminalState();
   if (now === "off" || now === "failed") {
     node.append(el("p", "ask-soon", t("ask.term.what")));
-    if (now === "failed") node.append(el("div", "ask-error", t("ask.term.failed", terminalError())));
+    if (now === "failed") node.append(el("div", "ask-error", terminalError() === "closing" ? t("ask.err.closing") : t("ask.term.failed")));
     node.append(button("btn-allow ask-term-open", t("ask.term.open"), () => {
       startTerminal(rerender);
       rerender();

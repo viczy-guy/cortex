@@ -953,6 +953,7 @@ fn main() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
+            terminal::terminal_reset,
             island_keys
         ])
         .setup(move |app| {

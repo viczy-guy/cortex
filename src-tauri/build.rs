@@ -66,6 +66,7 @@ const COMMANDS: &[&str] = &[
     "terminal_write",
     "terminal_resize",
     "terminal_close",
+    "terminal_reset",
     "island_keys",
 ];
 
