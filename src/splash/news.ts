@@ -11,15 +11,15 @@
  */
 
 import type { Language } from "../shared/i18n";
-import agents from "./news/v0.10.0-agents.jpg";
-import opening from "./news/v0.10.0-opening.jpg";
-import personalization from "./news/v0.10.0-personalization.jpg";
 import box from "./news/v0.11.0-box.jpg";
 import explain from "./news/v0.11.0-explain.jpg";
 import reviewer from "./news/v0.11.0-reviewer.jpg";
 import terminal from "./news/v0.11.0-terminal.jpg";
 import planned from "./news/v0.11.2-box.jpg";
 import fan from "./news/v0.11.2-fan.jpg";
+import grip from "./news/v0.11.3-grip.jpg";
+import modes from "./news/v0.11.3-mode.jpg";
+import plan from "./news/v0.11.3-plan.jpg";
 
 type Text = Record<Language, string>;
 
@@ -33,6 +33,37 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.11.3",
+    date: "2026-11-30",
+    items: [
+      {
+        image: modes,
+        title: { en: "Mode, model and effort, as in Claude Code", pt: "Modo, modelo e esforço, como no Claude Code" },
+        text: {
+          en: "Under the field, on the right, the mode: Manual, Edit automatically, Plan or Auto (the Codex has the last three). The model menu is the agent's own list, with the effort as dots and, for Claude Code, Ultracode. Each agent's last choice is remembered.",
+          pt: "Embaixo do campo, à direita, o modo: Manual, Editar sozinho, Planejar ou Automático (o Codex tem os três últimos). O menu de modelo é a lista do próprio agente, com o esforço em bolinhas e, no Claude Code, o Ultracode. A última escolha de cada agente fica guardada.",
+        },
+      },
+      {
+        image: plan,
+        title: { en: "Plan first, then run it", pt: "Planeje antes, execute depois" },
+        text: {
+          en: "In Plan, Claude Code only reads and writes a plan. Run the plan goes on with the same conversation, in Manual.",
+          pt: "No Planejar, o Claude Code só lê e escreve um plano. Executar o plano continua a mesma conversa, no Manual.",
+        },
+      },
+      {
+        image: grip,
+        title: { en: "A larger island", pt: "Uma ilha maior" },
+        text: {
+          en: "Drag the two strokes in the open island's corner and it grows wider and taller. The size is kept; a double click puts it back as it came.",
+          pt: "Arraste os dois riscos no canto da ilha aberta e ela fica mais larga e mais alta. O tamanho fica guardado; dois cliques voltam ao tamanho de fábrica.",
+        },
+      },
+    ],
+    fixes: [],
+  },
   {
     version: "0.11.2",
     date: "2026-11-30",
@@ -119,41 +150,5 @@ export const RELEASES: Release[] = [
       },
     ],
     fixes: [],
-  },
-  {
-    version: "0.10.0",
-    date: "2026-11-29",
-    items: [
-      {
-        image: opening,
-        title: { en: "Now called Ferlo, with a new opening", pt: "Agora se chama Ferlo, com uma abertura nova" },
-        text: {
-          en: "The app has a new name, a new icon and a short journey when you open it: the Earth, a road, and your mascot landing with the others behind it. A click skips it.",
-          pt: "O app tem nome novo, ícone novo e uma viagem curta ao abrir: a Terra, uma estrada, e o seu mascote chegando com os outros atrás. Um clique pula.",
-        },
-      },
-      {
-        image: personalization,
-        title: { en: "Personalization", pt: "Personalização" },
-        text: {
-          en: "A new page in Settings: nine new mascots, the main color, the Sticker's body and its bandana. The island stays black and each notice keeps its color.",
-          pt: "Uma página nova nos Ajustes: nove mascotes novos, a cor principal, o corpo da Figurinha e a bandana. A ilha continua preta e cada aviso mantém a sua cor.",
-        },
-      },
-      {
-        image: agents,
-        title: { en: "An icon for each agent", pt: "Um ícone para cada agente" },
-        text: {
-          en: "In place of the initials, each agent has a small drawing on its color; its name shows when you point at it.",
-          pt: "No lugar da sigla, cada agente tem um desenho pequeno na cor dele; o nome aparece ao apontar.",
-        },
-      },
-    ],
-    fixes: [
-      {
-        en: "A downloaded update waits in a file, not in memory, and its signature is checked again before it installs.",
-        pt: "A atualização baixada espera em um arquivo, não na memória, e a assinatura é conferida de novo antes de instalar.",
-      },
-    ],
   },
 ];

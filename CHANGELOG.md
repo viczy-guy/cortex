@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-11-30
+
 ### Added
 - **Mode, model and effort in the box, as in Claude Code's own menus**
   (#219). The mode, on the right under the field: Claude Code in **Manual**
