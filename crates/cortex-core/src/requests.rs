@@ -23,6 +23,11 @@ pub const MAX_LOG: usize = 100;
 pub const MAX_CHATS: usize = 10;
 pub const MAX_CHAT_MESSAGES: usize = 50;
 pub const MAX_CHAT_NAME: usize = 60;
+/// The saved file at most: below what the app reads back at launch, so a
+/// file it writes is never one it cannot read.
+pub const MAX_SAVED_BYTES: usize = 12 << 20;
+/// Folders kept for the box's menu, newest first.
+pub const MAX_RECENT_FOLDERS: usize = 8;
 /// An answer kept, in characters.
 pub const MAX_ANSWER_CHARS: usize = 20_000;
 /// Files kept per request.
@@ -879,6 +884,20 @@ impl Record {
         self.chat.as_deref().unwrap_or(&self.id)
     }
 
+    /// The first request of its conversation, which names it.
+    pub fn starts_chat(&self) -> bool {
+        self.chat_id() == self.id
+    }
+
+    /// The same request with its prompt and answer cut at `max` characters:
+    /// what the island needs of an older message, every time it is told.
+    pub fn shortened(&self, max: usize) -> Record {
+        let mut short = self.clone();
+        short.prompt = cap(&self.prompt, max);
+        short.answer = cap(&self.answer, max);
+        short
+    }
+
     /// The reviewer runs after a Claude Code request that went through and
     /// changed files, when it was on (ADR 0006, 12). Never after a plan: its
     /// only file is the plan itself, in Claude Code's own folder (#219).
@@ -1125,6 +1144,10 @@ pub struct Saved {
     /// The conversations you renamed (#225): conversation id, name.
     #[serde(default)]
     pub names: BTreeMap<String, String>,
+    /// The folders asked in last, newest first: the box's menu, which
+    /// outlives the conversations dropped.
+    #[serde(default)]
+    pub recent: Vec<String>,
 }
 
 /// Lenient: a broken entry is dropped, the rest kept. A request still
@@ -1202,6 +1225,39 @@ pub fn saved_from_json(text: &str, now_ms: u64) -> Saved {
             record.chat = None;
         }
     }
+    // Before conversations, "Reply" left requests of the same session apart:
+    // they are one conversation, so going on with either joins the same one.
+    let mut sessions: Vec<(Agent, String, String, String)> = Vec::new();
+    for record in &mut log {
+        let Some(session) = record.session.clone() else {
+            continue;
+        };
+        let known = sessions
+            .iter()
+            .find(|(a, f, s, _)| *a == record.agent && *f == record.folder && *s == session)
+            .map(|(_, _, _, chat)| chat.clone());
+        match known {
+            Some(chat) if record.chat.is_none() && chat != record.id => record.chat = Some(chat),
+            Some(_) => {}
+            None => sessions.push((
+                record.agent,
+                record.folder.clone(),
+                session,
+                record.chat_id().to_owned(),
+            )),
+        }
+    }
+    let mut recent: Vec<String> = value
+        .get("recent")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|f| !f.is_empty())
+        .map(str::to_owned)
+        .collect();
+    recent.dedup();
+    recent.truncate(MAX_RECENT_FOLDERS);
     let names = value
         .get("names")
         .and_then(Value::as_object)
@@ -1216,19 +1272,30 @@ pub fn saved_from_json(text: &str, now_ms: u64) -> Saved {
         last,
         reviewer,
         names,
+        recent,
     }
 }
 
 pub fn saved_to_json(saved: &Saved) -> String {
+    json_within(saved, MAX_SAVED_BYTES)
+}
+
+/// The saved file, its oldest requests going first until it fits in
+/// `max` bytes (never the newest one): a file cut short at launch would lose
+/// the trusted folders and the reviewer's settings with it.
+fn json_within(saved: &Saved, max: usize) -> String {
     let skip = saved.log.len().saturating_sub(MAX_LOG);
-    let trimmed = Saved {
+    let mut trimmed = Saved {
         log: saved.log[skip..].to_vec(),
-        trusted: saved.trusted.clone(),
-        last: saved.last.clone(),
-        reviewer: saved.reviewer.clone(),
-        names: saved.names.clone(),
+        ..saved.clone()
     };
-    serde_json::to_string_pretty(&trimmed).unwrap_or_else(|_| "{}".into())
+    loop {
+        let text = serde_json::to_string_pretty(&trimmed).unwrap_or_else(|_| "{}".into());
+        if text.len() <= max || trimmed.log.len() <= 1 {
+            return text;
+        }
+        trimmed.log.remove(0);
+    }
 }
 
 impl Saved {
@@ -1253,14 +1320,20 @@ impl Saved {
                 .filter(|r| r.chat_id() == chat)
                 .count()
                 .saturating_sub(MAX_CHAT_MESSAGES);
+            // Its first request stays: it names the conversation.
             self.log.retain(|r| {
-                let drop = extra > 0 && r.chat_id() == chat && ended(r);
+                let drop = extra > 0 && r.chat_id() == chat && !r.starts_chat() && ended(r);
                 extra -= usize::from(drop);
                 !drop
             });
         }
         while self.log.len() > MAX_LOG {
-            match self.log.iter().position(ended) {
+            let next = self
+                .log
+                .iter()
+                .position(|r| ended(r) && !r.starts_chat())
+                .or_else(|| self.log.iter().position(ended));
+            match next {
                 Some(at) => {
                     self.log.remove(at);
                 }
@@ -1322,15 +1395,23 @@ impl Saved {
         self.trusted.drain(..skip);
     }
 
+    /// A request asked in `folder`: first in the box's menu.
+    pub fn note_folder(&mut self, folder: &str) {
+        self.recent.retain(|f| f != folder);
+        self.recent.insert(0, folder.to_owned());
+        self.recent.truncate(MAX_RECENT_FOLDERS);
+    }
+
     /// The folders asked from last, newest first, each once.
     pub fn recent_folders(&self, max: usize) -> Vec<String> {
         let mut folders: Vec<String> = Vec::new();
-        for record in self.log.iter().rev() {
+        let from_log = self.log.iter().rev().map(|r| &r.folder);
+        for folder in self.recent.iter().chain(from_log) {
             if folders.len() == max {
                 break;
             }
-            if !folders.contains(&record.folder) {
-                folders.push(record.folder.clone());
+            if !folders.contains(folder) {
+                folders.push(folder.clone());
             }
         }
         folders
@@ -1372,18 +1453,26 @@ pub struct Chat {
     pub folder: String,
     /// Its requests' ids, oldest first.
     pub records: Vec<String>,
+    /// One of its requests is still waiting or running: one message at a time.
+    pub busy: bool,
+    /// The session to go on with: the newest request's that has one.
+    pub session: Option<String>,
 }
 
-/// The `max` newest conversations, newest first.
+/// The `max` newest conversations, newest first, and any older one still
+/// going, so its Stop stays in sight.
 pub fn chats(saved: &Saved, max: usize) -> Vec<Chat> {
     chat_order(&saved.log)
         .into_iter()
-        .take(max)
-        .filter_map(|id| {
+        .enumerate()
+        .filter(|(at, id)| *at < max || saved.chat_busy(id))
+        .filter_map(|(_, id)| {
             let records: Vec<&Record> = saved.log.iter().filter(|r| r.chat_id() == id).collect();
             let first = records.first()?;
             let named = saved.names.get(&id);
             Some(Chat {
+                busy: records.iter().any(|r| !r.state.is_over()),
+                session: records.iter().rev().find_map(|r| r.session.clone()),
                 name: named
                     .cloned()
                     .unwrap_or_else(|| first_line(&first.prompt, MAX_CHAT_NAME)),
@@ -2430,12 +2519,63 @@ mod tests {
         }
         long.trim();
         assert_eq!(long.log.len(), MAX_CHAT_MESSAGES);
-        // The oldest go: the first request among them.
-        assert!(long.log.iter().all(|r| r.id != new_id(2)));
+        // The oldest go, but not the first request: it names the conversation.
+        assert_eq!(long.log[0].id, new_id(2));
+        assert!(long.log.iter().all(|r| r.id != new_id(3)));
         assert_eq!(
             long.log.last().unwrap().id,
             new_id(2 + MAX_CHAT_MESSAGES as u128 + 5)
         );
+    }
+
+    #[test]
+    fn a_conversation_still_going_stays_listed_and_tells_its_session() {
+        let mut saved = Saved::default();
+        let mut old = done_in(1, None);
+        old.state = RunState::Running;
+        saved.log.push(old);
+        for i in 2..(2 + MAX_CHATS as u128) {
+            let mut done = done_in(i, None);
+            done.session = Some(format!("s-{i}"));
+            saved.log.push(done);
+        }
+        let list = chats(&saved, MAX_CHATS);
+        assert_eq!(list.len(), MAX_CHATS + 1);
+        let last = list.last().unwrap();
+        assert_eq!(
+            (last.id.as_str(), last.busy, last.session.as_deref()),
+            (new_id(1).as_str(), true, None)
+        );
+        assert_eq!(list[0].session.as_deref(), Some("s-11"));
+        assert!(!list[0].busy);
+        // An older message, as the island is told it.
+        let mut long = done_in(1, None);
+        long.answer = "a".repeat(50);
+        assert_eq!(long.shortened(10).answer.chars().count(), 10);
+    }
+
+    #[test]
+    fn the_saved_file_always_fits_what_launch_reads() {
+        let mut saved = Saved::default();
+        for i in 0..20u128 {
+            let mut record = done_in(i, None);
+            record.answer = "x".repeat(1000);
+            saved.log.push(record);
+        }
+        let text = json_within(&saved, 8000);
+        assert!(text.len() <= 8000);
+        let back = saved_from_json(&text, 0);
+        // The newest stay; the oldest went.
+        assert_eq!(back.log.last().unwrap().id, new_id(19));
+        assert!(back.log.len() < 20);
+        // The box's folders outlive the conversations dropped.
+        saved.note_folder("/a");
+        saved.note_folder("/b");
+        saved.note_folder("/a");
+        assert_eq!(saved.recent, ["/a", "/b"]);
+        assert_eq!(saved.recent_folders(3), ["/a", "/b", "/w"]);
+        let back = saved_from_json(&saved_to_json(&saved), 0);
+        assert_eq!(back.recent, ["/a", "/b"]);
     }
 
     #[test]
@@ -2488,8 +2628,9 @@ mod tests {
         );
 
         assert!(saved.rename(&new_id(1), "  Projeto \u{7} do\n Ferlo  "));
+        // One asked for, and the one still going.
         let list = chats(&saved, 1);
-        assert_eq!(list.len(), 1);
+        assert_eq!(list.len(), 2);
         assert_eq!(chats(&saved, MAX_CHATS)[1].name, "Projeto do Ferlo");
         assert!(chats(&saved, MAX_CHATS)[1].named);
         // Empty: back to its first message.
@@ -2692,5 +2833,24 @@ mod tests {
         assert_eq!(saved.log[0].chat, None);
         assert_eq!(saved.names.len(), 1);
         assert_eq!(saved.names.get(ID).map(String::as_str), Some("Two lines"));
+        // Before conversations, a "Reply" kept the session: the two are one now.
+        let a = new_id(1);
+        let b = new_id(2);
+        let c = new_id(3);
+        let replied = format!(
+            r#"{{"log":[
+              {{"id":"{a}","agent":"claude-code","folder":"/w","prompt":"x","started_ms":0,"state":"done","session":"s-1"}},
+              {{"id":"{b}","agent":"claude-code","folder":"/w","prompt":"y","started_ms":1,"state":"done","session":"s-1"}},
+              {{"id":"{c}","agent":"codex","folder":"/w","prompt":"z","started_ms":2,"state":"done","session":"s-1"}}]}}"#
+        );
+        let saved = saved_from_json(&replied, 0);
+        assert_eq!(
+            saved.log.iter().map(Record::chat_id).collect::<Vec<_>>(),
+            [a.as_str(), a.as_str(), c.as_str()]
+        );
+        assert_eq!(
+            saved.chat_of_session(Agent::ClaudeCode, "/w", "s-1"),
+            Some(a)
+        );
     }
 }

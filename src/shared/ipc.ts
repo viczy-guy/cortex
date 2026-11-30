@@ -306,6 +306,10 @@ export interface RequestChat {
   folder: string;
   /** Its requests' ids, oldest first. */
   records: string[];
+  /** One of its requests is still waiting or running: one message at a time. */
+  busy: boolean;
+  /** The session to go on with: the newest request's that has one. */
+  session: string | null;
 }
 export interface RequestsView {
   /** The requests of the conversations shown, newest first. */

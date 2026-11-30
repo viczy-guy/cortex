@@ -29,16 +29,6 @@ export const chatOf = (id: string): RequestChat | undefined => view?.chats.find(
 export const chatRecords = (chat: RequestChat): RequestRecord[] =>
   chat.records.map((id) => requestById(id)).filter((r): r is RequestRecord => r !== undefined);
 
-/** The session to go on with: the newest request that has one. */
-export const chatSession = (chat: RequestChat): string | null =>
-  chatRecords(chat).reverse().find((r) => r.session)?.session ?? null;
-
-/** Its newest request is still waiting or running: one message at a time. */
-export const chatBusy = (chat: RequestChat): boolean => {
-  const latest = chatRecords(chat).at(-1);
-  return latest?.state === "waiting" || latest?.state === "running";
-};
-
 /** Words for what Ferlo itself reports; anything else is the CLI's own. */
 export function failureText(record: RequestRecord): string {
   switch (record.error) {
@@ -149,7 +139,7 @@ function chatBody(chat: RequestChat, records: RequestRecord[], everything: boole
   const buttons = el("div", "actions");
   if (latest && (latest.state === "waiting" || latest.state === "running")) {
     buttons.append(button("btn-deny", t("req.stop"), () => actions.stop(latest.id)));
-  } else if (latest && chatSession(chat)) {
+  } else if (latest && chat.session) {
     // A plan done: carrying it out is the next step (#219). Only Claude Code
     // writes one; the Codex's Plan is its sandbox read-only.
     if (latest.agent === "claude-code" && latest.mode === "plan" && latest.state === "done") buttons.append(button("btn-allow", t("req.runPlan"), () => actions.runPlan(latest)));
@@ -274,6 +264,12 @@ async function copy(text: string): Promise<void> {
   }
 }
 
+/** A notice's detail: which conversation, then what to know, on one line. */
+function named(record: RequestRecord, what: string): string {
+  const name = chatOf(record.id)?.name;
+  return firstLine(name ? `${name} · ${what}` : what, 80);
+}
+
 /** The reviewer found something: blue, once. */
 export function reviewNotice(record: RequestRecord): ViewNotice | null {
   const review = record.review;
@@ -283,7 +279,7 @@ export function reviewNotice(record: RequestRecord): ViewNotice | null {
     key: `request-review:${record.id}`,
     tone: "blue",
     say: t("req.review.found", name, review.points.length),
-    detail: chatOf(record.id)?.name ?? firstLine(review.points[0]?.text ?? "", 80),
+    detail: named(record, review.points[0]?.text ?? ""),
     again: make,
   });
   return make();
@@ -296,7 +292,7 @@ export function doneNotice(record: RequestRecord): ViewNotice | null {
     key: `request:${record.id}`,
     tone: record.state === "done" ? "green" : "red",
     say: t(record.state === "done" ? "req.say.done" : "req.say.failed", agentName(record.agent)),
-    detail: chatOf(record.id)?.name ?? (record.state === "done" ? firstLine(record.answer, 80) || shortFolder(record.folder) : failureText(record)),
+    detail: record.state === "done" ? chatOf(record.id)?.name ?? (firstLine(record.answer, 80) || shortFolder(record.folder)) : named(record, failureText(record)),
     again: make,
   });
   return make();

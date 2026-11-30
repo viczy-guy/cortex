@@ -14,7 +14,7 @@ import { button, el } from "../shared/dom";
 import { t } from "../shared/i18n";
 import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestChat, type RequestMode, type RequestsView, type Reviewer } from "../shared/ipc";
 import { agentGlyph, agentName } from "./notch";
-import { chatBusy, chatRecords, chatSession } from "./requests";
+import { chatRecords } from "./requests";
 import { blurTerminal, endTerminal, startTerminal, terminalDrawn, terminalError, terminalFocused, terminalHost, terminalState } from "./terminal";
 
 type Who = RequestAgent | "terminal";
@@ -170,6 +170,10 @@ export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?
   else if (picked) {
     // The click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
     if (picked === "terminal" && terminalState() === "off") startTerminal(rerender);
+    if (picked !== state.who) {
+      state.chatPick = null;
+      state.fresh = false;
+    }
     state.who = picked;
     state.chosen = true;
   }
@@ -475,6 +479,8 @@ function reviewerBadge(view: RequestsView): HTMLElement {
 function pick(who: Who): void {
   // A click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
   if (who === "terminal" && terminalState() === "off") startTerminal(rerender);
+  // Another agent: its own newest conversation (#225); the same one keeps yours.
+  const other = who !== state.who;
   state.who = who;
   state.chosen = true;
   state.menu = null;
@@ -487,9 +493,10 @@ function pick(who: Who): void {
     state.rowShown = false;
     focus = area ? { start: area.selectionStart, end: area.selectionEnd } : { start: state.draft.length, end: state.draft.length };
   }
-  // Another agent: its own newest conversation (#225).
-  state.chatPick = null;
-  state.fresh = false;
+  if (other) {
+    state.chatPick = null;
+    state.fresh = false;
+  }
   rerender();
 }
 
@@ -856,12 +863,12 @@ function setFolder(folder: string): void {
   state.folder = folder;
 }
 
-/** The conversation the box goes on with (#225): the one you picked, else the agent's newest that can go on; none after "+ New conversation". */
+/** The conversation the box goes on with (#225): the one you picked, else the agent's newest; none after "+ New conversation". One with no session yet is still it while it runs (one message at a time), not once it failed without one. */
 function currentChat(view: RequestsView | null): RequestChat | null {
   if (state.fresh || state.who === "terminal" || !view) return null;
-  const picked = state.chatPick ? view.chats.find((c) => c.id === state.chatPick) : undefined;
-  const chat = picked ?? view.chats.find((c) => c.agent === state.who);
-  return chat && chat.agent === state.who && chatSession(chat) ? chat : null;
+  const mine = view.chats.filter((c) => c.agent === state.who);
+  const chat = mine.find((c) => c.id === state.chatPick) ?? mine[0];
+  return chat && (chat.session || chat.busy) ? chat : null;
 }
 
 /** Over the field: the conversation you are in, or that the next message starts one. */
@@ -878,7 +885,7 @@ function chatLine(view: RequestsView | null): HTMLElement | null {
       line.append(edit);
     }
     const count = chatRecords(chat).length;
-    line.append(el("span", "ask-chat-n", `· ${chatBusy(chat) ? t("chat.answering") : t("chat.messages", count)}`));
+    line.append(el("span", "ask-chat-n", `· ${chat.busy ? t("chat.answering") : t("chat.messages", count)}`));
     line.append(button("btn-neutral ask-chat-new", t("chat.new"), () => {
       state.fresh = true;
       state.chatPick = null;
@@ -906,11 +913,11 @@ function chatLine(view: RequestsView | null): HTMLElement | null {
 }
 
 /** Renaming a conversation (#225), in the box or its row: one field across redraws, the keys taken while you type. */
-let renaming: { chat: string; input: HTMLInputElement; before: string; ownKeys: boolean; select: boolean } | null = null;
+let renaming: { chat: string; input: HTMLInputElement; before: string; ownKeys: boolean; select: boolean; done?: () => void } | null = null;
 
 export const renamingChat = (): string | null => renaming?.chat ?? null;
 
-export function startRename(chat: RequestChat): void {
+export function startRename(chat: RequestChat, done?: () => void): void {
   if (renaming) finishRename(false);
   const input = document.createElement("input");
   input.className = "chat-rename-input";
@@ -933,9 +940,17 @@ export function startRename(chat: RequestChat): void {
     // A redraw detaches it: only a blur with it still drawn is a click elsewhere.
     if (input.isConnected && document.activeElement !== input) finishRename(false);
   });
+  // A character being composed (an accent) is not cut by a redraw, as in the box's field.
+  input.addEventListener("compositionstart", () => {
+    state.composing = true;
+  });
+  input.addEventListener("compositionend", () => {
+    state.composing = false;
+    rerender();
+  });
   const ownKeys = !state.keysTaken;
   if (ownKeys) void api.islandKeys(true).catch(() => { /* Typing then needs a click in the field. */ });
-  renaming = { chat: chat.id, input, before: chat.name, ownKeys, select: true };
+  renaming = { chat: chat.id, input, before: chat.name, ownKeys, select: true, done };
   rerender();
 }
 
@@ -943,9 +958,11 @@ function finishRename(save: boolean): void {
   const done = renaming;
   if (!done) return;
   renaming = null;
+  state.composing = false;
   const name = done.input.value.trim();
   if (save && name !== done.before) void api.requestsRename(done.chat, name).catch(() => { /* The old name stays. */ });
   if (done.ownKeys && !state.keysTaken) void api.islandKeys(false).catch(() => { /* The keyboard comes back with the next click elsewhere. */ });
+  done.done?.();
   rerender();
 }
 
@@ -961,7 +978,8 @@ export function renameDrawn(): void {
   if (!renaming) return;
   const input = renaming.input;
   if (!input.isConnected) {
-    finishRename(false);
+    // After this draw, not inside it: ending redraws the island.
+    queueMicrotask(() => finishRename(false));
     return;
   }
   if (document.activeElement !== input) input.focus({ preventScroll: true });
@@ -985,7 +1003,7 @@ async function submit(): Promise<void> {
   const model = chosenModel(lastView, agent);
   const chat = currentChat(lastView);
   // One message at a time in a conversation: the box says so before trying.
-  if (chat && chatBusy(chat)) {
+  if (chat?.busy) {
     state.error = "chat-busy";
     rerender();
     return;
@@ -998,7 +1016,7 @@ async function submit(): Promise<void> {
     ultracode: ultracodeOn(lastView, agent),
     folder: chat?.folder ?? state.folder,
     prompt,
-    resume: chat ? chatSession(chat) : null,
+    resume: chat?.session ?? null,
   });
 }
 

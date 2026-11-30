@@ -54,7 +54,7 @@ import { livelyMascot, onGaze, poke, react, setBusy, setLively } from "./lively"
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./reviews";
-import { chatBusy, chatOf, chatRows, chatSession, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./requests";
+import { chatOf, chatRows, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./requests";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
@@ -971,6 +971,7 @@ function render(): void {
     });
     folded = foldedKey();
     root.replaceChildren(top);
+    renameDrawn();
     root.classList.toggle("island--fan", fanOpen());
     if (fanOpen()) root.append(fanNode(requestsView(), (picked) => openBox(picked)));
     // Hovered, the bar is at least as tall as the pill: the pointer that came in stays in (#183).
@@ -1098,7 +1099,7 @@ function openBox(picked?: FanPick): void {
 /** "Go on here" on a conversation: the box again, in it; "Ask to fix" fills it with the reviewer's points. */
 function replyTo(record: RequestRecord, draft?: string, mode?: RequestMode): void {
   const chat = chatOf(record.id);
-  if (!chat || !chatSession(chat)) return;
+  if (!chat?.session) return;
   openAsk({ chat: chat.id, agent: chat.agent, folder: chat.folder }, draft, undefined, mode);
   if (!pinned) pinnedByBox = true;
   setPinned(true);
@@ -1355,7 +1356,7 @@ function panelContent(): HTMLElement[] {
       id === "reviews" ? reviewCount > 0 : id === "atlantis" ? cards.length > 0 : id === "requests" ? chats.length > 0 : true;
     const shown: Tab = tab && has(tab) ? tab : notices.length > 0 ? "notices" : reviewCount > 0 ? "reviews" : chats.length > 0 ? "requests" : "atlantis";
     const runs = cards.filter((w) => running(w.pull.plan)).length;
-    const going = chats.filter(chatBusy).length;
+    const going = chats.filter((c) => c.busy).length;
     const counts = {
       notices: notices.length,
       reviews: reviewCount > 0 ? reviewCount : null,
@@ -1385,9 +1386,12 @@ function panelContent(): HTMLElement[] {
           if (record) replyTo(record);
         },
         rename: (chat) => {
-          // Typing a name keeps the island open, as the box does.
+          // Typing a name keeps the island open, as the box does, until it ends.
+          const pinnedBefore = pinned;
           setPinned(true);
-          startRename(chat);
+          startRename(chat, () => {
+            if (!pinnedBefore && !askOpen()) setPinned(false);
+          });
         },
         earlier: (id) => {
           chatsAll.add(id);

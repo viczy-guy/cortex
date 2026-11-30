@@ -35,6 +35,10 @@ pub const REVIEW_EVENT: &str = "cortex://request-review";
 const REVIEW_WAIT: Duration = Duration::from_secs(5 * 60);
 
 const FOLDERS: usize = 8;
+/// The newest requests the island gets whole; older messages come shortened,
+/// since the view is sent again every few hundred milliseconds while one runs.
+const WHOLE: usize = 10;
+const SHORT_TEXT: usize = 1500;
 /// Every model Codex lists (#219: all of them, you pick).
 const CODEX_MODELS: usize = 30;
 /// Claude Code's menu answers in a second or two: never waited on beyond.
@@ -191,7 +195,14 @@ impl RequestsState {
                 .iter()
                 .rev()
                 .filter(|r| chats.iter().any(|c| c.id == r.chat_id()))
-                .cloned()
+                .enumerate()
+                .map(|(at, r)| {
+                    if at < WHOLE {
+                        r.clone()
+                    } else {
+                        r.shortened(SHORT_TEXT)
+                    }
+                })
                 .collect(),
             chats,
             agents,
@@ -415,6 +426,7 @@ pub fn requests_start(
         let last = &mut inner.saved.last;
         last.remember(agent, &model, mode, &effort);
         last.folder = Some(folder.clone());
+        inner.saved.note_folder(&folder);
         inner.queue.push_back(Job {
             id: id.clone(),
             agent,
