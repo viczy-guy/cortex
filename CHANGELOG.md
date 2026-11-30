@@ -13,10 +13,11 @@ follows [Semantic Versioning](https://semver.org).
   (#219). The mode, on the right under the field: Claude Code in **Manual**
   (as before), **Edit automatically**, **Plan** or **Auto**; the Codex in
   **Edit automatically** (as before), **Plan** or **Auto**. A Claude Code plan
-  done gets **Run the plan**, which goes on in Manual. The model menu is the agent's
-  own list, with each model's version and what it is for; under it, the
-  effort as dots and, for Claude Code, **Ultracode**. Each agent's last
-  model, mode and effort are remembered.
+  done gets **Run the plan**: the box opens in Manual with "Go ahead and carry
+  out the plan." in it, for your Enter. The model menu is the agent's own
+  list, with each model's version and what it is for; under it, the effort
+  as dots and, when your Claude Code offers it, **Ultracode**. Each agent's
+  last model, mode and effort are remembered; Ultracode is not.
 - **A grip to make the open island larger** (#221): the two strokes in its
   corner; drag them and the island grows wider and taller, with more room
   for answers, the terminal and cards. The size is kept; a double click puts

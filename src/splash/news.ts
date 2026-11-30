@@ -41,16 +41,16 @@ export const RELEASES: Release[] = [
         image: modes,
         title: { en: "Mode, model and effort, as in Claude Code", pt: "Modo, modelo e esforço, como no Claude Code" },
         text: {
-          en: "Under the field, on the right, the mode: Manual, Edit automatically, Plan or Auto (the Codex has the last three). The model menu is the agent's own list, with the effort as dots and, for Claude Code, Ultracode. Each agent's last choice is remembered.",
-          pt: "Embaixo do campo, à direita, o modo: Manual, Editar sozinho, Planejar ou Automático (o Codex tem os três últimos). O menu de modelo é a lista do próprio agente, com o esforço em bolinhas e, no Claude Code, o Ultracode. A última escolha de cada agente fica guardada.",
+          en: "Under the field, on the right, the mode: Manual, Edit automatically, Plan or Auto (the Codex has the last three). The model menu is the agent's own list, with the effort as dots and, for Claude Code, Ultracode. Each agent's last model, mode and effort are remembered.",
+          pt: "Embaixo do campo, à direita, o modo: Manual, Editar sozinho, Planejar ou Automático (o Codex tem os três últimos). O menu de modelo é a lista do próprio agente, com o esforço em bolinhas e, no Claude Code, o Ultracode. O último modelo, modo e esforço de cada agente ficam guardados.",
         },
       },
       {
         image: plan,
         title: { en: "Plan first, then run it", pt: "Planeje antes, execute depois" },
         text: {
-          en: "In Plan, Claude Code only reads and writes a plan. Run the plan goes on with the same conversation, in Manual.",
-          pt: "No Planejar, o Claude Code só lê e escreve um plano. Executar o plano continua a mesma conversa, no Manual.",
+          en: "In Plan, Claude Code only reads and writes a plan. Run the plan opens the box in Manual, in the same conversation, with the request to carry it out: your Enter sends it.",
+          pt: "No Planejar, o Claude Code só lê e escreve um plano. Executar o plano abre a caixa no Manual, na mesma conversa, com o pedido para executá-lo: o seu Enter envia.",
         },
       },
       {
