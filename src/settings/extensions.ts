@@ -31,8 +31,7 @@ export function extensionsPage(page: HTMLElement): void {
     pick.dataset.who = id;
     return pick;
   });
-  const search = document.createElement("input");
-  search.className = "ext-search";
+  const search = el("input", "ext-search");
   search.type = "search";
   search.placeholder = t("ext.search");
   search.setAttribute("aria-label", t("ext.search"));

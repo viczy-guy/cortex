@@ -54,44 +54,53 @@ pub fn claude_extensions(initialize: &Value) -> Extensions {
         if name.is_empty() {
             continue;
         }
-        let about = about_of(
-            command
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or(""),
-        );
+        let raw = command
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         if command.get("builtin").and_then(Value::as_bool) == Some(true) {
             if out.builtin.len() < MAX_ITEMS {
                 out.builtin.push(cap(name, MAX_NAME));
             }
-        } else if let Some((plugin, skill)) = name.split_once(':') {
-            // A plugin's command says its plugin in brackets first: said once, above.
-            let raw = command
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            let about = about_of(raw.strip_prefix(&format!("({plugin})")).unwrap_or(raw));
-            let plugin = cap(plugin, MAX_NAME);
-            match out.plugins.iter().position(|p| p.name == plugin) {
-                Some(at) => {
-                    let known = &mut out.plugins[at];
-                    if known.skills.len() < MAX_ITEMS {
-                        known.skills.push(cap(skill, MAX_NAME));
-                    }
-                }
-                None if out.plugins.len() < MAX_ITEMS => out.plugins.push(Plugin {
-                    name: plugin,
-                    about,
-                    skills: vec![cap(skill, MAX_NAME)],
-                }),
-                None => {}
+            continue;
+        }
+        // A plugin's command is `plugin:skill`, its description starting with
+        // the plugin in brackets; another name with a colon (an MCP prompt, a
+        // folder's skill) is a skill.
+        let of_plugin = name
+            .split_once(':')
+            .filter(|(plugin, _)| !plugin.is_empty() && raw.starts_with(&format!("({plugin})")));
+        let Some((plugin, skill)) = of_plugin else {
+            if out.skills.len() < MAX_ITEMS {
+                out.skills.push(Item {
+                    name: cap(name, MAX_NAME),
+                    about: about_of(raw),
+                });
             }
-        } else if out.skills.len() < MAX_ITEMS {
-            out.skills.push(Item {
-                name: cap(name, MAX_NAME),
-                about,
-            });
+            continue;
+        };
+        let about = about_of(raw.strip_prefix(&format!("({plugin})")).unwrap_or(raw));
+        // What the plugin is for: the skill named as it says it; another
+        // skill's text would speak for the whole plugin.
+        let names_it = skill == plugin;
+        let plugin = cap(plugin, MAX_NAME);
+        match out.plugins.iter().position(|p| p.name == plugin) {
+            Some(at) => {
+                let known = &mut out.plugins[at];
+                if known.skills.len() < MAX_ITEMS {
+                    known.skills.push(cap(skill, MAX_NAME));
+                }
+                if names_it {
+                    known.about = about;
+                }
+            }
+            None if out.plugins.len() < MAX_ITEMS => out.plugins.push(Plugin {
+                name: plugin,
+                about: if names_it { about } else { String::new() },
+                skills: vec![cap(skill, MAX_NAME)],
+            }),
+            None => {}
         }
     }
     for agent in list("agents") {
@@ -160,7 +169,16 @@ pub fn skill_front_matter(text: &str) -> Option<Item> {
                 }
                 about = parts.join(" ");
             } else {
-                about = unquote(value);
+                // A plain value may go on over indented lines, or start under its key.
+                let mut parts = vec![unquote(value)];
+                while at < block.len()
+                    && (block[at].starts_with(' ') || block[at].starts_with('\t'))
+                    && !block[at].trim().is_empty()
+                {
+                    parts.push(block[at].trim().to_owned());
+                    at += 1;
+                }
+                about = parts.join(" ").trim().to_owned();
             }
         }
     }
@@ -205,19 +223,27 @@ pub fn codex_plugins(config: &str) -> Vec<(String, String)> {
                 open = Some(quote);
             }
         }
+        // A string opened here belongs to the table it is in.
         if open.is_some() {
-            current = None;
             continue;
         }
         let line = line.trim();
         if line.starts_with('[') {
             current = None;
-            let inner = line
-                .strip_prefix("[plugins.\"")
-                .and_then(|l| l.strip_suffix("\"]"))
+            // `[ plugins."name@market" ] # a comment`: what is between the brackets.
+            let Some(head) = line
+                .strip_prefix('[')
+                .and_then(|l| l.split_once(']'))
+                .map(|(inside, _)| inside.trim())
+            else {
+                continue;
+            };
+            let inner = head
+                .strip_prefix("plugins.\"")
+                .and_then(|l| l.strip_suffix('"'))
                 .or_else(|| {
-                    line.strip_prefix("[plugins.'")
-                        .and_then(|l| l.strip_suffix("']"))
+                    head.strip_prefix("plugins.'")
+                        .and_then(|l| l.strip_suffix('\''))
                 });
             let Some((name, market)) = inner.and_then(|i| i.split_once('@')) else {
                 continue;
@@ -227,7 +253,12 @@ pub fn codex_plugins(config: &str) -> Vec<(String, String)> {
                 current = Some(out.len() - 1);
             }
         } else if let Some(at) = current {
-            if let Some(value) = line.strip_prefix("enabled") {
+            // `enabled` itself, not `enabled_tools`.
+            let key = line.split_once('=').map(|(key, _)| key.trim());
+            if let Some(value) = line
+                .strip_prefix("enabled")
+                .filter(|_| key == Some("enabled"))
+            {
                 let value = value
                     .trim_start()
                     .strip_prefix('=')
@@ -390,5 +421,49 @@ env = { NOTE = """
             "Browser plugin"
         );
         assert_eq!(plugin_about("not json"), "");
+    }
+
+    #[test]
+    fn only_a_plugins_own_command_counts_as_its_and_its_namesake_says_what_it_is_for() {
+        let answer = serde_json::json!({
+            "commands": [
+                {"name": "kit:audit", "description": "(kit) Audits."},
+                {"name": "kit:kit", "description": "(kit) The kit itself."},
+                {"name": "github:pr", "description": "An MCP prompt"},
+                {"name": "solo:do", "description": "(solo) Does."}
+            ]
+        });
+        let ext = claude_extensions(&answer);
+        let kit = &ext.plugins[0];
+        assert_eq!(
+            (kit.name.as_str(), kit.about.as_str()),
+            ("kit", "The kit itself.")
+        );
+        assert_eq!(kit.skills, ["audit", "kit"]);
+        // No skill named as the plugin: no text speaks for all of it.
+        assert_eq!(ext.plugins[1].about, "");
+        assert_eq!(ext.skills[0].name, "github:pr");
+    }
+
+    #[test]
+    fn plain_descriptions_go_on_over_indented_lines() {
+        let under = "---\nname: x\ndescription:\n  Does a thing\n  across lines\n---";
+        assert_eq!(
+            skill_front_matter(under).unwrap().about,
+            "Does a thing across lines"
+        );
+        let wrapped = "---\nname: y\ndescription: Starts here\n  and ends here.\nother: z\n---";
+        assert_eq!(
+            skill_front_matter(wrapped).unwrap().about,
+            "Starts here and ends here."
+        );
+    }
+
+    #[test]
+    fn a_plugin_turned_off_stays_off_whatever_follows_its_enabled() {
+        let config = "[plugins.\"a@m\"]\nenabled = false\nenabled_tools = [\"x\"]\n\
+            [plugins.\"b@m\"]\nnote = \"\"\"\nhello\n\"\"\"\nenabled = false\n\
+            [ plugins.\"c@m\" ] # docs\n";
+        assert_eq!(codex_plugins(config), [("c".to_owned(), "m".to_owned())]);
     }
 }

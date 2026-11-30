@@ -256,8 +256,16 @@ pub fn claude_catalog(output: &str) -> Option<ClaudeCatalog> {
             .and_then(|v| v.pointer("/response/response").cloned())
     };
     let menu = answer("models")?;
+    // Its plugins, skills and subagents come in the same answer (#227), even
+    // without a model menu.
+    let extensions = crate::extensions::claude_extensions(&menu);
     let mut models: Vec<ModelInfo> = Vec::new();
-    for m in menu.get("models")?.as_array()? {
+    for m in menu
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let Some(value) = m.get("value").and_then(Value::as_str) else {
             continue;
         };
@@ -279,7 +287,7 @@ pub fn claude_catalog(output: &str) -> Option<ClaudeCatalog> {
             break;
         }
     }
-    if models.is_empty() {
+    if models.is_empty() && extensions == crate::extensions::Extensions::default() {
         return None;
     }
     let ultracode = answer("settings")
@@ -288,7 +296,7 @@ pub fn claude_catalog(output: &str) -> Option<ClaudeCatalog> {
     Some(ClaudeCatalog {
         models,
         ultracode,
-        extensions: crate::extensions::claude_extensions(&menu),
+        extensions,
     })
 }
 
@@ -2043,6 +2051,11 @@ mod tests {
         // A version without the menu: the aliases, from the app.
         assert_eq!(claude_catalog(output.lines().nth(1).unwrap()), None);
         assert_eq!(claude_catalog("not json"), None);
+        // Its plugins and skills without a model menu: kept, the box keeps its aliases.
+        let commands_only = r#"{"type":"control_response","response":{"request_id":"models","response":{"commands":[{"name":"docx","description":"Word"}]}}}"#;
+        let catalog = claude_catalog(commands_only).unwrap();
+        assert!(catalog.models.is_empty());
+        assert_eq!(catalog.extensions.skills[0].name, "docx");
         // What asks for it is two lines, each a control request.
         assert!(CLAUDE_CATALOG_ASK
             .lines()

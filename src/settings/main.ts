@@ -72,13 +72,19 @@ function page(id: PageId, name: string): HTMLElement {
 let extensionsWaiting = true;
 
 /** Settings → Skills and plugins (#227): read when shown (Claude Code asked again if it has not answered), and once its answer is on the way, when it comes. */
+let extensionsAsked = 0;
 async function loadExtensions(ask = false): Promise<void> {
+  // Several may be on the way (the page shown, the agents' event): only the
+  // last one asked is drawn, never an older answer over a newer one.
+  const turn = ++extensionsAsked;
   try {
     const view = await api.agentsExtensions(ask);
+    if (turn !== extensionsAsked) return;
     extensionsWaiting = view.claude_found && view.claude === null && view.claude_pending;
     renderExtensions(view);
   } catch {
-    /* The page says it is reading. */
+    // The page says it is reading; the agents' event does not ask again.
+    if (turn === extensionsAsked) extensionsWaiting = false;
   }
 }
 

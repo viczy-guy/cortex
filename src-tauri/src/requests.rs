@@ -218,7 +218,10 @@ impl RequestsState {
 /// else its aliases, as before #219.
 fn claude_menu(inner: &Inner, found: Option<&Path>) -> (Vec<ModelInfo>, bool) {
     match &inner.claude_catalog {
-        Some((path, Some(catalog))) if Some(path.as_path()) == found => {
+        // Its menu, when it gave one: an answer with only its plugins keeps the aliases.
+        Some((path, Some(catalog)))
+            if Some(path.as_path()) == found && !catalog.models.is_empty() =>
+        {
             (catalog.models.clone(), catalog.ultracode)
         }
         _ => {
