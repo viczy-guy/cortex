@@ -18,6 +18,9 @@ follows [Semantic Versioning](https://semver.org).
   reviewer reading turns in its color and shows what it found. In Settings →
   Personalization → Agents at work: Icon in a ring, Mascot at work, Light
   round the edge or Only the notices.
+- **Skills and plugins**, a page of Settings (#227): the plugins, skills and
+  subagents Claude Code and the Codex have, with what each is for and a
+  search. Only shown: Ferlo installs, removes and changes nothing.
 
 ## [0.11.3] - 2026-11-30
 

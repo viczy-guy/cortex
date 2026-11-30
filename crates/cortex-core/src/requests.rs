@@ -210,6 +210,8 @@ pub fn codex_models(catalog: &str, max: usize) -> Vec<ModelInfo> {
 pub struct ClaudeCatalog {
     pub models: Vec<ModelInfo>,
     pub ultracode: bool,
+    /// Its plugins, skills and subagents, from the same answer (#227).
+    pub extensions: crate::extensions::Extensions,
 }
 
 /// `claude -p` that only answers what it knows, on its control channel: no
@@ -283,7 +285,11 @@ pub fn claude_catalog(output: &str) -> Option<ClaudeCatalog> {
     let ultracode = answer("settings")
         .and_then(|s| s.pointer("/applied/ultracodeAvailable")?.as_bool())
         .unwrap_or(false);
-    Some(ClaudeCatalog { models, ultracode })
+    Some(ClaudeCatalog {
+        models,
+        ultracode,
+        extensions: crate::extensions::claude_extensions(&menu),
+    })
 }
 
 /// A request's id: the shape of a UUID, lower case, as `--session-id` takes

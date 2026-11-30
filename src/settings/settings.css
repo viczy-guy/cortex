@@ -209,3 +209,14 @@ h2 {
   white-space: pre-line;
 }
 .explain-text[hidden] { display: none; }
+
+/* Skills and plugins (#227). */
+.ext-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The groups, spaced as a page's. */
+.ext-list { display: flex; flex-direction: column; gap: 22px; }
+.ext-pick { flex-direction: row; padding: 7px 14px; }
+.ext-search { flex: 1; min-width: 180px; padding: 7px 10px; border: 1px solid var(--surface-border); border-radius: var(--radius-control, 8px); background: var(--surface-solid); color: var(--text); font: inherit; }
+.ext-chip { margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: var(--surface-raised-solid); color: var(--text-dim); font-size: 11px; font-weight: 600; }
+.ext-about { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ext-names { color: var(--text-dim); line-height: 1.6; overflow-wrap: anywhere; }
+.ext-all { align-self: flex-start; }

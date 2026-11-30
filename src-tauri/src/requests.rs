@@ -300,6 +300,13 @@ fn found_now() -> HashMap<Agent, Option<PathBuf>> {
 /// thread (`async`): a slow login shell must not freeze the island.
 #[tauri::command(async)]
 pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> RequestsView {
+    read_catalogs(&app, &state);
+    state.view()
+}
+
+/// The agents' menus, read once per CLI found, each on a thread of its own;
+/// the island is told when one comes.
+fn read_catalogs(app: &AppHandle, state: &RequestsState) {
     let found = found_now();
     let codex = found.get(&Agent::Codex).cloned().flatten();
     let claude = found.get(&Agent::ClaudeCode).cloned().flatten();
@@ -334,6 +341,7 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
         });
     }
     if let Some(claude) = read_claude {
+        let app = app.clone();
         std::thread::spawn(move || {
             let catalog = claude_catalog(&claude);
             if catalog.is_none() {
@@ -356,7 +364,26 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
             emit_view(&app);
         });
     }
-    state.view()
+}
+
+/// Claude Code's plugins, skills and subagents (#227), from the answer its
+/// models came in, asked for if it has not been; `None` until it comes. And
+/// whether Ferlo found each CLI.
+pub fn extensions_now(
+    app: &AppHandle,
+) -> (Option<cortex_core::extensions::Extensions>, bool, bool) {
+    let state = app.state::<RequestsState>();
+    read_catalogs(app, &state);
+    let inner = state.lock();
+    let claude = inner.found.get(&Agent::ClaudeCode).cloned().flatten();
+    let codex = inner.found.get(&Agent::Codex).is_some_and(Option::is_some);
+    let extensions = match (&inner.claude_catalog, &claude) {
+        (Some((asked, Some(catalog))), Some(found)) if asked == found => {
+            Some(catalog.extensions.clone())
+        }
+        _ => None,
+    };
+    (extensions, claude.is_some(), codex)
 }
 
 /// Start a request (ADR 0006): only from the island's box, only in a folder

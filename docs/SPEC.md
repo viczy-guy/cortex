@@ -461,6 +461,16 @@ invalid question among them. Anything else is left to the terminal.
   the field that it only reads and what it looks at (or that it is as it
   came), and what it misses to run (Claude Code not found); **Adjust…** opens
   Settings at its block.
+- **Skills and plugins** (#227), a page of Settings: what each agent has
+  installed, Claude Code or the Codex, with a search by name or what it does.
+  Claude Code: its plugins (each with its skills), your skills, its subagents
+  and, closed, its own commands, all from the answer its models came in (no
+  file of yours read, no model call). The Codex: your skills (the name and
+  description at the top of each `SKILL.md` in `~/.codex/skills`) and the
+  plugins its `config.toml` turns on (only those tables are read), each with
+  what its manifest says it is for and its skills. Only shown: Ferlo installs,
+  removes and changes nothing, and an item's settings are never shown. Files
+  are read within a size, and links are not followed.
 - **Explain** (#162): under an Atlantis plan that changes something, a button
   among the card's links asks Claude Code, with no tools, what the plan
   changes, what is risky and whether it can be undone, from the plan as Ferlo

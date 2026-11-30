@@ -6,6 +6,7 @@ mod autostart;
 mod away;
 mod displays;
 mod explain;
+mod extensions;
 mod files;
 mod gaze;
 mod github;
@@ -942,6 +943,7 @@ fn main() {
             prefs::look_set_opening,
             prefs::look_set_box_layout,
             prefs::look_set_working,
+            extensions::agents_extensions,
             prefs::language_set,
             gaze::island_gaze_origin,
             splash_done,

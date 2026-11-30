@@ -11,6 +11,7 @@ pub mod away;
 pub mod diff;
 pub mod event;
 pub mod explain;
+pub mod extensions;
 pub mod gaze;
 pub mod github;
 pub mod hooks;

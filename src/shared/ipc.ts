@@ -182,6 +182,31 @@ export interface IslandPrefs {
   /** How the closed island shows an agent at work (#226). */
   working: WorkingLook;
 }
+/** What an agent has installed (#227), by name and what for: only shown. */
+export interface ExtensionItem {
+  name: string;
+  about: string;
+}
+export interface ExtensionPlugin {
+  name: string;
+  about: string;
+  /** Its skills' names. */
+  skills: string[];
+}
+export interface AgentExtensions {
+  plugins: ExtensionPlugin[];
+  skills: ExtensionItem[];
+  agents: ExtensionItem[];
+  /** The commands that come with it (Claude Code's). */
+  builtin: string[];
+}
+export interface ExtensionsView {
+  /** `null` while Claude Code's answer has not come. */
+  claude: AgentExtensions | null;
+  claude_found: boolean;
+  codex: AgentExtensions;
+  codex_found: boolean;
+}
 /** The agent's icon in a turning ring, the mascot at work, a light round the edge, or only the notices. */
 export const WORKING_LOOKS = ["ring", "mascot", "light", "quiet"] as const;
 export type WorkingLook = (typeof WORKING_LOOKS)[number];
@@ -373,6 +398,8 @@ export const api = {
   lookSetOpening: (which: OpeningSwitch, enabled: boolean) => invoke<void>("look_set_opening", { which, enabled }),
   lookSetBoxLayout: (layout: BoxLayout) => invoke<void>("look_set_box_layout", { layout }),
   lookSetWorking: (look: WorkingLook) => invoke<void>("look_set_working", { look }),
+  /** Settings → Skills and plugins (#227). */
+  agentsExtensions: () => invoke<ExtensionsView>("agents_extensions"),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),
