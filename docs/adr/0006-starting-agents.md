@@ -139,11 +139,16 @@ which this record binds.
     them. It uses your subscription a second time.
 13. **The terminal inside Ferlo is your own shell, only on your click.** A
     click on its icon starts your login shell in a pseudo-terminal, in your
-    home folder, drawn in the island's box. What reaches it is what you type
+    home folder, drawn in the island's box (on Windows, PowerShell as Windows
+    ships it, by its full path). What reaches it is what you type
     or paste into it, and the terminal's own replies to your shell's
     questions about the screen; nothing that arrives (a hook event, GitHub, an
-    agent) can type in it, and it is not an agent, so it has no cards. It ends with its box, or with
-    Ferlo. Its two libraries were checked before they came in: `portable-pty`
+    agent) can type in it, and it is not an agent, so it has no cards. What
+    it prints goes only to the island. It ends on its "End" (a hang-up, then a
+    kill if it lingers), when the shell exits, or with Ferlo. The island
+    folding away (a click in another app folds it) only hides it: copying
+    something from another app must not end your shell (changed on 29/11,
+    while building it, from "it ends with its box"). Its two libraries were checked before they came in: `portable-pty`
     0.9.0 (from WezTerm) and `@xterm/xterm` 6.0.0 with `@xterm/addon-fit`
     0.11.0, exact versions. On Windows that library loads `conpty.dll` by its
     name: Ferlo first restricts where Windows may load libraries from, so a

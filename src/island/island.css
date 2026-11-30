@@ -1377,6 +1377,24 @@ body {
 .ask-resume-text { flex: 1; min-width: 0; overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
 .ask-soon { color: var(--text-dim); font-size: 12px; line-height: 1.45; }
 
+/* The terminal (#86, ADR 0006, 13): your shell in the box. */
+.ask-term-block { display: flex; flex-direction: column; gap: 6px; }
+.ask-term-open { align-self: flex-start; }
+.ask-term-bar { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 11px; }
+.ask-term-state { flex: 1; }
+.ask-term-bar .btn { padding: 2px 10px; font-size: 11px; }
+.ask-term {
+  height: 210px;
+  padding: 6px 4px 6px 8px;
+  border-radius: 7px;
+  background: var(--surface-solid);
+  overflow: hidden;
+}
+.ask-term-block.big .ask-term { height: 410px; }
+/* Taller, the panel lets it be: the island's window grows to 600 at most then. */
+.panel:has(.ask-term-block.big) { max-height: 560px; }
+.ask-term .xterm { height: 100%; }
+
 /* A request's card (#86): it waits 9 minutes, and has no terminal. */
 .card-from {
   padding: 0 6px;

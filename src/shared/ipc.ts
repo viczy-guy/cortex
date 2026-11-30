@@ -5,7 +5,7 @@
  * instead of the UI silently breaking.
  */
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 import type { Mascot } from "./mascots";
 
@@ -360,6 +360,18 @@ export const api = {
   requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
   /** "Explain" under a plan (#162), the run the card shows: refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
   explainPlan: (url: string, plannedAt: string) => invoke<Explanation>("explain_plan", { url, plannedAt }),
+  /** The terminal (#86, ADR 0006, 13): your shell starts; what it prints comes as bytes, its end as `{ exit }`. */
+  terminalOpen: (cols: number, rows: number, onOutput: (message: TerminalOutput) => void) => {
+    const output = new Channel<TerminalOutput>();
+    output.onmessage = onOutput;
+    return invoke<number>("terminal_open", { cols, rows, output });
+  },
+  /** Refused with `not-open`, `full` (the shell is not reading) or `invalid`. */
+  terminalWrite: (id: number, data: string) => invoke<void>("terminal_write", { id, data }),
+  terminalResize: (id: number, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
+  terminalClose: (id: number) => invoke<boolean>("terminal_close", { id }),
+  /** The island (re)started: a terminal it no longer shows ends. */
+  terminalReset: () => invoke<void>("terminal_reset"),
   /** The box or terminal is open: the island may take the keyboard (ADR 0006). */
   islandKeys: (on: boolean) => invoke<void>("island_keys", { on }),
 };
@@ -401,6 +413,8 @@ export interface AtlantisLive {
   since: string;
   url: string | null;
 }
+/** What the terminal sends: what the shell printed (bytes; a large piece may come as a list of numbers), or that it ended. */
+export type TerminalOutput = ArrayBuffer | number[] | { exit: number };
 /** Claude Code's three answers about a plan (#162), from `cortex_core::explain`. */
 export interface Explanation {
   changes: string;

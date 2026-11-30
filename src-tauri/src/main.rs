@@ -16,6 +16,7 @@ mod requests;
 mod rules;
 mod server;
 mod state;
+mod terminal;
 mod updates;
 
 #[cfg(target_os = "macos")]
@@ -876,6 +877,7 @@ fn main() {
         .manage(AppState::with_rules(rules::load()))
         .manage(requests::RequestsState::load())
         .manage(explain::ExplainState::default())
+        .manage(terminal::TerminalState::default())
         .manage(updates::UpdateState::new(prefs.updates))
         .manage(github::GithubState::new(prefs))
         .manage(Mutex::new(IslandPlacement {
@@ -947,6 +949,11 @@ fn main() {
             requests::requests_reviewer_on,
             requests::requests_dismiss_review,
             explain::explain_plan,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close,
+            terminal::terminal_reset,
             island_keys
         ])
         .setup(move |app| {
@@ -1071,9 +1078,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Cortex")
         .run(|app, event| {
-            // Requests asked from the island end with Ferlo (ADR 0006).
+            // Requests asked from the island, and the terminal, end with
+            // Ferlo (ADR 0006).
             if let tauri::RunEvent::Exit = event {
                 requests::stop_all(app);
+                terminal::stop_all(app);
             }
             // Opening Cortex while it runs: show Settings, and make sure the
             // island is really drawn (#115).

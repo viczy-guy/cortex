@@ -649,7 +649,7 @@ fn skip_line(reader: &mut impl BufRead) -> bool {
 }
 
 /// The thread's result if it ends within `wait`; else it is left behind.
-fn join_within<T>(handle: JoinHandle<T>, wait: Duration) -> Option<T> {
+pub(crate) fn join_within<T>(handle: JoinHandle<T>, wait: Duration) -> Option<T> {
     let started = Instant::now();
     while !handle.is_finished() {
         if started.elapsed() >= wait {
@@ -1058,7 +1058,7 @@ fn folder_of(raw: &str) -> Result<String, String> {
 
 /// Stop an agent and what it started: its process group on macOS and Linux
 /// (asked to end, or killed), its process tree on Windows.
-fn kill_tree(pid: u32, hard: bool) {
+pub(crate) fn kill_tree(pid: u32, hard: bool) {
     // 0 would be Ferlo's own group.
     if pid == 0 {
         return;

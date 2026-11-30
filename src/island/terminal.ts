@@ -1,0 +1,198 @@
+/**
+ * The terminal in the island's box (#86, ADR 0006, 13): your shell, drawn
+ * by xterm.js. It starts on your click and runs until your "End", its
+ * `exit`, or Ferlo quitting: the island folding away only hides it. One
+ * element across the island's redraws: each new box takes it in. Each
+ * shell gets a fresh xterm: nothing an older one printed can answer for it.
+ */
+
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { el } from "../shared/dom";
+import { api, type TerminalOutput } from "../shared/ipc";
+
+/** A paste goes to the shell in pieces of at most this many characters (3 bytes each at most: under Rust's 64 KiB). */
+const PIECE = 16_000;
+/** The shell has not read yet: what you typed waits this long before it is tried again. */
+const RETRY_MS = 50;
+
+type Status =
+  | { state: "off" }
+  /** Asked for: it starts once the box is drawn, at the box's size. */
+  | { state: "starting"; asked: boolean }
+  | { state: "on"; id: number }
+  | { state: "ended"; code: number }
+  | { state: "failed"; error: string };
+
+let status: Status = { state: "off" };
+let term: Terminal | null = null;
+let fit: FitAddon | null = null;
+let observer: ResizeObserver | null = null;
+let host: HTMLElement | null = null;
+/** Bumped by each start: what an older shell sends after it is not this one's. */
+let session = 0;
+/** Writes go one after the other: they reach the shell in the order typed. */
+let writes: Promise<unknown> = Promise.resolve();
+/** Typed (or the terminal's replies) while the shell starts: sent once it runs. */
+let early: string[] = [];
+let redraw: () => void = () => {
+  /* Set by the box. */
+};
+
+export const terminalState = (): Status["state"] => status.state;
+export const terminalError = (): string => (status.state === "failed" ? status.error : "");
+
+/** Your click: the shell starts once the box is drawn. */
+export function startTerminal(onChange: () => void): void {
+  redraw = onChange;
+  if (status.state === "starting" || status.state === "on") return;
+  dispose();
+  session += 1;
+  early = [];
+  status = { state: "starting", asked: false };
+}
+
+/** Your "End": the shell is hung up; the next click starts a new one. */
+export function endTerminal(): void {
+  if (status.state === "on") void api.terminalClose(status.id).catch(() => { /* It ends with Ferlo. */ });
+  session += 1;
+  early = [];
+  status = { state: "off" };
+  dispose();
+}
+
+/** The island folded: the keys leave the shell (it keeps running). */
+export function blurTerminal(): void {
+  term?.blur();
+}
+
+/** The element the box shows: the same one across redraws. */
+export function terminalHost(): HTMLElement {
+  host ??= el("div", "ask-term");
+  return host;
+}
+
+export const terminalFocused = (): boolean => host !== null && host.contains(document.activeElement);
+
+/** Called once the island drew: xterm opens in its element (it measures there), the shell starts at that size, the keys go to it. */
+export function terminalDrawn(takeFocus: boolean): void {
+  if (!host || !host.isConnected || status.state === "off" || status.state === "failed") return;
+  const xterm = term ?? open(host);
+  fit?.fit();
+  if (status.state === "starting" && !status.asked) {
+    status.asked = true;
+    const mine = session;
+    api.terminalOpen(xterm.cols, xterm.rows, (message) => {
+      if (mine === session) take(xterm, message);
+    }).then((id) => {
+      if (mine !== session) {
+        void api.terminalClose(id).catch(() => { /* It ends with Ferlo. */ });
+        return;
+      }
+      if (status.state === "starting") {
+        status = { state: "on", id };
+        // The box may have changed size while it started.
+        void api.terminalResize(id, xterm.cols, xterm.rows).catch(() => { /* The next size tries again. */ });
+        for (const data of early.splice(0)) send(data);
+      }
+      redraw();
+    }).catch((error: unknown) => {
+      if (mine !== session) return;
+      status = { state: "failed", error: String(error) };
+      redraw();
+    });
+  }
+  if (takeFocus) xterm.focus();
+}
+
+/** What the shell sent: its output (a large piece may come as a list of bytes), or its end. */
+function take(xterm: Terminal, message: TerminalOutput): void {
+  if (message instanceof ArrayBuffer) xterm.write(new Uint8Array(message));
+  else if (Array.isArray(message)) xterm.write(Uint8Array.from(message));
+  else if (typeof message === "object" && message !== null && "exit" in message) {
+    status = { state: "ended", code: Number(message.exit) };
+    redraw();
+  }
+}
+
+function open(node: HTMLElement): Terminal {
+  const css = getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string): string => css.getPropertyValue(name).trim() || fallback;
+  const xterm = new Terminal({
+    fontFamily: token("--font-mono", "monospace"),
+    fontSize: 11.5,
+    lineHeight: 1.15,
+    cursorBlink: true,
+    scrollback: 3000,
+    theme: {
+      background: token("--surface-solid", "#111318"),
+      foreground: token("--text", "#ebeef5"),
+      cursor: token("--text", "#ebeef5"),
+      // The brand color, a third opaque (`#rrggbb` + alpha).
+      selectionBackground: `${token("--brand", "#5eead4")}4d`,
+    },
+  });
+  const fitting = new FitAddon();
+  xterm.loadAddon(fitting);
+  xterm.open(node);
+  xterm.onData((data) => {
+    for (const piece of pieces(data)) send(piece);
+  });
+  xterm.onResize(({ cols, rows }) => {
+    if (status.state === "on") void api.terminalResize(status.id, cols, rows).catch(() => { /* The next size tries again. */ });
+  });
+  observer = new ResizeObserver(() => fitting.fit());
+  observer.observe(node);
+  term = xterm;
+  fit = fitting;
+  return xterm;
+}
+
+/** The shell's xterm goes, with what it still had to print. */
+function dispose(): void {
+  observer?.disconnect();
+  observer = null;
+  term?.dispose();
+  term = null;
+  fit = null;
+  host?.replaceChildren();
+}
+
+/** A paste cut in pieces, never between the two halves of one character (an emoji). */
+function pieces(data: string): string[] {
+  const out: string[] = [];
+  for (let at = 0; at < data.length;) {
+    let end = Math.min(at + PIECE, data.length);
+    const last = data.charCodeAt(end - 1);
+    if (end < data.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    out.push(data.slice(at, end));
+    at = end;
+  }
+  return out;
+}
+
+/** One write after the one before. */
+function send(data: string): void {
+  if (status.state === "starting") {
+    early.push(data);
+    return;
+  }
+  if (status.state !== "on") return;
+  const id = status.id;
+  writes = writes.then(() => write(id, data));
+}
+
+/** The shell not reading yet: it waits and tries again, so nothing you typed or pasted is lost or cut; once that shell ended, what is left is dropped without a call. */
+async function write(id: number, data: string): Promise<void> {
+  for (;;) {
+    if (status.state !== "on" || status.id !== id) return;
+    try {
+      await api.terminalWrite(id, data);
+      return;
+    } catch (error) {
+      if (error !== "full") return;
+      await new Promise((resume) => window.setTimeout(resume, RETRY_MS));
+    }
+  }
+}
