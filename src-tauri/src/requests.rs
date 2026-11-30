@@ -218,7 +218,10 @@ impl RequestsState {
 /// else its aliases, as before #219.
 fn claude_menu(inner: &Inner, found: Option<&Path>) -> (Vec<ModelInfo>, bool) {
     match &inner.claude_catalog {
-        Some((path, Some(catalog))) if Some(path.as_path()) == found => {
+        // Its menu, when it gave one: an answer with only its plugins keeps the aliases.
+        Some((path, Some(catalog)))
+            if Some(path.as_path()) == found && !catalog.models.is_empty() =>
+        {
             (catalog.models.clone(), catalog.ultracode)
         }
         _ => {
@@ -300,6 +303,13 @@ fn found_now() -> HashMap<Agent, Option<PathBuf>> {
 /// thread (`async`): a slow login shell must not freeze the island.
 #[tauri::command(async)]
 pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> RequestsView {
+    read_catalogs(&app, &state);
+    state.view()
+}
+
+/// The agents' menus, read once per CLI found, each on a thread of its own;
+/// the island is told when one comes.
+fn read_catalogs(app: &AppHandle, state: &RequestsState) {
     let found = found_now();
     let codex = found.get(&Agent::Codex).cloned().flatten();
     let claude = found.get(&Agent::ClaudeCode).cloned().flatten();
@@ -334,6 +344,7 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
         });
     }
     if let Some(claude) = read_claude {
+        let app = app.clone();
         std::thread::spawn(move || {
             let catalog = claude_catalog(&claude);
             if catalog.is_none() {
@@ -356,7 +367,40 @@ pub fn requests_view(app: AppHandle, state: State<'_, RequestsState>) -> Request
             emit_view(&app);
         });
     }
-    state.view()
+}
+
+/// What Settings → Skills and plugins knows of the agents (#227).
+pub struct KnownExtensions {
+    pub claude: Option<cortex_core::extensions::Extensions>,
+    pub claude_found: bool,
+    /// Its answer is on the way.
+    pub claude_pending: bool,
+    pub codex_found: bool,
+}
+
+/// Claude Code's plugins, skills and subagents, from the answer its models
+/// came in; asked for when `ask` and it has not answered (a failed answer is
+/// asked again only so, never in a loop). And whether Ferlo found each CLI.
+pub fn extensions_now(app: &AppHandle, ask: bool) -> KnownExtensions {
+    let state = app.state::<RequestsState>();
+    if ask {
+        read_catalogs(app, &state);
+    }
+    let inner = state.lock();
+    let claude = inner.found.get(&Agent::ClaudeCode).cloned().flatten();
+    let (extensions, pending) = match (&inner.claude_catalog, &claude) {
+        (Some((asked, catalog)), Some(found)) if asked == found => (
+            catalog.as_ref().map(|c| c.extensions.clone()),
+            catalog.is_none(),
+        ),
+        _ => (None, false),
+    };
+    KnownExtensions {
+        claude: extensions,
+        claude_found: claude.is_some(),
+        claude_pending: pending,
+        codex_found: inner.found.get(&Agent::Codex).is_some_and(Option::is_some),
+    }
 }
 
 /// Start a request (ADR 0006): only from the island's box, only in a folder

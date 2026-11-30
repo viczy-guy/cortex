@@ -16,6 +16,7 @@ import { type Mascot, mascotName, MASCOTS, mascotSvg } from "../shared/mascots";
 import { alwaysScope } from "../shared/rules";
 import { playSound } from "../shared/sounds";
 import { renderCli, renderReviewer } from "./agents";
+import { extensionsPage, renderExtensions } from "./extensions";
 
 // The language first: every text below is drawn in it (#154).
 const shownLanguage: Language = (await api.islandPrefs().catch(() => null))?.language ?? "en";
@@ -26,7 +27,7 @@ document.title = t("nav.title");
 const nav = document.getElementById("settings-nav")!;
 nav.setAttribute("aria-label", t("nav.label"));
 const root = document.getElementById("settings")!;
-type PageId = "overview" | "agents" | "island" | "look" | "notices" | "github" | "general" | "about";
+type PageId = "overview" | "agents" | "skills" | "island" | "look" | "notices" | "github" | "general" | "about";
 const pages = new Map<PageId, { page: HTMLElement; item: HTMLButtonElement }>();
 let shownPage: PageId = "overview";
 
@@ -34,6 +35,7 @@ let shownPage: PageId = "overview";
 const ICONS: Record<PageId, string> = {
   overview: "M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z",
   agents: "M1.5 2.5h13v11h-13zM4.5 6.5l2 1.5-2 1.5M8.5 10h3",
+  skills: "M2.5 4.5h3a1.5 1.5 0 0 1 3 0h3v3a1.5 1.5 0 0 1 0 3v3h-3a1.5 1.5 0 0 0-3 0h-3v-3a1.5 1.5 0 0 0 0-3z",
   island: "M2 3h12v1.5a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3zM6.5 5.3v.1M9.5 5.3v.1M3 12h10",
   look: "M8 1.8c2.6 3 4.2 5.2 4.2 7.4a4.2 4.2 0 0 1-8.4 0c0-2.2 1.6-4.4 4.2-7.4zM6.2 9.6a1.9 1.9 0 0 0 1.6 1.7",
   notices: "M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.6 14a1.5 1.5 0 0 0 2.8 0",
@@ -66,7 +68,28 @@ function page(id: PageId, name: string): HTMLElement {
   return node;
 }
 
+/** Claude Code's list not come yet: asked again when the agents' view changes. */
+let extensionsWaiting = true;
+
+/** Settings → Skills and plugins (#227): read when shown (Claude Code asked again if it has not answered), and once its answer is on the way, when it comes. */
+let extensionsAsked = 0;
+async function loadExtensions(ask = false): Promise<void> {
+  // Several may be on the way (the page shown, the agents' event): only the
+  // last one asked is drawn, never an older answer over a newer one.
+  const turn = ++extensionsAsked;
+  try {
+    const view = await api.agentsExtensions(ask);
+    if (turn !== extensionsAsked) return;
+    extensionsWaiting = view.claude_found && view.claude === null && view.claude_pending;
+    renderExtensions(view);
+  } catch {
+    // The page says it is reading; the agents' event does not ask again.
+    if (turn === extensionsAsked) extensionsWaiting = false;
+  }
+}
+
 function show(id: PageId): void {
+  if (id === "skills") void loadExtensions(true);
   shownPage = id;
   for (const [key, { page, item }] of pages) {
     page.hidden = key !== id;
@@ -114,6 +137,9 @@ const cliBlock = block(agentsPage, t("block.cli"));
 const reviewerBlock = block(agentsPage, t("block.reviewer"));
 const createBlock = block(agentsPage, undefined, "card card-soon");
 const rulesBlock = block(agentsPage, t("block.rules"));
+// What each agent has installed (#227): only shown.
+const skillsPage = page("skills", t("nav.skills"));
+extensionsPage(skillsPage);
 const islandBlock = block(page("island", t("nav.island")));
 // Personalization (#194): what changes the app's face.
 const lookPage = page("look", t("nav.look"));
@@ -898,7 +924,11 @@ async function start(): Promise<void> {
   await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
     renderCli(cliBlock, payload);
     renderReviewer(reviewerBlock, payload.reviewer);
+    // Claude Code's answer may have just come: its list with it. Not on
+    // every tick of a running request: the Codex's files are read each time.
+    if (extensionsWaiting) void loadExtensions();
   });
+  void loadExtensions();
   void api.requestsView().then((view) => {
     renderCli(cliBlock, view);
     renderReviewer(reviewerBlock, view.reviewer);
