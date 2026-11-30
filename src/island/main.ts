@@ -45,7 +45,7 @@ import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis";
-import { askBox, askComposing, askDrawn, asking as askOpen, askPicking, closeAsk, openAsk, setAskHooks } from "./ask";
+import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, openAsk, openFan, setAskHooks, setAskLayout } from "./ask";
 import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
 import { githubCard, shownAccounts } from "./github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -144,6 +144,8 @@ let revealed = false;
 let awayDrawn = false;
 /** Opened by a click (the Atlantis sign, an Atlantis notice): open until a click outside (#173). */
 let pinned = false;
+/** The island was pinned by the box or the fan: closed (Esc, ×, a pick sent), it unpins. */
+let pinnedByBox = false;
 /** The list's tab, once Atlantis has something to show; `null` until the user picks one. */
 let tab: Tab | null = null;
 /** The Atlantis card open: its pull request's URL; "" once the user closed it. */
@@ -185,14 +187,17 @@ const DRAG_POINTS = 6;
 function isHidden(): boolean {
   return (
     !askOpen() &&
-    snapshot.approvals.every((a) => dismissed.has(a.request_id)) &&
-    onboarding.phase === "closed" &&
-    hooksInstalled !== false &&
-    !askingUpdates(updates) &&
+    nothingWaits() &&
+    // The fan comes out of the closed island, under the pointer too (#86).
     // The pink summary stays folded under the pointer: its buttons are there.
     // Opened by a click, the island opens over it; folded again, it is back.
-    (!(hovered || pinned) || (showsSummary() && !pinned))
+    (fanOpen() || !(hovered || pinned) || (showsSummary() && !pinned))
   );
+}
+
+/** No card, no first steps, no question about updates: the island may stay folded. */
+function nothingWaits(): boolean {
+  return snapshot.approvals.every((a) => dismissed.has(a.request_id)) && onboarding.phase === "closed" && hooksInstalled !== false && !askingUpdates(updates);
 }
 
 const toneOf = (session: SessionView): Tone =>
@@ -605,13 +610,16 @@ function othersStanding(): number {
 }
 
 /** Everything the folded notch shows: the same key means nothing to repaint. */
+/** The fan's icons, greyed or not: they follow what Ferlo found. */
+const fanKey = (): string => `fan:${requestsView()?.agents.map((a) => `${a.id}${a.path ? "+" : "-"}`).join() ?? ""}`;
+
 function foldedKey(): string {
   const { reviews, failing } = prTotals();
   const say = saying ? `${saying.key}|${saying.detail}|${othersStanding()}` : "";
   const pink = !saying && showsSummary() ? summaryNow.map((n) => n.tone).join() : "";
   // The Atlantis sign turns until nobody looks (#173): then it is drawn once more, still.
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
-  return `${tone}|${mascot}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}`;
+  return `${tone}|${mascot}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}`;
 }
 
 /** The folded island is pink while the summary stands, unless a phrase speaks over it (#157). */
@@ -666,6 +674,7 @@ function listenForDrags(): void {
       press.dragging = true;
       root.setPointerCapture(event.pointerId);
       void api.islandDrag("start", 0, 0).catch(() => { /* It stays where it was. */ });
+      closeFan();
       setPinned(false);
       window.clearTimeout(hideTimer);
       hideTimer = undefined;
@@ -718,6 +727,10 @@ function reveal(): void {
 function render(): void {
   // A character being composed in the box: the island is drawn once it is done.
   if (askComposing()) return;
+  if (pinnedByBox && !askOpen() && !fanOpen()) {
+    pinnedByBox = false;
+    setPinned(false);
+  }
   // A card waits on the user: it cannot wait for the opening screen.
   if (snapshot.approvals.length > 0) reveal();
   const pending = new Set(snapshot.approvals.map((a) => a.request_id));
@@ -737,7 +750,8 @@ function render(): void {
     for (const key of reviewsSeen) arrived.delete(key);
     reviewsSeen.clear();
     focus = null;
-    setPinned(false);
+    // The fan out keeps the island pinned: Rust then reports the click outside that puts it away.
+    if (!fanOpen()) setPinned(false);
     setClock(false);
     // The phrase's seconds count from when it is drawn.
     if (saying && sayTimer === undefined) {
@@ -765,7 +779,9 @@ function render(): void {
     }
     if (folded === key) return;
     awayDrawn = away;
-    const before = sizeBefore();
+    // With the fan, the window holds more than the island: it is not eased.
+    const fanning = fanOpen() || fanFit;
+    const before = fanning ? undefined : sizeBefore();
     const fade = folded === null;
     setClass(false, true);
     const side = standing();
@@ -825,6 +841,8 @@ function render(): void {
     });
     folded = foldedKey();
     root.replaceChildren(top);
+    root.classList.toggle("island--fan", fanOpen());
+    if (fanOpen()) root.append(fanNode(requestsView(), (picked) => openBox(picked)));
     // Hovered, the bar is at least as tall as the pill: the pointer that came in stays in (#183).
     if (side) root.style.setProperty("--stand-height", `${node.offsetHeight}px`);
     void fitWindowToContent(before, fade);
@@ -852,9 +870,16 @@ function render(): void {
   const scrolled = new Map<string, number>();
   root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((n) => scrolled.set(n.dataset.scroll ?? "", n.scrollTop));
 
+  // Something to answer came over the fan: the fan goes, and does not come back after it.
+  if (fanOpen()) {
+    closeFan();
+    setPinned(false);
+  }
   const panel = panelContent();
-  const before = sizeBefore();
+  // Out of the fan, the box opens without easing from the fan's window.
+  const before = fanFit ? undefined : sizeBefore();
   setClass(panel.length > 0);
+  root.classList.remove("island--fan");
   let list: HTMLElement | null = null;
   if (panel.length > 0) {
     list = el("div", "panel");
@@ -919,9 +944,19 @@ function onMascot(event: Event): boolean {
   return event.target instanceof Element && event.target.closest("svg.mascot, .brand-dot") !== null;
 }
 
-/** The box opens on your click, and the island stays open until a click elsewhere. */
-function openBox(): void {
-  openAsk();
+/** The box opens on your click, and the island stays open until a click elsewhere; with the fan, the icons come out first, unless something waits on you. */
+function openBox(picked?: FanPick): void {
+  // Open already: the mascot's click keeps it as it is (Reply's conversation, the trust question).
+  if (askOpen() && picked === undefined) return;
+  if (!pinned) pinnedByBox = true;
+  if (picked === undefined && askLayout() === "fan" && nothingWaits()) {
+    if (fanOpen()) closeFan();
+    else openFan();
+    setPinned(fanOpen());
+    render();
+    return;
+  }
+  openAsk(undefined, undefined, picked);
   setPinned(true);
   hovered = true;
   render();
@@ -931,6 +966,7 @@ function openBox(): void {
 function replyTo(record: RequestRecord, draft?: string): void {
   if (!record.session) return;
   openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt }, draft);
+  if (!pinned) pinnedByBox = true;
   setPinned(true);
   render();
 }
@@ -962,6 +998,7 @@ function foldAway(): void {
   // The system's folder picker took the focus: not a click elsewhere.
   if (askPicking()) return;
   closeAsk();
+  closeFan();
   if (snapshot.approvals.length === 0 && !pinned) return;
   for (const approval of snapshot.approvals) dismissed.add(approval.request_id);
   setPinned(false);
@@ -1260,14 +1297,27 @@ async function fitWindow(size: Size): Promise<void> {
   }
 }
 
-const fitSize = (rect: DOMRect): Size => ({
+const fitSize = (rect: { width: number; height: number }): Size => ({
   width: Math.ceil(rect.width),
   height: Math.min(document.querySelector(".ask-term-block.big") ? TALL_HEIGHT : MAX_HEIGHT, Math.ceil(rect.height)),
 });
+/** The last fit held the fan (#86): the next one does not ease from it. */
+let fanFit = false;
+/** What the window holds: the island, and the fan out of it when it is there. */
+function drawnRect(): { width: number; height: number } {
+  const island = root.getBoundingClientRect();
+  const fan = root.querySelector(".ask-fan")?.getBoundingClientRect();
+  fanFit = fan !== undefined;
+  if (!fan) return island;
+  return {
+    width: Math.max(island.right, fan.right) - Math.min(island.left, fan.left),
+    height: Math.max(island.bottom, fan.bottom) - Math.min(island.top, fan.top),
+  };
+}
 const sameSize = (a: Size, b: Size): boolean => a.width === b.width && a.height === b.height;
 const holds = (a: Size, b: Size): boolean => a.width >= b.width && a.height >= b.height;
 /** What the island shows before a redraw: measured only while it eases. */
-const sizeBefore = (): Size | undefined => (morph ? fitSize(root.getBoundingClientRect()) : lastFit);
+const sizeBefore = (): Size | undefined => (morph ? fitSize(drawnRect()) : lastFit);
 
 /**
  * Size the window to what is drawn, so no invisible area eats clicks. A
@@ -1285,7 +1335,7 @@ async function fitWindowToContent(before: Size | undefined, fade: boolean): Prom
   running?.animation.cancel();
   morph = undefined;
   root.classList.remove("island--morphing");
-  const to = fitSize(root.getBoundingClientRect());
+  const to = fitSize(drawnRect());
   const carryOn = running !== undefined && sameSize(running.to, to) && typeof elapsed === "number";
   const from = carryOn ? running.from : before;
   if (from === undefined || reducedMotion.matches || sameSize(from, to)) {
@@ -1469,6 +1519,12 @@ async function start(): Promise<void> {
   await listen<IslandPrefs>(ISLAND_PREFS_EVENT, ({ payload }) => {
     islandChanged = true;
     applyLook(payload);
+    if (payload.box_layout !== askLayout()) {
+      const fanning = fanOpen();
+      setAskLayout(payload.box_layout);
+      if (fanning && !fanOpen()) setPinned(false);
+      render();
+    }
     sound = payload.sound;
     setLively(payload.lively);
     const relabel = payload.language !== language();
@@ -1497,12 +1553,30 @@ async function start(): Promise<void> {
   await listen(OUTSIDE_CLICK_EVENT, foldAway);
   // Windows / Linux: the island only learns of an outside click if it had focus.
   window.addEventListener("blur", foldAway);
+  // Esc puts the fan away (#86).
+  document.addEventListener("keydown", (event) => {
+    if (!fanOpen() || event.key !== "Escape" || event.isComposing) return;
+    event.preventDefault();
+    closeFan();
+    setPinned(false);
+    render();
+  });
+  // A click beside the fan, in the window it widened (#86): the fan goes.
+  document.body.addEventListener("click", (event) => {
+    if (!fanOpen() || !(event.target instanceof Element) || !event.target.isConnected) return;
+    if (event.target.closest(".ask-puck") || root.firstElementChild?.contains(event.target)) return;
+    closeFan();
+    setPinned(false);
+    render();
+  });
   document.documentElement.addEventListener("mouseenter", () => setHovered(true));
   document.documentElement.addEventListener("mouseleave", () => setHovered(false));
   let snapshotChanged = false;
   // A terminal from before a reload has no box to show it: it ends (ADR 0006, 13).
   void api.terminalReset().catch(() => { /* It ends with Ferlo. */ });
   setAskHooks(render, (id) => {
+    // Sent: the island stays open on the request, until a click elsewhere.
+    pinnedByBox = false;
     requestOpen = id;
     tab = "requests";
     expanded = false;
@@ -1544,7 +1618,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); setAskLayout(value.box_layout); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

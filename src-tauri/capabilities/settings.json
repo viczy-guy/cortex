@@ -21,6 +21,7 @@
     "allow-island-set-lively",
     "allow-look-set-color",
     "allow-look-set-opening",
+    "allow-look-set-box-layout",
     "allow-language-set",
     "allow-github-status",
     "allow-github-set-enabled",

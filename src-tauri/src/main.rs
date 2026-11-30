@@ -136,9 +136,26 @@ fn emit_hooks(app: &AppHandle) {
     }
 }
 
+/// The places Settings can be opened at, besides where it was left: the mini
+/// reviewer's block (#86), from the box's "Adjust…".
+const SETTINGS_PLACES: [&str; 1] = ["reviewer"];
+/// An open Settings window hears where to go.
+const SETTINGS_AT_EVENT: &str = "cortex://settings-at";
+
 #[tauri::command]
-async fn open_settings(app: AppHandle) -> Result<(), String> {
-    show_settings(app, false).await
+async fn open_settings(app: AppHandle, at: Option<String>) -> Result<(), String> {
+    if at
+        .as_deref()
+        .is_some_and(|at| !SETTINGS_PLACES.contains(&at))
+    {
+        return Err("Unknown place.".into());
+    }
+    let open = app.get_webview_window("settings").is_some();
+    show_settings(app.clone(), false, at.as_deref()).await?;
+    if let Some(at) = at.filter(|_| open) {
+        let _ = app.emit_to("settings", SETTINGS_AT_EVENT, at);
+    }
+    Ok(())
 }
 
 /// Another language (#154): what Rust draws follows; the webviews hear it
@@ -154,7 +171,7 @@ pub fn show_language(app: &AppHandle, lang: &str) {
 /// Open (or bring forward) the Settings window; with `start`, a new install's,
 /// which shows what to connect first (#152). Async on purpose: creating a
 /// window from a sync command deadlocks on Windows.
-async fn show_settings(app: AppHandle, start: bool) -> Result<(), String> {
+async fn show_settings(app: AppHandle, start: bool, at: Option<&str>) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("settings") {
         // Opened by hand during the first opening screen: Get started too.
         if start {
@@ -178,10 +195,10 @@ async fn show_settings(app: AppHandle, start: bool) -> Result<(), String> {
         &app,
         "settings",
         tauri::WebviewUrl::App(
-            if start {
-                "settings.html?start"
-            } else {
-                "settings.html"
+            match (start, at) {
+                (true, _) => "settings.html?start".to_owned(),
+                (false, Some(at)) => format!("settings.html?at={at}"),
+                (false, None) => "settings.html".to_owned(),
             }
             .into(),
         ),
@@ -280,7 +297,7 @@ fn check_island(app: AppHandle, delay: std::time::Duration) {
 /// Open Settings from Rust, outside a command.
 fn spawn_open_settings(app: AppHandle, start: bool) {
     tauri::async_runtime::spawn(async move {
-        if let Err(err) = show_settings(app, start).await {
+        if let Err(err) = show_settings(app, start, None).await {
             eprintln!("cortex: settings window failed: {err}");
         }
     });
@@ -919,6 +936,7 @@ fn main() {
             prefs::island_set_lively,
             prefs::look_set_color,
             prefs::look_set_opening,
+            prefs::look_set_box_layout,
             prefs::language_set,
             gaze::island_gaze_origin,
             splash_done,

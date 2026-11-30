@@ -1,7 +1,7 @@
 //! Private preferences storage.
 pub use cortex_core::prefs::Prefs;
 use cortex_core::prefs::{
-    checked_prefs_from_json, is_language, is_mascot, prefs_to_json, DEFAULT_MASCOT,
+    checked_prefs_from_json, is_box_layout, is_language, is_mascot, prefs_to_json, DEFAULT_MASCOT,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -38,6 +38,8 @@ pub struct IslandPrefs {
     pub opening: bool,
     pub opening_sound: bool,
     pub opening_swap: bool,
+    /// How the box appears (#86): "row", "field" or "fan".
+    pub box_layout: String,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -78,6 +80,7 @@ impl From<&Prefs> for IslandPrefs {
             opening: prefs.opening.unwrap_or(true),
             opening_sound: prefs.opening_sound.unwrap_or(true),
             opening_swap: prefs.opening_swap.unwrap_or(true),
+            box_layout: prefs.box_layout.as_deref().unwrap_or("row").to_owned(),
         }
     }
 }
@@ -159,6 +162,17 @@ pub fn look_set_opening(app: AppHandle, which: String, enabled: bool) -> Result<
         "swap" => update(|p| p.opening_swap = Some(enabled)),
         _ => return Err("Unknown switch.".into()),
     }?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// Personalization (#86): how the box appears, one of `BOX_LAYOUTS`.
+#[tauri::command]
+pub fn look_set_box_layout(app: AppHandle, layout: String) -> Result<(), String> {
+    if !is_box_layout(&layout) {
+        return Err("Unknown layout.".into());
+    }
+    let prefs = update(|p| p.box_layout = Some(layout))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }

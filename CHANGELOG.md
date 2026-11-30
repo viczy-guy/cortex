@@ -6,6 +6,22 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- **Three ways to show the box** (#86), in Settings → Personalization →
+  Calling the agents: **Row** (the icons over the field, as before), **One
+  field** (only the field; its icon, or Tab, shows who can answer) and **Fan**
+  (the icons come out of the closed island in an arc; one opens the field).
+
+### Changed
+- The box looks as it was planned: who answers are round icons, the one
+  answering now with a ring of its color; what you write goes in one field of
+  that color with its icon; under it, the folder, the model, the reviewer and
+  how it runs.
+- New icons: Claude Code is a little creature of squares, orange like its own;
+  the Codex is three linked rings, recalling ChatGPT's knot.
+- The mini reviewer, switched on in the box, says what it looks at, or that it
+  is as it came, and what it misses to run; **Adjust…** opens its settings.
+
 ## [0.11.1] - 2026-11-30
 
 ### Fixed

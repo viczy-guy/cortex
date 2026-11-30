@@ -438,6 +438,8 @@ body {
   stroke-linejoin: round;
 }
 .tag-icon.solid { fill: currentColor; }
+/* Drawn in squares, no stroke: a stroke would close its eyes. */
+.tag-icon.pixel { fill: currentColor; fill-rule: evenodd; stroke: none; }
 
 .tag-dot {
   width: 8px;
@@ -1224,50 +1226,60 @@ body {
   padding-bottom: 8px;
 }
 
-/* ---- The box (#86, ADR 0006): who answers, what you ask, where ---------- */
+/* ---- The box (#86, ADR 0006), as planned: who answers, what you ask, where -- */
 
 .ask:focus { outline: none; }
 .ask {
   --ask-color: var(--agent-claude-code);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--surface-raised);
-  border: 1px solid color-mix(in srgb, var(--ask-color) 45%, transparent);
-  border-radius: var(--radius-card);
+  gap: 9px;
+  padding: 4px 2px 6px;
 }
 .ask[data-who="codex"] { --ask-color: var(--agent-codex); }
 .ask[data-who="terminal"] { --ask-color: var(--text-dim); }
-.ask-who { display: flex; align-items: center; gap: 6px; }
-.ask-agent {
-  display: flex;
-  padding: 2px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  cursor: pointer;
-  opacity: 0.55;
-}
-.ask-agent:hover { opacity: 1; }
-.ask-agent.on { opacity: 1; border-color: var(--ask-color); }
-.ask-agent.missing { filter: grayscale(1); opacity: 0.3; }
-.ask-agent .tag { padding: 3px 6px; }
-.ask-terminal-tag { background: var(--btn-neutral-bg); color: var(--text); }
-.ask-sep { flex: 1; }
-.ask-yours {
-  display: flex;
+.ask-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Who answers: a round icon in its color; the one answering now wears a ring of it. */
+.ask-puck {
+  --c: var(--agent-claude-code);
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border: 1px dashed var(--surface-border);
-  border-radius: 8px;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  border-radius: 99px;
+  background: var(--surface-solid);
+  color: var(--c);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.ask-puck[data-who="codex"] { --c: var(--agent-codex); }
+.ask-puck[data-who="terminal"] { --c: var(--text); }
+.ask-puck .tag-icon { width: 18px; height: 18px; stroke-width: 1.6; }
+.ask-puck:hover { border-color: rgba(255, 255, 255, 0.3); transform: translateY(-1px); }
+.ask-puck.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent); }
+.ask-puck:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.ask-puck.missing { filter: grayscale(1); opacity: 0.35; }
+.ask-cursor { fill: var(--brand); stroke: none; }
+.ask-sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.14); }
+.ask-yours {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 99px;
   background: transparent;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
-.ask-yours:hover, .ask-yours.on { color: var(--text); }
+.ask-yours:hover, .ask-yours.on { border-color: rgba(255, 255, 255, 0.3); color: var(--text); }
 .ask-new {
   padding: 0 5px;
   border-radius: 4px;
@@ -1278,60 +1290,72 @@ body {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.ask-input {
+.ask-close { margin-left: auto; }
+/* What you ask: one field in the color of who answers, its icon at the start. */
+.ask-field {
   display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--ask-color) 55%, transparent);
-  border-radius: 9px;
-  background: rgba(0, 0, 0, 0.3);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px 6px 10px;
+  border: 1.5px solid var(--ask-color);
+  border-radius: 12px;
+  background: var(--surface-solid);
+  box-shadow: 0 0 18px -8px var(--ask-color);
 }
+.ask-lead { display: inline-flex; flex: none; padding: 3px; border: none; border-radius: 8px; background: transparent; color: var(--ask-color); }
+button.ask-lead { cursor: pointer; }
+button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08); }
+.ask-lead .tag-icon { width: 18px; height: 18px; stroke-width: 1.6; }
 .ask-text {
   flex: 1;
   min-width: 0;
-  max-height: 120px;
   resize: none;
+  padding: 0;
   border: none;
   outline: none;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.45;
 }
-.ask-text::placeholder { color: var(--text-faint); }
+.ask-text::placeholder { color: rgba(235, 238, 245, 0.45); }
 .ask-send {
   flex: none;
-  width: 26px;
+  min-width: 26px;
   height: 22px;
+  padding: 0 7px;
   border: none;
   border-radius: 6px;
   background: var(--ask-color);
   color: var(--tag-text);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
 .ask-send:disabled { opacity: 0.5; cursor: default; }
 .ask-error { color: var(--tone-red); font-size: 11.5px; line-height: 1.4; }
-.ask-line { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-faint); font-size: 11px; }
+/* Where it runs: the folder and the model, each a click to change; on the right, how it runs. */
+.ask-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; color: var(--text-faint); font-size: 11.5px; }
 .ask-pick {
   max-width: 60%;
   overflow: hidden;
-  padding: 1px 4px;
+  padding: 1px 3px;
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--text-dim);
+  color: rgba(235, 238, 245, 0.55);
   font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
 }
+.ask-pick b { color: rgba(235, 238, 245, 0.85); font-weight: 600; }
 .ask-pick::after { content: " \25BE"; }
 .ask-pick:hover, .ask-pick.on { background: var(--btn-neutral-bg); color: var(--text); }
-.ask-note { margin-left: auto; white-space: nowrap; }
+.ask-run { margin-left: auto; color: rgba(235, 238, 245, 0.5); white-space: nowrap; }
+.ask-hint { color: var(--text-faint); font-size: 11px; }
 .ask-menu {
   display: flex;
   flex-direction: column;
@@ -1394,6 +1418,40 @@ body {
 /* Taller, the panel lets it be: the island's window grows to 600 at most then. */
 .panel:has(.ask-term-block.big) { max-height: 560px; }
 .ask-term .xterm { height: 100%; }
+
+/* The fan (#86): the icons out of the closed island, in an arc. The window
+   holds the island and the fan; the island keeps its size. */
+.island--fan { position: relative; }
+.ask-fan {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  display: flex;
+  gap: 12px;
+  padding: 10px 6px 16px;
+  transform: translateX(-50%);
+}
+.ask-fan .ask-puck { width: 40px; height: 40px; background: var(--notch); transform: translateY(var(--dy, 0px)); }
+.ask-fan .ask-puck:hover { transform: translateY(calc(var(--dy, 0px) - 1px)); }
+.ask-puck-add { color: var(--text-dim); border-style: dashed; font-size: 17px; }
+/* At the sides, a column beside the island; at the bottom corners, a row over it. */
+.island--fan:is([data-position="left"], [data-position="right"]) .ask-fan { top: 50%; flex-direction: column; padding: 6px 12px; transform: translateY(-50%); }
+.island--fan[data-position="left"] .ask-fan { left: 100%; }
+.island--fan[data-position="right"] .ask-fan { left: auto; right: 100%; }
+.island--fan:is([data-position="left"], [data-position="right"]) .ask-fan .ask-puck { transform: none; }
+.island--fan:is([data-position="bottom-left"], [data-position="bottom-right"]) .ask-fan { top: auto; bottom: 100%; padding: 16px 6px 10px; transform: none; }
+.island--fan[data-position="bottom-left"] .ask-fan { left: 0; }
+.island--fan[data-position="bottom-right"] .ask-fan { left: auto; right: 0; }
+.island--fan:is([data-position="bottom-left"], [data-position="bottom-right"]) .ask-fan .ask-puck { transform: translateY(calc(-1 * var(--dy, 0px))); }
+@media (prefers-reduced-motion: no-preference) {
+  .ask-fan .ask-puck { animation: fan-out 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; animation-delay: calc(var(--i, 0) * 40ms); }
+}
+@keyframes fan-out { from { opacity: 0; transform: translateY(-8px) scale(0.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .ask-puck { transition: none; }
+  .ask-puck:hover { transform: none; }
+  .ask-fan .ask-puck:hover { transform: translateY(var(--dy, 0px)); }
+}
 
 /* A request's card (#86): it waits 9 minutes, and has no terminal. */
 .card-from {
@@ -1472,6 +1530,21 @@ body {
   font-size: 11px;
 }
 .ask-reviewer b { color: var(--reviewer); font-size: 11.5px; }
+.ask-reviewer--warn { background: color-mix(in srgb, var(--tone-amber) 16%, transparent); }
+.ask-reviewer-missing { color: var(--tone-amber); }
+.ask-reviewer-adjust {
+  margin-left: auto;
+  padding: 1px 8px;
+  border: none;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--reviewer) 22%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ask-reviewer-adjust:hover { background: color-mix(in srgb, var(--reviewer) 34%, transparent); }
 .ask-reviewer-pick::before {
   content: "";
   display: inline-block;

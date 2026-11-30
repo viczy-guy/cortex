@@ -28,6 +28,7 @@ const COMMANDS: &[&str] = &[
     "island_set_lively",
     "look_set_color",
     "look_set_opening",
+    "look_set_box_layout",
     "language_set",
     "island_gaze_origin",
     "splash_done",
