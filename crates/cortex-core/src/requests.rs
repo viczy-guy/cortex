@@ -397,22 +397,48 @@ fn change_of(name: &str, input: Option<&Value>) -> String {
         return String::new();
     };
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
-    let pairs: Vec<(String, String)> = match name {
-        "Edit" => vec![(text(input, "old_string"), text(input, "new_string"))],
+    // (what the hunk is, before, after)
+    let edit = |e: &Value| {
+        let every = e.get("replace_all") == Some(&Value::Bool(true));
+        let head = if every { "@@ every occurrence" } else { "@@" };
+        (
+            head.to_owned(),
+            text(e, "old_string"),
+            text(e, "new_string"),
+        )
+    };
+    let hunks: Vec<(String, String, String)> = match name {
+        "Edit" => vec![edit(input)],
         "MultiEdit" => input
             .get("edits")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .map(|e| (text(e, "old_string"), text(e, "new_string")))
+            .map(edit)
             .collect(),
-        "Write" => vec![(String::new(), text(input, "content"))],
-        "NotebookEdit" => vec![(String::new(), text(input, "new_source"))],
+        "Write" => vec![(
+            "@@ written whole".into(),
+            String::new(),
+            text(input, "content"),
+        )],
+        "NotebookEdit" => {
+            let mode = input
+                .get("edit_mode")
+                .and_then(Value::as_str)
+                .unwrap_or("replace");
+            let cell = input.get("cell_id").and_then(Value::as_str).unwrap_or("");
+            vec![(
+                cap(&format!("@@ cell {cell} {mode}"), 120),
+                String::new(),
+                text(input, "new_source"),
+            )]
+        }
         _ => Vec::new(),
     };
     let mut out = String::new();
-    for (old, new) in pairs {
-        out.push_str("@@\n");
+    for (head, old, new) in hunks {
+        out.push_str(&head);
+        out.push('\n');
         for line in old.lines() {
             out.push_str(&format!("-{line}\n"));
         }
@@ -429,7 +455,8 @@ fn change_of(name: &str, input: Option<&Value>) -> String {
 /// The end of a text cut to fit.
 const CUT: &str = "[… cut]\n";
 
-/// `text` within `max` bytes, at a character's edge, marked when cut.
+/// `text` within `max` bytes, at a character's edge, and the cut mark
+/// after it when cut.
 fn cut(mut text: String, max: usize) -> String {
     if text.len() <= max {
         return text;
@@ -693,8 +720,16 @@ impl Record {
         }
     }
 
+    /// A change that went through, for the reviewer: only one inside the
+    /// request's folder (one you allowed elsewhere is not its to read).
     fn add_change(&mut self, path: &str, change: &str) {
-        if change.is_empty() || self.changes.ends_with(CUT) {
+        let inside = std::path::Path::new(path)
+            .strip_prefix(&self.folder)
+            .is_ok_and(|rest| {
+                rest.components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)))
+            });
+        if !inside || change.is_empty() || self.changes.ends_with(CUT) {
             return;
         }
         let room = MAX_DIFF_BYTES.saturating_sub(self.changes.len());
@@ -707,6 +742,8 @@ impl Record {
     pub fn finish(&mut self, now_ms: u64, stopped: bool, stderr: &str) {
         self.ended_ms = Some(now_ms);
         self.current = None;
+        // Edits never answered went nowhere: their text is not kept.
+        self.editing.clear();
         self.state = if stopped {
             RunState::Stopped
         } else if self.succeeded {
@@ -1210,7 +1247,7 @@ pub fn reviewer_prompt(
         ));
     }
     text.push_str(&format!(
-        "\nRead what changed (and what it touches, if you need to) and review it for: {}.\n{strictness}\n",
+        "\nRead what changed (and what it touches, if you need to) and review it for: {}. A file may have changed since by other means (a command): read it as it is now when that matters.\n{strictness}\n",
         looks.join("; ")
     ));
     if !reviewer.instruction.is_empty() {
@@ -1691,8 +1728,22 @@ mod tests {
             change_of("MultiEdit", Some(&multi)),
             "@@\n-a\n-b\n+c\n@@\n+d\n"
         );
+        let every = serde_json::json!({"old_string":"x","new_string":"y","replace_all":true});
+        assert_eq!(
+            change_of("Edit", Some(&every)),
+            "@@ every occurrence\n-x\n+y\n"
+        );
         let write = serde_json::json!({"file_path":"/w/n.rs","content":"fn main() {}\n"});
-        assert_eq!(change_of("Write", Some(&write)), "@@\n+fn main() {}\n");
+        assert_eq!(
+            change_of("Write", Some(&write)),
+            "@@ written whole\n+fn main() {}\n"
+        );
+        let cell =
+            serde_json::json!({"notebook_path":"/w/n.ipynb","cell_id":"c1","edit_mode":"delete"});
+        assert_eq!(
+            change_of("NotebookEdit", Some(&cell)),
+            "@@ cell c1 delete\n"
+        );
         assert_eq!(change_of("Edit", None), "");
         let big = serde_json::json!({"content": "é".repeat(MAX_DIFF_BYTES)});
         let capped = change_of("Write", Some(&big));
@@ -1713,6 +1764,34 @@ mod tests {
         assert_eq!(record.files.len(), 3);
         assert!(record.changes.len() <= MAX_DIFF_BYTES + CUT.len() + 1);
         assert!(record.changes.ends_with(CUT));
+        // An edit you allowed outside the folder counts as a file, never as
+        // text for the reviewer.
+        let mut record = Record::new(ID.into(), Agent::ClaudeCode, "", "/w", "x", 0);
+        for (id, path) in [
+            ("o", "/elsewhere/k.rs"),
+            ("p", "/w/../k.rs"),
+            ("i", "/w/in.rs"),
+        ] {
+            record.apply(&Update::Editing {
+                id: id.into(),
+                path: path.into(),
+                change: "@@\n+x\n".into(),
+            });
+            record.apply(&Update::ToolResult {
+                id: id.into(),
+                ok: true,
+            });
+        }
+        assert_eq!(record.files.len(), 3);
+        assert_eq!(record.changes, "--- /w/in.rs\n@@\n+x\n");
+        // One never answered goes with the run's end.
+        record.apply(&Update::Editing {
+            id: "late".into(),
+            path: "/w/late.rs".into(),
+            change: "@@\n+secret\n".into(),
+        });
+        record.finish(1, true, "");
+        assert!(record.editing.is_empty());
     }
 
     #[test]
