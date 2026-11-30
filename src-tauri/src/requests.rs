@@ -376,13 +376,20 @@ pub fn requests_dismiss_review(app: AppHandle, id: String) -> bool {
     dismissed
 }
 
-/// "Choose…": the system's folder picker. `None` when you cancel it.
-#[tauri::command(async)]
-pub fn requests_pick_folder(app: AppHandle) -> Option<String> {
-    use tauri_plugin_dialog::DialogExt;
-    let picked = app.dialog().file().blocking_pick_folder()?;
-    let path = picked.into_path().ok()?;
-    folder_of(&path.to_string_lossy()).ok()
+/// "Choose…": the system's folder picker. `None` when you cancel it. It
+/// waits on a thread of its own while the picker is open, never on the
+/// runtime that serves the agents' socket.
+#[tauri::command]
+pub async fn requests_pick_folder(app: AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app.dialog().file().blocking_pick_folder()?;
+        let path = picked.into_path().ok()?;
+        folder_of(&path.to_string_lossy()).ok()
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// "Trust this folder?" answered yes: requests may run there from now on.

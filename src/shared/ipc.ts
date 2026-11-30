@@ -358,8 +358,8 @@ export const api = {
   requestsSetReviewer: (reviewer: Reviewer) => invoke<Reviewer>("requests_set_reviewer", { reviewer }),
   requestsReviewerOn: (on: boolean) => invoke<Reviewer>("requests_reviewer_on", { on }),
   requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
-  /** "Explain" under a plan (#162): refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
-  explainPlan: (url: string) => invoke<Explanation>("explain_plan", { url }),
+  /** "Explain" under a plan (#162), the run the card shows: refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
+  explainPlan: (url: string, plannedAt: string) => invoke<Explanation>("explain_plan", { url, plannedAt }),
   /** The box or terminal is open: the island may take the keyboard (ADR 0006). */
   islandKeys: (on: boolean) => invoke<void>("island_keys", { on }),
 };

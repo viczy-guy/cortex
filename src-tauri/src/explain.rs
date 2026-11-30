@@ -10,7 +10,7 @@ use std::time::Duration;
 use cortex_core::atlantis::Plan;
 use cortex_core::explain::{self as core, Explanation};
 use cortex_core::github::PullRequest;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 
 use crate::github::GithubState;
 use crate::requests;
@@ -21,7 +21,8 @@ const WAIT: Duration = Duration::from_secs(3 * 60);
 const KEPT: usize = 20;
 
 /// Why there is no explanation, for the island to word: a code.
-/// The pull request is no longer one Ferlo follows, or has no plan.
+/// The pull request is no longer one Ferlo follows, or its plan has
+/// nothing to explain.
 pub const GONE: &str = "gone";
 /// The same plan is being explained already.
 pub const BUSY: &str = "busy";
@@ -44,17 +45,33 @@ impl ExplainState {
     }
 }
 
-/// Explain the plan of the pull request at `url`, as Ferlo holds it. Once
-/// per plan: asked again, the same answer.
-#[tauri::command(async)]
-pub fn explain_plan(
+/// Explain the plan of the pull request at `url`, as Ferlo holds it, if it
+/// is still the run the card showed (`planned_at`): a newer one is not
+/// explained under the older one's card. Once
+/// per plan run (and its comment, and the language): asked again, the same
+/// answer. Its minutes go on a thread of their own, never on the runtime
+/// that serves the agents' socket.
+#[tauri::command]
+pub async fn explain_plan(
     app: AppHandle,
-    state: State<'_, ExplainState>,
     url: String,
+    planned_at: String,
 ) -> Result<Explanation, String> {
-    let pull = app.state::<GithubState>().pull(&url).ok_or(GONE)?;
-    let plan = pull.plan.as_ref().ok_or(GONE)?;
-    let key = format!("{url}\n{}", plan.planned_at);
+    tauri::async_runtime::spawn_blocking(move || explain_kept(&app, &url, &planned_at))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn explain_kept(app: &AppHandle, url: &str, planned_at: &str) -> Result<Explanation, String> {
+    let pull = app.state::<GithubState>().pull(url).ok_or(GONE)?;
+    let plan = pull
+        .plan
+        .as_ref()
+        .filter(|p| p.planned_at == planned_at && core::can_explain(p))
+        .ok_or(GONE)?;
+    let portuguese = crate::language::current(&crate::prefs::load()) == "pt";
+    let key = core::explain_key(url, plan, portuguese);
+    let state = app.state::<ExplainState>();
     {
         let mut inner = state.lock();
         if let Some((_, kept)) = inner.kept.iter().find(|(k, _)| *k == key) {
@@ -65,7 +82,7 @@ pub fn explain_plan(
         }
         inner.running.push(key.clone());
     }
-    let explained = explain(&app, &pull, plan);
+    let explained = explain(app, &pull, plan, portuguese);
     let mut inner = state.lock();
     inner.running.retain(|k| *k != key);
     let explanation = explained?;
@@ -75,15 +92,23 @@ pub fn explain_plan(
     Ok(explanation)
 }
 
-fn explain(app: &AppHandle, pull: &PullRequest, plan: &Plan) -> Result<Explanation, String> {
+fn explain(
+    app: &AppHandle,
+    pull: &PullRequest,
+    plan: &Plan,
+    portuguese: bool,
+) -> Result<Explanation, String> {
     let claude = requests::claude_path(app).ok_or(requests::MISSING_AGENT)?;
     let nonce = format!("{:032x}", requests::random_u128());
-    let portuguese = crate::language::current(&crate::prefs::load()) == "pt";
     let text = core::plan_text(plan, &pull.repo, pull.number, &pull.title);
     let prompt = core::explain_prompt(&text, portuguese, &nonce);
-    // A folder of its own, empty: nothing in it for Claude Code to load.
+    // A folder of its own, empty and yours only: nothing in it for Claude
+    // Code to load.
     let folder = std::env::temp_dir().join(format!("ferlo-explain-{nonce}"));
-    std::fs::create_dir(&folder).map_err(|e| e.to_string())?;
+    let mut make = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    make.create(&folder).map_err(|e| e.to_string())?;
     let ran = requests::run_once(
         app,
         &format!("explain:{nonce}"),

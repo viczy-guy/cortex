@@ -8,7 +8,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::atlantis::{Alert, Op, Plan};
+use crate::atlantis::{Alert, Op, Plan, Stage};
 
 /// The plan's text handed to Claude, in characters.
 pub const MAX_PLAN_TEXT: usize = 20_000;
@@ -49,6 +49,28 @@ pub fn explain_args() -> Vec<String> {
     ]
     .map(String::from)
     .to_vec()
+}
+
+/// A plan that changes something, once planned (planned, applying,
+/// applied): there is something to explain. The island shows "Explain" by
+/// the same rule.
+pub fn can_explain(plan: &Plan) -> bool {
+    matches!(
+        plan.stage,
+        Stage::Planned | Stage::Applying | Stage::Applied
+    ) && (plan.add > 0 || plan.change > 0 || plan.replace > 0 || plan.destroy > 0)
+}
+
+/// What an explanation is kept by: the pull request, its plan run, the
+/// plan's comment once read (an answer from the counts alone is not the
+/// answer once the changes are known) and the language it is written in.
+pub fn explain_key(url: &str, plan: &Plan, portuguese: bool) -> String {
+    format!(
+        "{url}\n{}\n{}\n{}",
+        plan.planned_at,
+        plan.comment_url.as_deref().unwrap_or(""),
+        if portuguese { "pt" } else { "en" }
+    )
 }
 
 fn op_word(op: Op) -> &'static str {
@@ -233,6 +255,31 @@ mod tests {
             planned_at: String::new(),
             author: String::new(),
         }
+    }
+
+    #[test]
+    fn only_a_planned_plan_that_changes_something_is_explained() {
+        let mut p = plan();
+        assert!(can_explain(&p));
+        p.stage = Stage::Planning;
+        assert!(!can_explain(&p));
+        p.stage = Stage::Applied;
+        assert!(can_explain(&p));
+        (p.add, p.replace) = (0, 0);
+        assert!(!can_explain(&p));
+    }
+
+    #[test]
+    fn an_explanation_is_kept_by_plan_run_detail_and_language() {
+        let mut p = plan();
+        p.planned_at = "2026-11-29T21:00:00Z".into();
+        let counts_only = explain_key("u", &p, true);
+        p.comment_url = Some("u#issuecomment-1".into());
+        let detailed = explain_key("u", &p, true);
+        assert_ne!(counts_only, detailed);
+        assert_ne!(detailed, explain_key("u", &p, false));
+        p.planned_at = "2026-11-29T22:00:00Z".into();
+        assert_ne!(detailed, explain_key("u", &p, true));
     }
 
     #[test]
