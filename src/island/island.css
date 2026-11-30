@@ -1447,6 +1447,11 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
   .ask-fan .ask-puck { animation: fan-out 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; animation-delay: calc(var(--i, 0) * 40ms); }
 }
 @keyframes fan-out { from { opacity: 0; transform: translateY(-8px) scale(0.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .ask-puck { transition: none; }
+  .ask-puck:hover { transform: none; }
+  .ask-fan .ask-puck:hover { transform: translateY(var(--dy, 0px)); }
+}
 
 /* A request's card (#86): it waits 9 minutes, and has no terminal. */
 .card-from {

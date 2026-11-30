@@ -136,13 +136,21 @@ const aboutBlock = block(page("about", t("nav.about")));
 const returning = window.location.hash.slice(1);
 show(pages.has(returning as PageId) ? (returning as PageId) : "overview");
 
-/** The box's "Adjust…" (#86): the mini reviewer's block, in sight. */
+/** The box's "Adjust…" (#86): the mini reviewer's block, in sight, again once the blocks above it grew with their data. */
+let reviewerOwed = false;
 function showReviewer(): void {
   show("agents");
-  // Once laid out: the blocks above it grow when their data comes.
-  requestAnimationFrame(() => reviewerBlock.parentElement?.scrollIntoView({ block: "start" }));
+  reviewerOwed = true;
+  requestAnimationFrame(scrollToReviewer);
 }
-if (new URLSearchParams(window.location.search).get("at") === "reviewer") showReviewer();
+function scrollToReviewer(): void {
+  reviewerBlock.parentElement?.scrollIntoView({ block: "start" });
+}
+if (new URLSearchParams(window.location.search).get("at") === "reviewer") {
+  showReviewer();
+  // Opened again (another language), it goes back to the page it was on, not here.
+  history.replaceState(null, "", window.location.pathname + window.location.hash);
+}
 
 const positionName = (position: IslandPosition): string => t(`position.${position}`);
 const POSITIONS: IslandPosition[] = ["top", "left", "right", "bottom-left", "bottom-right"];
@@ -570,6 +578,7 @@ function renderLook(): void {
   if (islandError) mascotBlock.append(el("div", "note note-error", fromRust(islandError)));
   if (!prefs) {
     lookColorsBlock.replaceChildren(el("div", "note", t("look.colorsNote")));
+    callBlock.replaceChildren(el("div", "note", t("look.callNote")));
     return;
   }
   applyLook(prefs);
@@ -880,6 +889,10 @@ async function start(): Promise<void> {
   void api.requestsView().then((view) => {
     renderCli(cliBlock, view);
     renderReviewer(reviewerBlock, view.reviewer);
+    if (reviewerOwed) {
+      reviewerOwed = false;
+      requestAnimationFrame(scrollToReviewer);
+    }
   }).catch(() => { /* The blocks say they are looking. */ });
   let githubChanged = false;
   await listen<GithubStatus>(GITHUB_EVENT, (event) => {

@@ -70,18 +70,22 @@ const state = {
   rowShown: false,
   /** The keys go to the row's icon once it is drawn (Tab in one field). */
   focusPuck: false,
+  /** A pick: the keys go where the one picked takes them (its field, its shell), not back to the icon clicked. */
+  focusField: false,
   /** The fan is out of the closed island. */
   fan: false,
-  /** Who answers was picked in the fan: the log's last one does not take its place. */
+  /** Who answers was picked (the fan, the row): the log's last one does not take its place. */
   chosen: false,
 };
 
 /** The reviewer as it comes (`Reviewer::default` in cortex-core): nobody adjusted it. */
 const asItCame = (r: Reviewer): boolean =>
-  r.looks.join() === "logic,security,tests" && r.strictness === "normal" && r.model === "same" && r.instruction === "";
+  [...r.looks].sort().join() === "logic,security,tests" && r.strictness === "normal" && r.model === "same" && r.instruction === "";
 
 /** The terminal had the keys when the island redrew: they go back to it. */
 let terminalHadFocus = false;
+/** One of the row's icons had the keys when the island redrew: they go back to it. */
+let puckHadFocus: string | null = null;
 
 let rerender: () => void = () => {
   /* Set by the island. */
@@ -185,6 +189,8 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   // Esc closes the box from anywhere in it, unless a character is being
   // composed, or it is the shell's (vim, a pager).
   terminalHadFocus = terminalFocused();
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>(".ask .ask-puck") : null;
+  puckHadFocus = focused?.dataset.who ?? null;
   box.addEventListener("keydown", (event) => {
     const live = terminalState() === "on" || terminalState() === "starting";
     const inShell = live && event.target instanceof Element && event.target.closest(".ask-term") !== null;
@@ -236,13 +242,15 @@ export function askDrawn(): void {
       /* Typing then needs a click in the box. */
     });
   }
-  if (state.focusPuck) {
-    state.focusPuck = false;
-    const puck = box.querySelector<HTMLElement>(".ask-puck.on");
-    if (puck) {
-      puck.focus({ preventScroll: true });
-      return;
-    }
+  // Tab in one field: the keys on the one answering now; a redraw while you pick keeps them on the same icon.
+  const keysOn = state.focusPuck ? state.who : state.focusField ? null : puckHadFocus;
+  state.focusPuck = false;
+  state.focusField = false;
+  puckHadFocus = null;
+  const puck = keysOn ? box.querySelector<HTMLElement>(`.ask-puck[data-who="${keysOn}"]`) : null;
+  if (puck) {
+    puck.focus({ preventScroll: true });
+    return;
   }
   if (state.who === "terminal" && !state.trust) {
     if (terminalState() === "on" || terminalState() === "starting") {
@@ -434,12 +442,14 @@ function pick(who: Who): void {
   // A click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
   if (who === "terminal" && terminalState() === "off") startTerminal(rerender);
   state.who = who;
+  state.chosen = true;
   state.menu = null;
   state.error = null;
-  // One field: the row goes once you picked, and the caret is back in the field.
-  if (state.rowShown && who !== "terminal") {
+  state.focusField = true;
+  // Picked: the caret is back in the field, where it was; in one field, the row goes.
+  if (who !== "terminal") {
     state.rowShown = false;
-    focus = { start: state.draft.length, end: state.draft.length };
+    focus = area ? { start: area.selectionStart, end: area.selectionEnd } : { start: state.draft.length, end: state.draft.length };
   }
   // Going on with a conversation is that agent's: another one starts anew.
   if (state.resume && state.resume.agent !== who) state.resume = null;

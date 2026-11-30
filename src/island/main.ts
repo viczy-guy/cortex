@@ -608,13 +608,16 @@ function othersStanding(): number {
 }
 
 /** Everything the folded notch shows: the same key means nothing to repaint. */
+/** The fan's icons, greyed or not: they follow what Ferlo found. */
+const fanKey = (): string => `fan:${requestsView()?.agents.map((a) => `${a.id}${a.path ? "+" : "-"}`).join() ?? ""}`;
+
 function foldedKey(): string {
   const { reviews, failing } = prTotals();
   const say = saying ? `${saying.key}|${saying.detail}|${othersStanding()}` : "";
   const pink = !saying && showsSummary() ? summaryNow.map((n) => n.tone).join() : "";
   // The Atlantis sign turns until nobody looks (#173): then it is drawn once more, still.
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
-  return `${tone}|${mascot}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen()}`;
+  return `${tone}|${mascot}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}`;
 }
 
 /** The folded island is pink while the summary stands, unless a phrase speaks over it (#157). */
@@ -740,7 +743,8 @@ function render(): void {
     for (const key of reviewsSeen) arrived.delete(key);
     reviewsSeen.clear();
     focus = null;
-    setPinned(false);
+    // The fan out keeps the island pinned: Rust then reports the click outside that puts it away.
+    if (!fanOpen()) setPinned(false);
     setClock(false);
     // The phrase's seconds count from when it is drawn.
     if (saying && sayTimer === undefined) {
@@ -859,6 +863,11 @@ function render(): void {
   const scrolled = new Map<string, number>();
   root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((n) => scrolled.set(n.dataset.scroll ?? "", n.scrollTop));
 
+  // Something to answer came over the fan: the fan goes, and does not come back after it.
+  if (fanOpen()) {
+    closeFan();
+    setPinned(false);
+  }
   const panel = panelContent();
   // Out of the fan, the box opens without easing from the fan's window.
   const before = fanFit ? undefined : sizeBefore();
@@ -930,7 +939,7 @@ function onMascot(event: Event): boolean {
 
 /** The box opens on your click, and the island stays open until a click elsewhere; with the fan, the icons come out first, unless something waits on you. */
 function openBox(picked?: FanPick): void {
-  if (picked === undefined && askLayout() === "fan" && nothingWaits()) {
+  if (picked === undefined && askLayout() === "fan" && nothingWaits() && !askOpen()) {
     if (fanOpen()) closeFan();
     else openFan();
     setPinned(fanOpen());
@@ -1500,7 +1509,9 @@ async function start(): Promise<void> {
     islandChanged = true;
     applyLook(payload);
     if (payload.box_layout !== askLayout()) {
+      const fanning = fanOpen();
       setAskLayout(payload.box_layout);
+      if (fanning && !fanOpen()) setPinned(false);
       render();
     }
     sound = payload.sound;
@@ -1533,7 +1544,7 @@ async function start(): Promise<void> {
   window.addEventListener("blur", foldAway);
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {
-    if (!fanOpen() || !(event.target instanceof Element)) return;
+    if (!fanOpen() || !(event.target instanceof Element) || !event.target.isConnected) return;
     if (event.target.closest(".ask-puck") || root.firstElementChild?.contains(event.target)) return;
     closeFan();
     setPinned(false);
