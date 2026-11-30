@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-11-30
+
 ### Added
 - **Three ways to show the box** (#86), in Settings → Personalization →
   Calling the agents: **Row** (the icons over the field, as before), **One
