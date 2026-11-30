@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-11-30
+
+### Fixed
+- macOS: with the dark icon style, the Dock showed Ferlo's icon without the
+  mascot's eyes. The system darkens whatever has the icon background's color,
+  and the eyes had it; on macOS they are now a shade deeper.
+
 ## [0.11.0] - 2026-11-30
 
 ### Added
