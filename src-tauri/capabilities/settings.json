@@ -4,6 +4,9 @@
   "description": "Settings: hooks, Always rules, GitHub and quit. It cannot answer approval or question cards.",
   "windows": ["settings"],
   "permissions": [
+    "allow-requests-view",
+    "allow-requests-reviewer",
+    "allow-requests-set-reviewer",
     "core:default",
     "allow-autostart-status",
     "allow-autostart-set",

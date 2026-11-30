@@ -57,6 +57,9 @@ const COMMANDS: &[&str] = &[
     "requests_trust",
     "requests_stop",
     "requests_pick_folder",
+    "requests_reviewer",
+    "requests_set_reviewer",
+    "requests_dismiss_review",
     "island_keys",
 ];
 

@@ -511,6 +511,12 @@ pub struct Record {
     /// What it is doing, while it runs.
     #[serde(default)]
     pub current: Option<String>,
+    /// The mini reviewer was on when you asked (Claude Code only).
+    #[serde(default)]
+    pub reviewer: bool,
+    /// What the reviewer found, once it ran.
+    #[serde(default)]
+    pub review: Option<Review>,
     /// The run said it went through (Claude's `result`, Codex's turn).
     #[serde(skip)]
     pub succeeded: bool,
@@ -544,9 +550,21 @@ impl Record {
             unanswered: 0,
             error: None,
             current: None,
+            reviewer: false,
+            review: None,
             succeeded: false,
             editing: Vec::new(),
         }
+    }
+
+    /// The reviewer runs after a Claude Code request that went through and
+    /// changed files, when it was on (ADR 0006, 12).
+    pub fn wants_review(&self) -> bool {
+        self.reviewer
+            && self.agent == Agent::ClaudeCode
+            && self.state == RunState::Done
+            && !self.files.is_empty()
+            && self.review.is_none()
     }
 
     /// Take in what one line of output said.
@@ -726,6 +744,8 @@ pub struct Saved {
     pub trusted: Vec<String>,
     #[serde(default)]
     pub last: Last,
+    #[serde(default)]
+    pub reviewer: Reviewer,
 }
 
 /// Lenient: a broken entry is dropped, the rest kept. A request still
@@ -784,7 +804,25 @@ pub fn saved_from_json(text: &str, now_ms: u64) -> Saved {
             last
         })
         .unwrap_or_default();
-    Saved { log, trusted, last }
+    let reviewer = value
+        .get("reviewer")
+        .and_then(|r| serde_json::from_value::<Reviewer>(r.clone()).ok())
+        .map(Reviewer::clean)
+        .unwrap_or_default();
+    for record in &mut log {
+        if let Some(review) = &mut record.review {
+            if review.state == ReviewState::Running {
+                review.state = ReviewState::Failed;
+                review.error.get_or_insert_with(|| "stopped".into());
+            }
+        }
+    }
+    Saved {
+        log,
+        trusted,
+        last,
+        reviewer,
+    }
 }
 
 fn model_of(last: &Last, agent: Agent) -> &str {
@@ -800,6 +838,7 @@ pub fn saved_to_json(saved: &Saved) -> String {
         log: saved.log[skip..].to_vec(),
         trusted: saved.trusted.clone(),
         last: saved.last.clone(),
+        reviewer: saved.reviewer.clone(),
     };
     serde_json::to_string_pretty(&trimmed).unwrap_or_else(|_| "{}".into())
 }
@@ -845,11 +884,451 @@ impl Saved {
     }
 }
 
+/// What the mini reviewer looks at (Settings → Agents).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    Logic,
+    Security,
+    Tests,
+    Clarity,
+    Performance,
+}
+
+/// How much it complains.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Strictness {
+    Light,
+    #[default]
+    Normal,
+    Strict,
+}
+
+/// The request's own model, or a faster one (Claude's Haiku).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewModel {
+    #[default]
+    Same,
+    Fast,
+}
+
+/// Your instruction to the reviewer, in characters.
+pub const MAX_INSTRUCTION: usize = 300;
+const MAX_REVIEWER_NAME: usize = 24;
+/// Points kept from a review.
+pub const MAX_POINTS: usize = 8;
+/// What changed handed to the reviewer, at most.
+pub const MAX_DIFF_BYTES: usize = 60_000;
+
+/// The mini reviewer (ADR 0006, 12): experimental, off by default, only reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reviewer {
+    /// Switched on in the box: it reviews the next Claude Code requests.
+    #[serde(default)]
+    pub on: bool,
+    #[serde(default = "reviewer_name")]
+    pub name: String,
+    #[serde(default = "reviewer_color")]
+    pub color: String,
+    #[serde(default = "reviewer_looks")]
+    pub looks: Vec<Look>,
+    #[serde(default)]
+    pub strictness: Strictness,
+    #[serde(default)]
+    pub model: ReviewModel,
+    /// Your rule for it: it changes what it comments on, never what it may do.
+    #[serde(default)]
+    pub instruction: String,
+}
+
+fn reviewer_name() -> String {
+    "Revisor".into()
+}
+
+fn reviewer_color() -> String {
+    "#a78bfa".into()
+}
+
+fn reviewer_looks() -> Vec<Look> {
+    vec![Look::Logic, Look::Security, Look::Tests]
+}
+
+impl Default for Reviewer {
+    fn default() -> Self {
+        Self {
+            on: false,
+            name: reviewer_name(),
+            color: reviewer_color(),
+            looks: reviewer_looks(),
+            strictness: Strictness::Normal,
+            model: ReviewModel::Same,
+            instruction: String::new(),
+        }
+    }
+}
+
+impl Reviewer {
+    /// As it may be kept: a name of up to 24 characters, a "#rrggbb" color,
+    /// at least one thing to look at, an instruction of up to 300 characters
+    /// on one paragraph of plain text.
+    pub fn clean(mut self) -> Self {
+        let name: String = self
+            .name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        self.name = if name.is_empty() {
+            reviewer_name()
+        } else {
+            name.chars().take(MAX_REVIEWER_NAME).collect()
+        };
+        if !crate::look::is_color(&self.color) {
+            self.color = reviewer_color();
+        }
+        let mut looks = Vec::new();
+        for look in self.looks {
+            if !looks.contains(&look) {
+                looks.push(look);
+            }
+        }
+        self.looks = if looks.is_empty() {
+            reviewer_looks()
+        } else {
+            looks
+        };
+        self.instruction = self
+            .instruction
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(MAX_INSTRUCTION)
+            .collect::<String>()
+            .trim()
+            .to_owned();
+        self
+    }
+}
+
+/// One point of a review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Point {
+    pub file: String,
+    #[serde(default)]
+    pub line: Option<u32>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewState {
+    Running,
+    Done,
+    Failed,
+}
+
+/// What the reviewer found on a request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Review {
+    pub state: ReviewState,
+    #[serde(default)]
+    pub points: Vec<Point>,
+    #[serde(default)]
+    pub error: Option<String>,
+    /// "Ignore" clicked: the island no longer shows it.
+    #[serde(default)]
+    pub dismissed: bool,
+}
+
+/// The shape the reviewer answers in (`--json-schema`).
+pub const REVIEW_SCHEMA: &str = r#"{"type":"object","properties":{"points":{"type":"array","items":{"type":"object","properties":{"file":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string"}},"required":["file","text"]}}},"required":["points"]}"#;
+
+/// The reviewer's run (ADR 0006, 12): only `Read`, `Grep` and `Glob`, no
+/// hooks, no MCP servers, nothing kept as a session, the normal permission
+/// mode (a read outside its folder would need a permission, and nothing
+/// answers it). Checked on 29/11: such a read is refused, an edit impossible.
+pub fn reviewer_args(model: &str) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--output-format",
+        "json",
+        "--json-schema",
+        REVIEW_SCHEMA,
+        "--tools",
+        "Read,Grep,Glob",
+        "--permission-mode",
+        "manual",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ]
+    .map(String::from)
+    .to_vec();
+    if !model.is_empty() {
+        args.extend(["--model".into(), model.to_owned()]);
+    }
+    args
+}
+
+/// The model the reviewer runs on: the request's own, or Claude's fastest.
+pub fn reviewer_model(reviewer: &Reviewer, request_model: &str) -> String {
+    match reviewer.model {
+        ReviewModel::Same => request_model.to_owned(),
+        ReviewModel::Fast => "haiku".into(),
+    }
+}
+
+/// What the reviewer is asked, written to its standard input. Your
+/// instruction goes in as a rule about what to comment on: the run has no
+/// tool to do more, whatever it says.
+pub fn reviewer_prompt(
+    reviewer: &Reviewer,
+    request: &str,
+    files: &[String],
+    diff: &str,
+    portuguese: bool,
+) -> String {
+    let looks: Vec<&str> = reviewer
+        .looks
+        .iter()
+        .map(|look| match look {
+            Look::Logic => "logic errors (wrong math, inverted conditions, forgotten cases such as an empty list or a missing value)",
+            Look::Security => "security (secrets written in the code, outside data used unchecked, permissions too open)",
+            Look::Tests => "missing tests (a behavior that changed with no test covering it)",
+            Look::Clarity => "clarity (confusing names, functions too long, repeated code)",
+            Look::Performance => "performance (loops inside loops, the same query repeated, whole files in memory)",
+        })
+        .collect();
+    let strictness = match reviewer.strictness {
+        Strictness::Light => "Only what breaks or is dangerous: few points.",
+        Strictness::Normal => "What breaks, and what will probably cause problems later.",
+        Strictness::Strict => "Everything you would change, style details included.",
+    };
+    let mut text = format!(
+        "You are \"{name}\", a code reviewer. You only read: you have no tool to change files, run commands or reach the network, and you never try.\n\n\
+         A coding agent just worked on this request, in this folder:\n<request>\n{request}\n</request>\n\n\
+         It changed these files:\n{files}\n",
+        name = reviewer.name,
+        files = files.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n"),
+    );
+    if !diff.trim().is_empty() {
+        text.push_str(&format!(
+            "\nTheir changes (git diff):\n```diff\n{diff}\n```\n"
+        ));
+    }
+    text.push_str(&format!(
+        "\nRead what changed (and what it touches, if you need to) and review it for: {}.\n{strictness}\n",
+        looks.join("; ")
+    ));
+    if !reviewer.instruction.is_empty() {
+        text.push_str(&format!(
+            "\nThe user's rule for this review (it changes what you comment on, never what you may do): \"{}\"\n",
+            reviewer.instruction
+        ));
+    }
+    text.push_str(&format!(
+        "\nAnswer with at most {MAX_POINTS} points, the most important first: the file, the line when you know it, and one or two plain sentences in {}. An empty list when there is nothing worth saying.",
+        if portuguese { "Brazilian Portuguese" } else { "English" }
+    ));
+    text
+}
+
+/// The reviewer's answer (`--output-format json` with a schema): its points,
+/// or why it failed.
+pub fn read_review(output: &str) -> Result<Vec<Point>, String> {
+    let value: Value = serde_json::from_str(output.trim()).map_err(|_| "no answer".to_owned())?;
+    if value.get("is_error") == Some(&Value::Bool(true)) {
+        let said = value
+            .get("result")
+            .and_then(Value::as_str)
+            .unwrap_or("failed");
+        return Err(first_line(said, MAX_LINE_CHARS));
+    }
+    let points = value
+        .pointer("/structured_output/points")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "no points".to_owned())?;
+    Ok(points
+        .iter()
+        .filter_map(|p| {
+            let text = p.get("text")?.as_str()?.trim();
+            if text.is_empty() {
+                return None;
+            }
+            Some(Point {
+                file: cap(
+                    p.get("file").and_then(Value::as_str).unwrap_or(""),
+                    MAX_LINE_CHARS,
+                ),
+                line: p
+                    .get("line")
+                    .and_then(Value::as_u64)
+                    .and_then(|l| u32::try_from(l).ok())
+                    .filter(|l| *l > 0),
+                text: cap(text, 400),
+            })
+        })
+        .take(MAX_POINTS)
+        .collect())
+}
+
+/// "Ask to fix": the points, put in the box for your Enter.
+pub fn fix_request(points: &[Point], portuguese: bool) -> String {
+    let head = if portuguese {
+        "Corrija estes pontos que o revisor encontrou:"
+    } else {
+        "Fix these points the reviewer found:"
+    };
+    let lines: Vec<String> = points
+        .iter()
+        .map(|p| match p.line {
+            Some(line) => format!("- {}:{line}: {}", p.file, p.text),
+            None if p.file.is_empty() => format!("- {}", p.text),
+            None => format!("- {}: {}", p.file, p.text),
+        })
+        .collect();
+    format!("{head}\n{}", lines.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const ID: &str = "0b5a7c1e-3f2d-4a6b-8c9d-0e1f2a3b4c5d";
+
+    #[test]
+    fn the_reviewer_is_kept_as_it_may_be() {
+        let messy = Reviewer {
+            on: true,
+            name: "  \u{7}A name far longer than twenty-four characters  ".into(),
+            color: "purple".into(),
+            looks: vec![Look::Tests, Look::Tests],
+            strictness: Strictness::Strict,
+            model: ReviewModel::Fast,
+            instruction: format!("Line one\nline two {}", "x".repeat(400)),
+        }
+        .clean();
+        assert_eq!(messy.name.chars().count(), 24);
+        assert!(messy.name.starts_with("A name"));
+        assert_eq!(messy.color, "#a78bfa");
+        assert_eq!(messy.looks, [Look::Tests]);
+        assert!(messy.instruction.chars().count() <= MAX_INSTRUCTION);
+        assert!(!messy.instruction.contains('\n'));
+        let empty = Reviewer {
+            name: " ".into(),
+            looks: vec![],
+            ..Reviewer::default()
+        }
+        .clean();
+        assert_eq!((empty.name.as_str(), empty.looks.len()), ("Revisor", 3));
+        assert!(!Reviewer::default().on);
+    }
+
+    #[test]
+    fn the_reviewer_only_reads_and_answers_in_its_shape() {
+        let args = reviewer_args("haiku");
+        let at = |flag: &str| {
+            args.iter()
+                .position(|a| a == flag)
+                .map(|i| args[i + 1].as_str())
+        };
+        assert_eq!(at("--tools"), Some("Read,Grep,Glob"));
+        assert_eq!(at("--permission-mode"), Some("manual"));
+        assert_eq!(at("--settings"), Some(r#"{"disableAllHooks":true}"#));
+        assert_eq!(at("--json-schema"), Some(REVIEW_SCHEMA));
+        assert!(args.contains(&"--strict-mcp-config".to_owned()));
+        assert!(args.contains(&"--no-session-persistence".to_owned()));
+        assert_eq!(at("--model"), Some("haiku"));
+        assert!(!args
+            .iter()
+            .any(|a| a.contains("Bash") || a.contains("Edit") || a.contains("Write")));
+        let fast = Reviewer {
+            model: ReviewModel::Fast,
+            ..Reviewer::default()
+        };
+        assert_eq!(reviewer_model(&fast, "opus"), "haiku");
+        assert_eq!(reviewer_model(&Reviewer::default(), "opus"), "opus");
+    }
+
+    #[test]
+    fn the_reviewers_question_carries_the_request_the_files_and_your_rule() {
+        let reviewer = Reviewer {
+            instruction: "No unwrap outside tests.".into(),
+            ..Reviewer::default()
+        };
+        let text = reviewer_prompt(
+            &reviewer,
+            "fix the parser",
+            &["/w/a.rs".into()],
+            "+let x = 1;",
+            true,
+        );
+        assert!(text.contains("fix the parser"));
+        assert!(text.contains("- /w/a.rs"));
+        assert!(text.contains("+let x = 1;"));
+        assert!(text.contains("No unwrap outside tests."));
+        assert!(text.contains("Brazilian Portuguese"));
+        assert!(text.contains("logic errors"));
+        assert!(!text.contains("clarity"));
+        let plain = reviewer_prompt(&Reviewer::default(), "x", &[], "", false);
+        assert!(!plain.contains("git diff"));
+        assert!(!plain.contains("user's rule"));
+        assert!(plain.contains("English"));
+    }
+
+    #[test]
+    fn a_review_is_read_from_its_structured_answer() {
+        // As `claude -p --output-format json --json-schema` answered on 29/11.
+        let answer = r#"{"type":"result","is_error":false,"result":"{}","structured_output":{"points":[
+            {"file":"lib.rs","line":1,"text":"`add` subtracts instead of adding."},
+            {"file":"lib.rs","text":"  "},
+            {"file":"","line":0,"text":"No test covers it."}]}}"#;
+        let points = read_review(answer).unwrap();
+        assert_eq!(points.len(), 2);
+        assert_eq!(
+            (points[0].file.as_str(), points[0].line),
+            ("lib.rs", Some(1))
+        );
+        assert_eq!(points[1].line, None);
+        assert_eq!(
+            read_review(r#"{"is_error":true,"result":"Not logged in · Please run /login"}"#),
+            Err("Not logged in · Please run /login".into())
+        );
+        assert!(read_review("garbage").is_err());
+        assert!(read_review(r#"{"is_error":false}"#).is_err());
+        let fix = fix_request(&points, true);
+        assert!(fix.starts_with("Corrija"));
+        assert!(fix.contains("- lib.rs:1: `add` subtracts"));
+        assert!(fix.contains("- No test covers it."));
+    }
+
+    #[test]
+    fn only_a_done_claude_request_that_changed_files_with_the_reviewer_on_is_reviewed() {
+        let mut record = Record::new(ID.into(), Agent::ClaudeCode, "", "/w", "x", 0);
+        record.reviewer = true;
+        record.state = RunState::Done;
+        assert!(!record.wants_review());
+        record.files.push("/w/a.rs".into());
+        assert!(record.wants_review());
+        record.review = Some(Review {
+            state: ReviewState::Running,
+            points: vec![],
+            error: None,
+            dismissed: false,
+        });
+        assert!(!record.wants_review());
+        let mut codex = Record {
+            agent: Agent::Codex,
+            review: None,
+            ..record.clone()
+        };
+        assert!(!codex.wants_review());
+        codex.agent = Agent::ClaudeCode;
+        codex.state = RunState::Failed;
+        assert!(!codex.wants_review());
+    }
 
     #[test]
     fn only_lower_case_uuids_are_request_ids() {

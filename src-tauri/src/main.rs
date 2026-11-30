@@ -940,6 +940,9 @@ fn main() {
             requests::requests_trust,
             requests::requests_stop,
             requests::requests_pick_folder,
+            requests::requests_reviewer,
+            requests::requests_set_reviewer,
+            requests::requests_dismiss_review,
             island_keys
         ])
         .setup(move |app| {

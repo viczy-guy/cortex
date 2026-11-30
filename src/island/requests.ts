@@ -71,6 +71,9 @@ export interface RequestActions {
   toggle: (id: string) => void;
   stop: (id: string) => void;
   reply: (record: RequestRecord) => void;
+  /** "Ask to fix": the reviewer's points, in the box for your Enter. */
+  fix: (record: RequestRecord) => void;
+  dismiss: (id: string) => void;
 }
 
 /** The rows, one open at most. */
@@ -104,6 +107,8 @@ function body(record: RequestRecord, actions: RequestActions): HTMLElement {
   if (record.unanswered > 0) facts.push(t("req.unanswered", record.unanswered));
   if (facts.length > 0) node.append(el("div", "req-facts", facts.join(" · ")));
   if (record.state === "failed") node.append(el("div", "req-error", failureText(record)));
+  const review = reviewBlock(record, actions);
+  if (review) node.append(review);
   const buttons = el("div", "actions");
   if (record.state === "waiting" || record.state === "running") {
     buttons.append(button("btn-deny", t("req.stop"), () => actions.stop(record.id)));
@@ -112,6 +117,86 @@ function body(record: RequestRecord, actions: RequestActions): HTMLElement {
   }
   if (buttons.childElementCount > 0) node.append(buttons);
   return node;
+}
+
+/** What the mini reviewer found (ADR 0006, 12): its points, and what to do with them. */
+function reviewBlock(record: RequestRecord, actions: RequestActions): HTMLElement | null {
+  const review = record.review;
+  if (!review || review.dismissed) return null;
+  const node = el("div", "req-review");
+  const name = view?.reviewer.name ?? "";
+  node.style.setProperty("--reviewer", view?.reviewer.color ?? "var(--brand)");
+  const head = el("div", "req-review-head");
+  head.append(el("span", "req-review-dot"));
+  if (review.state === "running") {
+    head.append(el("b", undefined, t("req.review.reading", name)));
+    node.append(head);
+    return node;
+  }
+  if (review.state === "failed") {
+    head.append(el("b", undefined, t("req.review.failed", name)));
+    node.append(head, el("div", "req-error", review.error === "timeout" ? t("req.review.timeout") : (review.error ?? "")));
+    return node;
+  }
+  head.append(el("b", undefined, review.points.length > 0 ? t("req.review.found", name, review.points.length) : t("req.review.none", name)));
+  head.append(el("span", "ask-chip", t("ask.reviewer.experimental")), el("span", "ask-chip", t("ask.reviewer.local")));
+  node.append(head);
+  if (review.points.length > 0) {
+    const list = el("ul", "req-points");
+    for (const point of review.points) {
+      const item = el("li");
+      if (point.file) item.append(el("code", undefined, point.line ? `${baseName(point.file)}:${point.line}` : baseName(point.file)), " ");
+      item.append(point.text);
+      list.append(item);
+    }
+    node.append(list);
+    const buttons = el("div", "actions");
+    if (record.session) buttons.append(button("btn-allow", t("req.review.fix"), () => actions.fix(record)));
+    buttons.append(button("btn-neutral", t("req.review.ignore"), () => actions.dismiss(record.id)));
+    buttons.append(button("btn-neutral", t("req.review.copy"), () => void copy(fixText(record))));
+    node.append(buttons);
+  }
+  node.append(el("small", "req-review-note", t("req.review.note", name)));
+  return node;
+}
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+/** The reviewer's points, as "Ask to fix" puts them in the box and "Copy" copies them. */
+export function fixText(record: RequestRecord): string {
+  const lines = (record.review?.points ?? []).map((p) => (p.line ? `- ${p.file}:${p.line}: ${p.text}` : p.file ? `- ${p.file}: ${p.text}` : `- ${p.text}`));
+  return `${t("req.review.fixHead")}\n${lines.join("\n")}`;
+}
+
+async function copy(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // The web view may refuse the clipboard: the text is selected for a ⌘C instead.
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+}
+
+/** The reviewer found something: blue, once. */
+export function reviewNotice(record: RequestRecord): ViewNotice | null {
+  const review = record.review;
+  if (!review || review.state !== "done" || review.points.length === 0 || review.dismissed) return null;
+  const name = view?.reviewer.name ?? "";
+  const make = (): ViewNotice => ({
+    key: `request-review:${record.id}`,
+    tone: "blue",
+    say: t("req.review.found", name, review.points.length),
+    detail: firstLine(review.points[0]?.text ?? "", 80),
+    again: make,
+  });
+  return make();
 }
 
 /** A request ended: green with the answer's first line, red with why it failed. Stopped by you: nothing to say. */

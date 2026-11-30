@@ -1424,3 +1424,43 @@ body {
   white-space: pre-wrap;
 }
 .req-error { color: var(--tone-red); font-size: 11.5px; }
+
+/* ---- The mini reviewer (#86, ADR 0006): experimental, only reads -------- */
+
+.ask-reviewer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--reviewer) 14%, transparent);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.ask-reviewer b { color: var(--reviewer); font-size: 11.5px; }
+.ask-reviewer-pick::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  vertical-align: 1px;
+}
+.ask-reviewer-pick.on::before { background: var(--reviewer); }
+.ask-reviewer-pick::after { content: ""; }
+.req-review {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--reviewer) 40%, transparent);
+  border-radius: 8px;
+}
+.req-review-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text); font-size: 12px; }
+.req-review-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--reviewer); }
+.req-points { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 16px; color: var(--text); font-size: 12px; line-height: 1.45; }
+.req-points code { font-family: var(--font-mono); font-size: 11px; color: var(--reviewer); }
+.req-review-note { color: var(--text-faint); font-size: 10.5px; }

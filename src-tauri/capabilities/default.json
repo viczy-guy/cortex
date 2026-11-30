@@ -30,6 +30,9 @@
     "allow-requests-trust",
     "allow-requests-stop",
     "allow-requests-pick-folder",
+    "allow-requests-reviewer",
+    "allow-requests-set-reviewer",
+    "allow-requests-dismiss-review",
     "allow-island-keys"
   ]
 }

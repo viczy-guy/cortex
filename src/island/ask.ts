@@ -14,6 +14,15 @@ import { agentIcon, agentName } from "./notch";
 
 type Who = RequestAgent | "terminal";
 
+/** A request as you sent it: what "Trust and send" sends, exactly. */
+interface Pending {
+  agent: RequestAgent;
+  model: string;
+  folder: string;
+  prompt: string;
+  resume: string | null;
+}
+
 /** Going on with a request's conversation ("Reply" in the Requests tab). */
 export interface Resume {
   session: string;
@@ -31,8 +40,16 @@ const state = {
   folder: null as string | null,
   draft: "",
   menu: null as "folder" | "model" | "yours" | null,
-  /** The folder waiting for "Trust this folder?". */
-  trust: null as string | null,
+  /** The request waiting for "Trust this folder?", its folder as the system resolves it. */
+  trust: null as Pending | null,
+  trusting: false,
+  /** The system's folder picker is open: the island's blur is not a click elsewhere. */
+  picking: false,
+  /** An input method is composing a character: the island does not redraw meanwhile. */
+  composing: false,
+  /** Opened: the keyboard is taken once the box is drawn, not before. */
+  wantKeys: false,
+  keysTaken: false,
   error: null as string | null,
   sending: false,
   resume: null as Resume | null,
@@ -57,9 +74,11 @@ export function setAskHooks(redraw: () => void, onSent: (id: string) => void): v
 }
 
 export const asking = (): boolean => state.open;
+export const askPicking = (): boolean => state.picking;
+export const askComposing = (): boolean => state.composing;
 
-/** Opened by your click: the island may take the keyboard until it closes. */
-export function openAsk(resume?: Resume): void {
+/** Opened by your click: the island may take the keyboard until it closes. `draft` fills the box ("Ask to fix"). */
+export function openAsk(resume?: Resume, draft?: string): void {
   state.open = true;
   state.menu = null;
   state.error = null;
@@ -69,10 +88,9 @@ export function openAsk(resume?: Resume): void {
     state.who = resume.agent;
     state.folder = resume.folder;
   }
+  if (draft !== undefined) state.draft = draft;
   focus = { start: state.draft.length, end: state.draft.length };
-  void api.islandKeys(true).catch(() => {
-    /* Typing then needs a click in the box. */
-  });
+  state.wantKeys = true;
 }
 
 /** Closed (Esc, ×, a click elsewhere): what you wrote waits for the next time. */
@@ -81,11 +99,15 @@ export function closeAsk(): void {
   state.open = false;
   state.menu = null;
   state.trust = null;
+  state.wantKeys = false;
   focus = null;
   area?.blur();
-  void api.islandKeys(false).catch(() => {
-    /* The keyboard comes back with the next click elsewhere. */
-  });
+  if (state.keysTaken) {
+    state.keysTaken = false;
+    void api.islandKeys(false).catch(() => {
+      /* The keyboard comes back with the next click elsewhere. */
+    });
+  }
 }
 
 /** The last agent, model and folder, once, when the log first comes. */
@@ -105,6 +127,14 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   seed(view, folders);
   const box = el("div", "ask");
   box.dataset.who = state.who;
+  // Esc closes the box from anywhere in it, unless a character is being composed.
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.isComposing) {
+      event.preventDefault();
+      closeAsk();
+      rerender();
+    }
+  });
   box.append(whoRow(view));
   if (state.menu === "yours") box.append(yoursNotice());
   if (state.trust) {
@@ -124,6 +154,13 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
     box.append(el("div", "ask-soon", t("ask.terminalSoon")));
     return box;
   }
+  // With the reviewer on, the box says what it is before you send (ADR 0006, 12).
+  if (state.who === "claude-code" && view?.reviewer.on) {
+    const badge = el("div", "ask-reviewer");
+    badge.style.setProperty("--reviewer", view.reviewer.color);
+    badge.append(el("b", undefined, view.reviewer.name), el("span", "ask-chip", t("ask.reviewer.experimental")), el("span", "ask-chip", t("ask.reviewer.local")), el("span", undefined, t("ask.reviewer.reads")));
+    box.append(badge);
+  }
   const input = el("div", "ask-input");
   input.append(textField());
   const send = button("ask-send", "↵", () => void submit());
@@ -139,9 +176,17 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   return box;
 }
 
-/** Called once the island drew: the text field gets back its focus and caret. */
+/** Called once the island drew: the keyboard is taken (only now, the box in sight), and the text field gets back its focus and caret. */
 export function askDrawn(): void {
-  if (!state.open || !area || !focus || !area.isConnected) return;
+  if (!state.open || !area || !area.isConnected) return;
+  if (state.wantKeys) {
+    state.wantKeys = false;
+    state.keysTaken = true;
+    void api.islandKeys(true).catch(() => {
+      /* Typing then needs a click in the box. */
+    });
+  }
+  if (!focus) return;
   area.focus({ preventScroll: true });
   area.setSelectionRange(focus.start, focus.end);
 }
@@ -165,12 +210,16 @@ function textField(): HTMLTextAreaElement {
       // A redraw blurs it too: only a blur with the box still drawn is yours.
       if (node.isConnected && document.activeElement !== node) focus = null;
     });
+    node.addEventListener("compositionstart", () => {
+      state.composing = true;
+    });
+    node.addEventListener("compositionend", () => {
+      state.composing = false;
+      state.draft = node.value;
+      rerender();
+    });
     node.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closeAsk();
-        rerender();
-      } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         void submit();
       }
@@ -260,23 +309,36 @@ function yoursNotice(): HTMLElement {
   return box;
 }
 
-/** "Trust this folder?": once per folder, and it says what trusting means. */
-function trustPrompt(folder: string): HTMLElement {
+/** "Trust this folder?": once per folder, and it says what trusting means. "Trust and send" sends the request you sent, as it was. */
+function trustPrompt(pending: Pending): HTMLElement {
   const box = el("div", "ask-trust");
-  box.append(el("b", undefined, t("ask.trust.title")), el("code", "ask-path", folder), el("p", undefined, t("ask.trust.text")));
+  box.append(el("b", undefined, t("ask.trust.title")), el("code", "ask-path", pending.folder), el("p", undefined, t("ask.trust.text")));
   const actions = el("div", "actions");
-  actions.append(
-    button("btn-allow", t("ask.trust.yes"), () => {
-      api.requestsTrust(folder).then((resolved) => {
-        state.trust = null;
-        state.folder = resolved;
-        void submit();
-      }).catch(() => {
-        state.trust = null;
+  const yes = button("btn-allow", t("ask.trust.yes"), () => {
+    if (state.trusting) return;
+    state.trusting = true;
+    rerender();
+    api.requestsTrust(pending.folder).then((resolved) => {
+      // Closed, or another request since: this answer is for nothing now.
+      if (state.trust !== pending) return;
+      state.trust = null;
+      if (resolved !== pending.folder) {
         state.error = "invalid";
-        rerender();
-      });
-    }),
+        return;
+      }
+      void send(pending);
+    }).catch(() => {
+      if (state.trust !== pending) return;
+      state.trust = null;
+      state.error = "invalid";
+    }).finally(() => {
+      state.trusting = false;
+      rerender();
+    });
+  });
+  yes.disabled = state.trusting;
+  actions.append(
+    yes,
     button("btn-neutral", t("ask.trust.no"), () => {
       state.trust = null;
       rerender();
@@ -291,6 +353,11 @@ function quietLine(view: RequestsView | null): HTMLElement {
   const line = el("div", "ask-line");
   const folder = button(`ask-pick${state.menu === "folder" ? " on" : ""}`, state.folder ? shortFolder(state.folder) : t("ask.folderPick"), () => toggleMenu("folder"));
   folder.title = state.folder ?? t("ask.folderPick");
+  // Going on with a conversation: its folder, which does not change.
+  if (state.resume) {
+    folder.disabled = true;
+    folder.title = t("ask.resumeFolder", state.resume.folder);
+  }
   const agent = state.who === "terminal" ? null : state.who;
   line.append(folder);
   if (agent) {
@@ -299,6 +366,17 @@ function quietLine(view: RequestsView | null): HTMLElement {
     line.append(model);
   }
   if (view && agent === "codex") line.append(el("span", "ask-note", t("ask.codexSandbox")));
+  // The reviewer's switch lives beside the model; Ferlo remembers the last choice.
+  if (view && agent === "claude-code") {
+    const reviewer = view.reviewer;
+    line.append(el("span", "ask-dot", "\u00B7"));
+    const toggle = button(`ask-pick ask-reviewer-pick${reviewer.on ? " on" : ""}`, t(reviewer.on ? "ask.reviewer.on" : "ask.reviewer.off", reviewer.name), () => {
+      void api.requestsSetReviewer({ ...reviewer, on: !reviewer.on }).catch(() => { /* Unchanged: the switch shows it. */ });
+    });
+    toggle.style.setProperty("--reviewer", reviewer.color);
+    toggle.setAttribute("aria-pressed", String(reviewer.on));
+    line.append(toggle);
+  }
   return line;
 }
 
@@ -319,12 +397,14 @@ function folderMenu(folders: string[]): HTMLElement {
     menu.append(item);
   }
   menu.append(button("ask-item ask-choose", t("ask.folderChoose"), () => {
+    state.picking = true;
     api.requestsPickFolder().then((folder) => {
       if (folder) state.folder = folder;
+    }).catch(() => { /* Cancelled, or no picker: the folder stays. */ }).finally(() => {
+      state.picking = false;
       state.menu = null;
-      rerender();
-    }).catch(() => {
-      state.menu = null;
+      // The picker took the keyboard: the box takes it back, still open.
+      if (state.open) state.wantKeys = true;
       rerender();
     });
   }));
@@ -381,20 +461,28 @@ async function submit(): Promise<void> {
   if (state.sending || state.who === "terminal") return;
   const prompt = state.draft.trim();
   if (!prompt) return;
-  const folder = state.folder;
-  if (!folder) {
+  if (!state.folder) {
     state.error = "no-folder";
     rerender();
     return;
   }
   const agent = state.who;
+  await send({ agent, model: state.models[agent], folder: state.folder, prompt, resume: state.resume?.session ?? null });
+}
+
+/** One request, exactly as it was sent. */
+async function send(pending: Pending): Promise<void> {
+  if (state.sending) return;
   state.sending = true;
   state.error = null;
   rerender();
   try {
-    const id = await api.requestsStart(agent, state.models[agent], folder, prompt, state.resume?.session ?? null);
-    state.draft = "";
-    if (area) area.value = "";
+    const id = await api.requestsStart(pending.agent, pending.model, pending.folder, pending.prompt, pending.resume);
+    // What you wrote since, if anything, stays.
+    if (state.draft.trim() === pending.prompt) {
+      state.draft = "";
+      if (area) area.value = "";
+    }
     state.resume = null;
     state.sending = false;
     closeAsk();
@@ -402,7 +490,7 @@ async function submit(): Promise<void> {
   } catch (error) {
     state.sending = false;
     const code = typeof error === "string" ? error : String(error);
-    if (code === "untrusted") state.trust = folder;
+    if (code.startsWith("untrusted:")) state.trust = { ...pending, folder: code.slice("untrusted:".length) };
     else state.error = code;
   }
   rerender();

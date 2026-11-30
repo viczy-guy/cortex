@@ -7,13 +7,14 @@ import {
   api, HOOKS_EVENT, RULES_EVENT, GITHUB_EVENT, GITHUB_CLI_URL, GITHUB_DEVICE_URL, githubShown,
   type GithubStatus, UPDATES_EVENT, type UpdateStatus, ISLAND_PREFS_EVENT, type IslandPrefs, type LookColor, type OpeningSwitch, type AutostartStatus,
   ISLAND_SCREENS_EVENT, type IslandPosition, type IslandScreen,
-  type AlwaysRule, type HooksPreview, type HooksStatus,
+  type AlwaysRule, type HooksPreview, type HooksStatus, REQUESTS_EVENT, type RequestsView,
 } from "../shared/ipc";
 import { fromRust, type Language, setLanguage, t } from "../shared/i18n";
 import { applyLook, PALETTES, restsInBrand } from "../shared/look";
 import { type Mascot, mascotName, MASCOTS, mascotSvg } from "../shared/mascots";
 import { alwaysScope } from "../shared/rules";
 import { playSound } from "../shared/sounds";
+import { renderCli, renderReviewer } from "./agents";
 
 // The language first: every text below is drawn in it (#154).
 const shownLanguage: Language = (await api.islandPrefs().catch(() => null))?.language ?? "en";
@@ -107,6 +108,9 @@ startBlock.parentElement!.hidden = true;
 const overviewBlock = block(overviewPage, undefined, "card overview");
 const agentsPage = page("agents", t("nav.agents"));
 const hooksBlock = block(agentsPage, t("block.claude"));
+// Ask from the island (#86): the CLIs the box starts, and the mini reviewer.
+const cliBlock = block(agentsPage, t("block.cli"));
+const reviewerBlock = block(agentsPage, t("block.reviewer"));
 const createBlock = block(agentsPage, undefined, "card card-soon");
 const rulesBlock = block(agentsPage, t("block.rules"));
 const islandBlock = block(page("island", t("nav.island")));
@@ -844,6 +848,16 @@ async function setStartup(enabled: boolean): Promise<void> {
 
 async function start(): Promise<void> {
   // Subscribe before loading; an event received during a load is fresher.
+  renderCli(cliBlock, null);
+  renderReviewer(reviewerBlock, null);
+  await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
+    renderCli(cliBlock, payload);
+    renderReviewer(reviewerBlock, payload.reviewer);
+  });
+  void api.requestsView().then((view) => {
+    renderCli(cliBlock, view);
+    renderReviewer(reviewerBlock, view.reviewer);
+  }).catch(() => { /* The blocks say they are looking. */ });
   let githubChanged = false;
   await listen<GithubStatus>(GITHUB_EVENT, (event) => {
     githubChanged = true;

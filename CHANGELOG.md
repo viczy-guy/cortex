@@ -18,6 +18,12 @@ follows [Semantic Versioning](https://semver.org).
   green notice brings the first line of the answer; the new **Requests** tab
   keeps the last ten, with the whole answer, **Stop** and **Reply** (the same
   conversation). Up to three run at once.
+- **The mini reviewer** (experimental, off by default): switched on in the box,
+  it reads what a Claude Code request changed, once it ends, and lists what it
+  found; **Ask to fix** puts its points in the box for your Enter. It only
+  reads: no edits, no commands, no network. Its name, color, what it looks at,
+  how strict it is, its model and one rule of yours are in Settings → Agents,
+  which also shows where Ferlo found Claude Code and the Codex.
 
 ## [0.10.1] - 2026-11-29
 

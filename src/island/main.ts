@@ -28,6 +28,7 @@ import {
   type PendingApproval,
   type PullRequest,
   REQUEST_DONE_EVENT,
+  REQUEST_REVIEW_EVENT,
   REQUEST_UNANSWERED_EVENT,
   type RequestRecord,
   REQUESTS_EVENT,
@@ -44,7 +45,7 @@ import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis";
-import { askBox, askDrawn, asking as askOpen, closeAsk, openAsk, setAskHooks } from "./ask";
+import { askBox, askComposing, askDrawn, asking as askOpen, askPicking, closeAsk, openAsk, setAskHooks } from "./ask";
 import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
 import { githubCard, shownAccounts } from "./github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -52,7 +53,7 @@ import { livelyMascot, onGaze, poke, react, setBusy, setLively } from "./lively"
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./reviews";
-import { doneNotice, requestById, requestRows, requestsView, setRequestsView, unansweredNotice } from "./requests";
+import { doneNotice, fixText, requestById, requestRows, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./requests";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 const MAX_HEIGHT = 440;
@@ -451,6 +452,7 @@ function dismissSummary(): void {
 function acknowledge(): void {
   for (const session of snapshot.sessions) seen.set(sessionKey(session), session.last_event_ms);
   unseen.clear();
+  requestNotices.clear();
   for (const notice of githubNow) seenNotices.add(notice.key);
   stopSaying();
 }
@@ -547,8 +549,10 @@ function setClock(on: boolean): void {
 function actOn(notice: ViewNotice): void {
   if (saying?.key === notice.key) stopSaying();
   if (requestNotices.delete(notice.key)) {
-    requestOpen = notice.key.replace(/^request(-wait)?:/, "");
+    requestOpen = notice.key.replace(/^request(-wait|-review)?:/, "");
     tab = "requests";
+    expanded = false;
+    autoExpanded = false;
     setPinned(true);
     render();
     return;
@@ -639,7 +643,8 @@ function listenForDrags(): void {
     swallowClick = false;
     press = null;
     // Anywhere but a card and the list's scroll bar: hovered, the island is open by the time it is pressed.
-    const grip = event.target instanceof Element && !event.target.matches(".panel") && !event.target.closest(".card");
+    // Nor the box or an answer: pressed there, it selects text.
+    const grip = event.target instanceof Element && !event.target.matches(".panel") && !event.target.closest(".card, .ask, .req-answer, textarea, input");
     const busy = cardInView() || onboarding.phase !== "closed" || askingUpdates(updates);
     if (event.button !== 0 || !grip || busy || !draggable) return;
     press = { x: event.screenX, y: event.screenY, id: event.pointerId, dragging: false };
@@ -709,6 +714,8 @@ function reveal(): void {
 }
 
 function render(): void {
+  // A character being composed in the box: the island is drawn once it is done.
+  if (askComposing()) return;
   // A card waits on the user: it cannot wait for the opening screen.
   if (snapshot.approvals.length > 0) reveal();
   const pending = new Set(snapshot.approvals.map((a) => a.request_id));
@@ -918,10 +925,10 @@ function openBox(): void {
   render();
 }
 
-/** "Reply" on a request: the box again, going on with its conversation. */
-function replyTo(record: RequestRecord): void {
+/** "Reply" on a request: the box again, going on with its conversation; "Ask to fix" fills it with the reviewer's points. */
+function replyTo(record: RequestRecord, draft?: string): void {
   if (!record.session) return;
-  openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt });
+  openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt }, draft);
   setPinned(true);
   render();
 }
@@ -950,6 +957,8 @@ function prCount({ reviews, failing }: { reviews: number; failing: number }): HT
  * while they wait), and an island opened by a click (#173).
  */
 function foldAway(): void {
+  // The system's folder picker took the focus: not a click elsewhere.
+  if (askPicking()) return;
   closeAsk();
   if (snapshot.approvals.length === 0 && !pinned) return;
   for (const approval of snapshot.approvals) dismissed.add(approval.request_id);
@@ -1194,6 +1203,11 @@ function panelContent(): HTMLElement[] {
         },
         stop: (id) => void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ }),
         reply: (record) => replyTo(record),
+        fix: (record) => replyTo(record, fixText(record)),
+        dismiss: (id) => {
+          requestNotices.delete(`request-review:${id}`);
+          void api.requestsDismissReview(id).catch(() => { /* It stays: a later click tries again. */ });
+        },
       })];
     }
     // A pick that left the list falls back to the first card; "" keeps them all closed.
@@ -1457,7 +1471,7 @@ async function start(): Promise<void> {
     setLanguage(payload.language);
     if (relabel) {
       // Notices kept from before carry their phrase: made again in this language.
-      for (const map of [unseen, kept, awaySummary]) for (const [key, view] of map) map.set(key, view.again());
+      for (const map of [unseen, kept, awaySummary, requestNotices]) for (const [key, view] of map) map.set(key, view.again());
       if (saying) saying = saying.again();
     }
     if (!relabel && mascot === payload.mascot && position === payload.position) return;
@@ -1485,6 +1499,8 @@ async function start(): Promise<void> {
   setAskHooks(render, (id) => {
     requestOpen = id;
     tab = "requests";
+    expanded = false;
+    autoExpanded = false;
   });
   await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
     setRequestsView(payload);
@@ -1496,7 +1512,13 @@ async function start(): Promise<void> {
       requestNotices.set(view.key, view);
       requestSpoken.push(view);
     }
-    requestNotices.delete(`request-wait:${payload.id}`);
+    render();
+  });
+  await listen<RequestRecord>(REQUEST_REVIEW_EVENT, ({ payload }) => {
+    const view = reviewNotice(payload);
+    if (!view) return;
+    requestNotices.set(view.key, view);
+    requestSpoken.push(view);
     render();
   });
   await listen<string>(REQUEST_UNANSWERED_EVENT, ({ payload }) => {
