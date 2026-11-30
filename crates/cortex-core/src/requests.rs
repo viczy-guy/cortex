@@ -109,6 +109,14 @@ impl Mode {
     }
 }
 
+/// A mode in the saved file: one this version does not know (a newer one
+/// wrote it) is no mode, and the rest of the entry is kept.
+fn saved_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Mode>, D::Error> {
+    Ok(Value::deserialize(d)
+        .ok()
+        .and_then(|v| serde_json::from_value(v).ok()))
+}
+
 /// A model as the box lists it (#219): what the CLI takes (`id`, "" for the
 /// agent's default), its name, what it is for, the efforts it takes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -767,7 +775,7 @@ pub struct Record {
     #[serde(default)]
     pub model: String,
     /// The mode it ran in (#219); `None` before there was a choice.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_mode")]
     pub mode: Option<Mode>,
     pub folder: String,
     pub prompt: String,
@@ -1043,9 +1051,9 @@ pub struct Last {
     pub claude_model: String,
     #[serde(default)]
     pub codex_model: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_mode")]
     pub claude_mode: Option<Mode>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_mode")]
     pub codex_mode: Option<Mode>,
     #[serde(default)]
     pub claude_effort: String,
@@ -2377,8 +2385,18 @@ mod tests {
                 ..Last::default()
             }
         );
-        let unknown = r#"{"last":{"claude_mode":"bypass","claude_model":"opus"}}"#;
-        assert_eq!(saved_from_json(unknown, 0).last, Last::default());
+        // A mode a newer version wrote is no mode; the rest stays.
+        let unknown = format!(
+            r#"{{"last":{{"claude_mode":"bypass","claude_model":"opus","folder":"/w"}},
+              "log":[{{"id":"{ID}","agent":"codex","mode":"turbo","folder":"/w","prompt":"x","started_ms":0,"state":"done"}}]}}"#
+        );
+        let saved = saved_from_json(&unknown, 0);
+        assert_eq!(
+            (saved.last.claude_mode, saved.last.claude_model.as_str()),
+            (None, "opus")
+        );
+        assert_eq!(saved.last.folder.as_deref(), Some("/w"));
+        assert_eq!((saved.log.len(), saved.log[0].mode), (1, None));
         assert_eq!(saved_from_json("nonsense", 0), Saved::default());
     }
 }

@@ -95,7 +95,8 @@ which this record binds.
    only the Codex's own reviewer judges what goes beyond the sandbox, never
    you nor Ferlo), `sandbox_workspace_write.network_access=false`,
    `sandbox_workspace_write.writable_roots=[]` and `features.apps=false`; and
-   each MCP server Codex knows (`codex mcp list --json`) is turned off by its
+   each MCP server Codex knows there (`codex mcp list --json`, run in the
+   request's folder, so its own settings' servers count too) is turned off by its
    name, since an empty table would merge with yours, not replace it (your
    servers would run outside the sandbox, with nobody to ask). A list Ferlo
    cannot read refuses the request. Codex then

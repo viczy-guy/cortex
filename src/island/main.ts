@@ -58,7 +58,7 @@ import { doneNotice, fixText, requestById, requestRows, requestsView, reviewNoti
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 const MAX_HEIGHT = 440;
-/** With the terminal drawn taller (its ⤢): `ISLAND_MAX_HEIGHT` in src-tauri/src/main.rs. */
+/** With the terminal drawn taller (its ⤢) or a mode or model menu open: `ISLAND_MAX_HEIGHT` in src-tauri/src/main.rs. */
 const TALL_HEIGHT = 600;
 /** How long the island takes to open or fold. */
 const MORPH_MS = 360;
@@ -1302,7 +1302,8 @@ async function fitWindow(size: Size): Promise<void> {
 
 const fitSize = (rect: { width: number; height: number }): Size => ({
   width: Math.ceil(rect.width),
-  height: Math.min(document.querySelector(".ask-term-block.big") ? TALL_HEIGHT : MAX_HEIGHT, Math.ceil(rect.height)),
+  // The taller terminal, and the mode and model menus while open (#219), may take more.
+  height: Math.min(document.querySelector(".ask-term-block.big, .ask-menu--modes, .ask-menu--models") ? TALL_HEIGHT : MAX_HEIGHT, Math.ceil(rect.height)),
 });
 /** The last fit held the fan (#86): the next one does not ease from it. */
 let fanFit = false;

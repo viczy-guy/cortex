@@ -1395,9 +1395,11 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
   stroke-linejoin: round;
 }
 .ask-menu--modes, .ask-menu--models { max-height: none; overflow: visible; }
+/* Open, they need room: the panel grows as for the taller terminal. */
+.panel:has(.ask-menu--modes, .ask-menu--models) { max-height: 560px; }
 .ask-menu-title { padding: 2px 8px 4px; color: var(--text-faint); font-size: 11px; }
-.ask-menu-list { display: flex; flex-direction: column; gap: 2px; max-height: 176px; overflow-y: auto; }
-.ask-rich { display: flex; align-items: center; gap: 8px; white-space: normal; }
+.ask-menu-list { display: flex; flex-direction: column; gap: 2px; max-height: 214px; overflow-y: auto; }
+.ask-rich { display: flex; flex: none; align-items: center; gap: 8px; white-space: normal; }
 .ask-rich .ask-mode-icon { width: 15px; height: 15px; }
 .ask-rich-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
 .ask-rich-text b { color: var(--text); font-weight: 600; }

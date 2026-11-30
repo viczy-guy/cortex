@@ -217,18 +217,15 @@ fn claude_menu(inner: &Inner, found: Option<&Path>) -> (Vec<ModelInfo>, bool) {
     }
 }
 
-/// Codex's default ("") first: it takes the efforts of the model the Codex
-/// lists first, its usual default.
+/// Codex's default ("") first, with no efforts: which model your settings or
+/// the folder's pick is not known here, so its effort stays its own.
 fn codex_menu(models: Option<&[ModelInfo]>) -> Vec<ModelInfo> {
     let models = models.unwrap_or_default();
     let default = ModelInfo {
         id: String::new(),
         name: String::new(),
         about: String::new(),
-        efforts: models
-            .first()
-            .map(|m| m.efforts.clone())
-            .unwrap_or_default(),
+        efforts: Vec::new(),
     };
     std::iter::once(default)
         .chain(models.iter().cloned())
@@ -780,9 +777,12 @@ fn start_process(path: &Path, job: &Job) -> Result<std::process::Child, String> 
             core::claude_args(&job.model, job.mode, &job.effort, start, &settings)
         }
         Agent::Codex => {
+            // Listed where it will run: a server the folder's own settings
+            // add must be turned off too.
             let mcp = run_quiet(
                 path,
                 &["mcp", "list", "--json"],
+                Path::new(&job.folder),
                 None,
                 Duration::from_secs(10),
             )
@@ -1366,9 +1366,15 @@ fn is_executable(path: &Path) -> bool {
 
 /// The models Codex lists, read once (`codex debug models`, 10 s at most).
 fn codex_catalog(codex: &Path) -> Vec<ModelInfo> {
-    run_quiet(codex, &["debug", "models"], None, Duration::from_secs(10))
-        .map(|text| core::codex_models(&text, CODEX_MODELS))
-        .unwrap_or_default()
+    run_quiet(
+        codex,
+        &["debug", "models"],
+        &std::env::temp_dir(),
+        None,
+        Duration::from_secs(10),
+    )
+    .map(|text| core::codex_models(&text, CODEX_MODELS))
+    .unwrap_or_default()
 }
 
 /// Claude Code's own menu (#219), asked on its control channel, in the
@@ -1379,25 +1385,26 @@ fn claude_catalog(claude: &Path) -> Option<ClaudeCatalog> {
     run_quiet(
         claude,
         &args,
+        &std::env::temp_dir(),
         Some(core::CLAUDE_CATALOG_ASK),
         CLAUDE_CATALOG_WAIT,
     )
     .and_then(|text| core::claude_catalog(&text))
 }
 
-/// What a CLI prints for `args`, if it ends well within `wait` (it is
-/// killed otherwise), with `input` on its standard input, or nothing. It
-/// runs in the system's temporary folder, never in one an agent works in.
+/// What a CLI prints for `args` in `dir`, if it ends well within `wait` (it
+/// is killed otherwise), with `input` on its standard input, or nothing.
 fn run_quiet(
     program: &Path,
     args: &[&str],
+    dir: &Path,
     input: Option<&'static str>,
     wait: Duration,
 ) -> Option<String> {
     let mut command = Command::new(program);
     command
         .args(args)
-        .current_dir(std::env::temp_dir())
+        .current_dir(dir)
         .env("PATH", agent_path())
         .env_remove(core::ENV_VAR)
         .stdin(if input.is_some() {
