@@ -263,6 +263,7 @@ const en = {
   "mascot.none": "No mascot",
 
   // The island.
+  "island.grip": "Drag to make it larger; a double click puts it back as it came",
   "island.prs": (n: number) => `${n} ${plural(n, "pull request")} waiting for your review`,
   "island.failing": (n: number) => `${n} of yours failing checks`,
   "island.queue": (n: number) => `1 of ${n}`,
@@ -806,6 +807,7 @@ const pt: Messages = {
   "mascot.samurai": "Mochi samurai",
   "mascot.none": "Sem mascote",
 
+  "island.grip": "Arraste para aumentar; dois cliques voltam ao tamanho de fábrica",
   "island.prs": (n: number) => `${n} ${plural(n, "pull request")} esperando a sua revisão`,
   "island.failing": (n: number) => `${n} ${plural(n, "seu")} com checks falhando`,
   "island.queue": (n: number) => `1 de ${n}`,

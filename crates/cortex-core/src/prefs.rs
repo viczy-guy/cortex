@@ -1,7 +1,7 @@
 //! Versioned, opt-in application preferences.
 use crate::github::{is_valid_login, MAX_ACCOUNTS};
 use crate::look::is_color;
-use crate::placement::{is_offset, is_position, CENTER};
+use crate::placement::{is_offset, is_position, open_size, CENTER};
 use serde_json::Value;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Prefs {
@@ -39,6 +39,9 @@ pub struct Prefs {
     pub opening_swap: Option<bool>,
     /// How the box appears (#86), one of [`BOX_LAYOUTS`]; `None` is the row.
     pub box_layout: Option<String>,
+    /// The open island's size dragged by its grip (#221), width and height;
+    /// `None` is the size as it comes.
+    pub island_size: Option<[f64; 2]>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -199,11 +202,19 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .as_str()
             .filter(|s| is_box_layout(s))
             .map(str::to_owned),
+        // A look too: a broken size is the size as it comes.
+        island_size: match v["island_size"].as_array().map(Vec::as_slice) {
+            Some([w, h]) => w
+                .as_f64()
+                .zip(h.as_f64())
+                .and_then(|(w, h)| open_size(w, h)),
+            _ => None,
+        },
     })
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size})
         .to_string()
 }
 #[cfg(test)]
@@ -222,6 +233,21 @@ mod tests {
             let p = prefs_from_json(&json);
             assert!(p.github, "{stored} cost the other settings");
             assert_eq!(p.island_offset, None, "{stored}");
+        }
+    }
+
+    #[test]
+    fn a_dragged_island_size_round_trips_and_a_broken_one_is_as_it_comes() {
+        let p = Prefs {
+            island_size: Some([720.0, 640.0]),
+            ..Prefs::default()
+        };
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        for stored in ["[720]", "[\"a\", 3]", "[460, 440]", "{}", "null"] {
+            let json = format!(r#"{{"version":1,"github":true,"island_size":{stored}}}"#);
+            let p = prefs_from_json(&json);
+            assert!(p.github, "{stored} cost the other settings");
+            assert_eq!(p.island_size, None, "{stored}");
         }
     }
 

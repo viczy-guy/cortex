@@ -500,12 +500,15 @@ fn quit(app: AppHandle) {
 /// Island width in logical points. Must match `.island--open` in
 /// `src/island/island.css` and the window width in `tauri.conf.json`.
 const ISLAND_WIDTH: f64 = 460.0;
-/// Bounds for what the UI may ask in `island_fit`.
+/// Bounds for what the UI may ask in `island_fit`: the island dragged by its
+/// grip (#221) as large as `MAX_OPEN`, plus the room a menu or the taller
+/// terminal adds; the screen bounds it first.
 const ISLAND_MIN_WIDTH: f64 = 40.0;
+const ISLAND_MAX_WIDTH: f64 = cortex_core::placement::MAX_OPEN;
 /// The window height in `tauri.conf.json`, until the UI asks for its own.
 const ISLAND_START_HEIGHT: f64 = 50.0;
 const ISLAND_MIN_HEIGHT: f64 = 6.0;
-const ISLAND_MAX_HEIGHT: f64 = 600.0;
+const ISLAND_MAX_HEIGHT: f64 = cortex_core::placement::MAX_OPEN + 200.0;
 
 /// Pointer entered (`true`) or left (`false`) the island. Emitted on macOS,
 /// where the web view gets no hover events in a window that is never key;
@@ -596,7 +599,7 @@ fn island_fit(app: AppHandle, width: f64, height: f64) {
         let state = app.state::<Mutex<IslandPlacement>>();
         {
             let mut placement = state.lock().expect("island placement lock");
-            placement.width = width.clamp(ISLAND_MIN_WIDTH, ISLAND_WIDTH);
+            placement.width = width.clamp(ISLAND_MIN_WIDTH, ISLAND_MAX_WIDTH);
             placement.height = height.clamp(ISLAND_MIN_HEIGHT, ISLAND_MAX_HEIGHT);
         }
         place_island(&app);
@@ -802,7 +805,7 @@ fn place_island(app: &AppHandle) {
         std::mem::replace(&mut placement.cutout, cutout) != cutout
     };
     let width =
-        island_width(width, cutout.map(|cutout| cutout.width), ISLAND_WIDTH).min(screen.width);
+        island_width(width, cutout.map(|cutout| cutout.width), ISLAND_MAX_WIDTH).min(screen.width);
     let height = height.min(screen.height);
     let (x, y) = island_origin(&position, screen, work, width, height, offset);
     let size = tauri::LogicalSize::new(width, height);
@@ -927,6 +930,7 @@ fn main() {
             autostart::autostart_status,
             autostart::autostart_set,
             prefs::island_set_mascot,
+            prefs::island_set_size,
             island_screens,
             island_set_position,
             island_center,

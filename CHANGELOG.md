@@ -15,6 +15,10 @@ follows [Semantic Versioning](https://semver.org).
   own list, with each model's version and what it is for; under it, the
   effort as dots and, for Claude Code, **Ultracode**. Each agent's last
   model, mode and effort are remembered.
+- **A grip to make the open island larger** (#221): the two strokes in its
+  corner; drag them and the island grows wider and taller, with more room
+  for answers, the terminal and cards. The size is kept; a double click puts
+  it back as it came.
 
 ## [0.11.2] - 2026-11-30
 

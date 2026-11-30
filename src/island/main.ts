@@ -57,9 +57,14 @@ import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "
 import { doneNotice, fixText, requestById, requestRows, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./requests";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
-const MAX_HEIGHT = 440;
-/** With the terminal drawn taller (its ⤢) or a mode or model menu open: `ISLAND_MAX_HEIGHT` in src-tauri/src/main.rs. */
-const TALL_HEIGHT = 600;
+/** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
+const OPEN_SIZE: [number, number] = [460, 440];
+/** With the terminal drawn taller (its ⤢) or a mode or model menu open, it may take this much more. */
+const TALL_EXTRA = 160;
+/** `MAX_OPEN` in cortex-core's placement: the grip drags it this large at most, the screen first. */
+const MAX_OPEN = 1600;
+/** The open island's size, as its grip left it (#221) or as it comes. */
+let openSize: [number, number] = OPEN_SIZE;
 /** How long the island takes to open or fold. */
 const MORPH_MS = 360;
 /** Agent tags shown side by side; the rest becomes a counter. */
@@ -706,6 +711,128 @@ function listenForDrags(): void {
   }, { capture: true });
 }
 
+/** The size shown: the one kept, within the screen the island is on now, with room left for the taller terminal or a menu. */
+function shownSize(): [number, number] {
+  const fit = (value: number, base: number, room: number): number => Math.round(Math.max(base, Math.min(value, room)));
+  return [fit(openSize[0], OPEN_SIZE[0], window.screen.availWidth), fit(openSize[1], OPEN_SIZE[1], window.screen.availHeight - TALL_EXTRA)];
+}
+
+/** The open island's size as CSS lengths: its width, and the height it gained. Touched only when it changes (#51), on every draw: another screen may hold less. */
+function applySize(): void {
+  const [width, height] = shownSize();
+  const set = (name: string, value: string): void => {
+    if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
+  };
+  set("--open-w", `${width}px`);
+  set("--grow-h", `${height - OPEN_SIZE[1]}px`);
+}
+
+/** Two presses this close on the grip put the size as it comes back (a double click: under pointer capture it may not reach the grip). */
+const DOUBLE_PRESS_MS = 400;
+let lastGripPress = 0;
+
+/** The grip (#221): two strokes in the open island's corner away from its edge. */
+function gripNode(): HTMLElement {
+  const grip = el("div", "island-grip");
+  grip.title = t("island.grip");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M10.5 4.5l-6 6M10.5 8l-2.5 2.5");
+  svg.append(path);
+  grip.append(svg);
+  grip.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    // Not a drag along the edge, nor a poke.
+    event.stopPropagation();
+    event.preventDefault();
+    const now = performance.now();
+    if (now - lastGripPress < DOUBLE_PRESS_MS) {
+      lastGripPress = 0;
+      void api.islandSetSize(null).catch(() => { /* It keeps the size it has. */ });
+      return;
+    }
+    lastGripPress = now;
+    const from = shownSize();
+    resizing = { x: event.screenX, y: event.screenY, id: event.pointerId, from, want: from };
+    root.setPointerCapture(event.pointerId);
+    root.dataset.resizing = "";
+  });
+  return grip;
+}
+
+let resizing: { x: number; y: number; id: number; from: [number, number]; want: [number, number] } | null = null;
+let resizeFrame: number | undefined;
+
+/** Growing, the window grows first, so the island never spills out of it for a frame; then the size shows and the window fits it. */
+async function showResize(): Promise<void> {
+  const [width, height] = shownSize();
+  // The open island is its width, and its height while the grip is held, give or take its bar.
+  const room = { width: Math.max(window.innerWidth, width), height: Math.max(window.innerHeight, height + 40) };
+  if (room.width > window.innerWidth || room.height > window.innerHeight) await fitWindow(room).catch(() => { /* The fit below tries again. */ });
+  applySize();
+  await fitWindowToContent(undefined, false);
+}
+
+/**
+ * Drag the grip and the open island grows with the pointer (#221). Where it
+ * is centered (across the top, along a side) it grows on both sides, so it
+ * grows twice the pointer's move and the grip stays under it; held against
+ * the screen's edge, on one side only. Never under the size as it comes nor
+ * over the screen. Let go, Rust keeps the size.
+ */
+function listenForResizes(): void {
+  root.addEventListener("pointermove", (event) => {
+    if (!resizing || event.pointerId !== resizing.id) return;
+    // Let go where the island did not hear it.
+    if ((event.buttons & 1) === 0) {
+      finish();
+      return;
+    }
+    const dx = event.screenX - resizing.x;
+    const dy = event.screenY - resizing.y;
+    resizing.x = event.screenX;
+    resizing.y = event.screenY;
+    const area = window.screen as Screen & { availLeft?: number; availTop?: number };
+    const free = (start: number, size: number, edge: number, length: number): boolean => start > edge + 1 && start + size < edge + length - 1;
+    const both = position === "top"
+      ? free(window.screenX, window.outerWidth, area.availLeft ?? 0, area.availWidth)
+      : free(window.screenY, window.outerHeight, area.availTop ?? 0, area.availHeight);
+    const across = position === "top" ? (both ? 2 : 1) : position === "right" || position === "bottom-right" ? -1 : 1;
+    const along = position === "left" || position === "right" ? (both ? 2 : 1) : position === "top" ? 1 : -1;
+    resizing.want = [resizing.want[0] + across * dx, resizing.want[1] + along * dy];
+    openSize = [Math.min(resizing.want[0], MAX_OPEN), Math.min(resizing.want[1], MAX_OPEN)];
+    openSize = shownSize();
+    // At once, not eased: the island follows the pointer.
+    resizeFrame ??= requestAnimationFrame(() => {
+      resizeFrame = undefined;
+      void showResize();
+    });
+  });
+  const finish = (): void => {
+    if (!resizing) return;
+    const moved = openSize[0] !== resizing.from[0] || openSize[1] !== resizing.from[1];
+    resizing = null;
+    delete root.dataset.resizing;
+    if (moved) {
+      swallowClick = true;
+      const asItComes = openSize[0] === OPEN_SIZE[0] && openSize[1] === OPEN_SIZE[1];
+      void api.islandSetSize(asItComes ? null : openSize).catch(() => { /* As it comes again at the next launch. */ });
+    }
+    // Fitted again in any case: held, the list took all the height.
+    render();
+  };
+  const release = (event: PointerEvent): void => {
+    if (resizing && event.pointerId === resizing.id) finish();
+  };
+  window.addEventListener("blur", finish);
+  root.addEventListener("pointerup", release);
+  root.addEventListener("pointercancel", release);
+  root.addEventListener("lostpointercapture", release);
+}
+
 /** Touch the class only when it changes: any DOM change costs a repaint (#51). */
 function setClass(open: boolean, folded = false): void {
   // Away, nothing turns (#51, #173): a turning ring repaints on every frame.
@@ -908,6 +1035,8 @@ function render(): void {
     root.replaceChildren(bar());
     if (list) root.append(list);
   }
+  if (root.classList.contains("island--open")) root.append(gripNode());
+  if (!resizing) applySize();
   root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((n) => {
     const top = scrolled.get(n.dataset.scroll ?? "");
     if (top) n.scrollTop = top;
@@ -1010,6 +1139,8 @@ function foldAway(): void {
 }
 
 function setHovered(inside: boolean): void {
+  // Its grip held, it stays open though the pointer leaves it (#221).
+  if (!inside && resizing) return;
   // Moved by hand, it opens once the pointer comes back to it (#184).
   if (inside && (press?.dragging || Date.now() < droppedUntil)) return;
   window.clearTimeout(hideTimer);
@@ -1303,7 +1434,7 @@ async function fitWindow(size: Size): Promise<void> {
 const fitSize = (rect: { width: number; height: number }): Size => ({
   width: Math.ceil(rect.width),
   // The taller terminal, and the mode and model menus while open (#219), may take more.
-  height: Math.min(document.querySelector(".ask-term-block.big, .ask-menu--modes, .ask-menu--models") ? TALL_HEIGHT : MAX_HEIGHT, Math.ceil(rect.height)),
+  height: Math.min(shownSize()[1] + (document.querySelector(".ask-term-block.big, .ask-menu--modes, .ask-menu--models") ? TALL_EXTRA : 0), Math.ceil(rect.height)),
 });
 /** The last fit held the fan (#86): the next one does not ease from it. */
 let fanFit = false;
@@ -1458,6 +1589,7 @@ async function installUpdate(): Promise<void> {
 
 async function start(): Promise<void> {
   listenForDrags();
+  listenForResizes();
   let awayChanged = false;
   await listen<boolean>(AWAY_EVENT, ({ payload }) => {
     awayChanged = true;
@@ -1523,6 +1655,13 @@ async function start(): Promise<void> {
   await listen<IslandPrefs>(ISLAND_PREFS_EVENT, ({ payload }) => {
     islandChanged = true;
     applyLook(payload);
+    // Not while the grip is held: the size it drags is the one shown.
+    const size = payload.size ?? OPEN_SIZE;
+    if (!resizing && (size[0] !== openSize[0] || size[1] !== openSize[1])) {
+      openSize = size;
+      applySize();
+      render();
+    }
     if (payload.box_layout !== askLayout()) {
       const fanning = fanOpen();
       setAskLayout(payload.box_layout);
@@ -1622,7 +1761,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); setAskLayout(value.box_layout); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

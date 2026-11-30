@@ -53,6 +53,26 @@ pub struct Rect {
     pub height: f64,
 }
 
+/// The open island's size as it comes, in points: its width, and the height
+/// up to which it grows before its list scrolls.
+pub const OPEN_SIZE: [f64; 2] = [460.0, 440.0];
+/// Dragged by its grip (#221), it grows to this at most (the screen first).
+pub const MAX_OPEN: f64 = 1600.0;
+
+/// A size dragged by the grip, as it is kept: never under the size as it
+/// comes nor over [`MAX_OPEN`], in whole points; the size as it comes is
+/// `None`.
+pub fn open_size(width: f64, height: f64) -> Option<[f64; 2]> {
+    if !(width.is_finite() && height.is_finite()) {
+        return None;
+    }
+    let size = [
+        width.clamp(OPEN_SIZE[0], MAX_OPEN).round(),
+        height.clamp(OPEN_SIZE[1], MAX_OPEN).round(),
+    ];
+    (size != OPEN_SIZE).then_some(size)
+}
+
 pub fn island_width(width: f64, cutout_width: Option<f64>, max_width: f64) -> f64 {
     const CUTOUT_SIDE_WIDTH: f64 = 64.0;
     cutout_width.map_or(width, |cutout| {
@@ -108,6 +128,15 @@ mod tests {
         width: 1150.0,
         height: 730.0,
     };
+
+    #[test]
+    fn a_dragged_size_is_kept_within_its_bounds_in_whole_points() {
+        assert_eq!(open_size(700.4, 620.6), Some([700.0, 621.0]));
+        assert_eq!(open_size(100.0, 9000.0), Some([460.0, MAX_OPEN]));
+        assert_eq!(open_size(460.2, 439.0), None);
+        assert_eq!(open_size(f64::NAN, 500.0), None);
+        assert_eq!(open_size(500.0, f64::INFINITY), None);
+    }
 
     #[test]
     fn a_cutout_leaves_room_on_both_sides_within_the_maximum_width() {
