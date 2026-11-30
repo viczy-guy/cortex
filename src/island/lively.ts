@@ -30,6 +30,13 @@ let awake = true;
 let napping = false;
 let mood: Mood | null = null;
 let aim: [number, number] = [0, 0];
+/** An agent at work, shown by the mascot (#226): it reads, eyes down toward the dots beside it. */
+let reading = false;
+/** Toward the dots: beside the mascot, or under it at the side. */
+let read: [number, number] = [0.6, 1];
+const AHEAD: [number, number] = [0, 0];
+/** Where the eyes go now: reading, unless the mouse comes near; else the mouse. */
+const target = (): [number, number] => (reading && !near ? read : aim);
 let near = false;
 let lastMove = Date.now();
 let lastBusy = Date.now();
@@ -127,7 +134,7 @@ export function onGaze(gaze: Gaze): void {
   if (unlocked) settle();
   node?.classList.toggle("near", near);
   if (napping && (near || busyNow)) wakeUp();
-  else if (!napping && mood !== "dizzy") look(...aim);
+  else if (!napping && mood !== "dizzy") look(...target());
 }
 
 /** Back from a locked screen: what was cut short ends now. */
@@ -144,6 +151,18 @@ export function setBusy(on: boolean): void {
   if (!on) return;
   lastBusy = Date.now();
   if (napping && live()) wakeUp();
+}
+
+/** "Mascot at work" (#226): while an agent works, the eyes read; the mouse near still draws them. Not lively, they read too, and go back ahead. */
+export function setReading(on: boolean, under = false): void {
+  const toward: [number, number] = under ? [0, 1] : [0.6, 1];
+  if (reading === on && read[0] === toward[0]) return;
+  reading = on;
+  read = toward;
+  if (!node || napping || mood === "dizzy") return;
+  if (lively) {
+    if (awake) look(...target());
+  } else look(...(on ? read : AHEAD));
 }
 
 /** A click on the island: a squash and a smile; three quick ones, dizzy. */
@@ -257,9 +276,9 @@ function paint(): void {
   node.classList.toggle("asleep", on && napping);
   node.classList.toggle("near", on && near);
   if (!on) node.classList.remove("blink");
-  if (!on) look(0, 0);
+  if (!on) look(...(reading ? read : AHEAD));
   else if (napping) look(0, 0.5);
-  else if (mood !== "dizzy") look(...aim);
+  else if (mood !== "dizzy") look(...target());
 }
 
 /** Timers run only while the mascot is lively, the screen unlocked and the mascot awake. */
@@ -286,7 +305,7 @@ function glances(): void {
   glanceTimer = window.setTimeout(() => {
     if (live() && !napping && !mood && Date.now() - lastMove > 4000) {
       look(rand(-1, 1), rand(-0.6, 0.8));
-      window.setTimeout(() => { if (live() && !mood && !napping) look(...aim); }, 1300);
+      window.setTimeout(() => { if (live() && !mood && !napping) look(...target()); }, 1300);
     }
     glances();
   }, rand(5000, 10_000));

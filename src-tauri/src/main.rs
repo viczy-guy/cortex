@@ -941,6 +941,7 @@ fn main() {
             prefs::look_set_color,
             prefs::look_set_opening,
             prefs::look_set_box_layout,
+            prefs::look_set_working,
             prefs::language_set,
             gaze::island_gaze_origin,
             splash_done,

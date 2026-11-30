@@ -1720,3 +1720,83 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 .island[data-position="bottom-left"] > .island-grip { bottom: auto; top: 6px; transform: scaleY(-1); cursor: nesw-resize; }
 .island[data-position="bottom-right"] > .island-grip { right: auto; bottom: auto; left: 6px; top: 6px; transform: scale(-1); }
 .island[data-resizing] .panel { min-height: calc(330px + var(--grow-h, 0px)); }
+
+/* Agents at work on the closed island (#226). The icon of who works, in a
+   ring of its color that turns; its state's color once it ends. */
+.work-sign {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--tag-text);
+}
+.work-sign .tag-icon { width: 11px; height: 11px; }
+.work-ring { position: absolute; inset: -3.5px; border: 1.5px solid var(--ring-track); border-top-color: var(--ring); border-radius: 50%; }
+.work-done .work-ring { border-color: var(--tone-green); }
+.work-waiting .work-ring { border-color: var(--tone-amber); }
+.work-failed .work-ring { border-color: var(--tone-red); }
+.work-found .work-ring { border-color: var(--ring); }
+.work-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  border-radius: 6px;
+  background: var(--ring);
+  color: var(--mascot-ink);
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+}
+.work-done .work-badge { background: var(--tone-green); }
+.work-waiting .work-badge { background: var(--tone-amber); }
+.work-failed .work-badge { background: var(--tone-red); }
+.work-more { flex: none; color: var(--text-dim); font-size: 11px; font-weight: 700; }
+/* The mascot at work: it reads, bobbing, with dots in the colors of who works. */
+.work-dots { display: inline-flex; flex: none; gap: 3px; align-items: center; }
+.work-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--c); opacity: 0.5; }
+/* The light: a short glow of who works runs round the island's edge (round
+   the pill at the side). The edge on the screen's side is past the window. */
+@property --lit-turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.work-lit { position: relative; }
+.work-lit::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--lit-turn), transparent 0 52%, var(--lit-a) 70%, transparent 74% 77%, var(--lit-b) 95%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .work-working .work-ring { animation: atl-spin 1.4s linear infinite; }
+  .work-reviewing .work-ring { animation: atl-spin 1.1s linear infinite; }
+  .work-new.work-working, .work-new.work-reviewing { animation: work-arrive 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+  .work-new.work-done { animation: hop 0.42s ease-in-out 2; }
+  .work-new.work-waiting, .work-new.work-found { animation: wiggle 0.45s 3; }
+  .work-new.work-failed { animation: shake 0.35s 3; }
+  /* On `translate`, not `transform`: the jump of a notice still plays over it. */
+  .island--reading .mascot { animation: work-bob 2.4s ease-in-out infinite; }
+  .work-dots i { animation: work-dot 1.2s infinite; }
+  .work-dots i:nth-child(2) { animation-delay: 0.15s; }
+  .work-dots i:nth-child(3) { animation-delay: 0.3s; }
+  .work-lit::after { animation: work-lit 2.6s linear infinite; }
+}
+/* Nobody looking (#51, #157): still. */
+.island--away :is(.work-ring, .work-sign, .work-dots i, .mascot),
+.island--away .work-lit::after,
+.island--away.work-lit::after { animation: none; }
+@keyframes work-arrive { from { opacity: 0; transform: translateX(-12px) scale(0.5); } }
+@keyframes work-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
+@keyframes work-lit { to { --lit-turn: 360deg; } }
+@keyframes work-bob { 50% { translate: 0 -1.5px; } }

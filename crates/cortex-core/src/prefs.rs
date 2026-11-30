@@ -42,6 +42,9 @@ pub struct Prefs {
     /// The open island's size dragged by its grip (#221), width and height;
     /// `None` is the size as it comes.
     pub island_size: Option<[f64; 2]>,
+    /// How the closed island shows an agent at work (#226), one of
+    /// [`WORKING_LOOKS`]; `None` is the ring.
+    pub working: Option<String>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -49,6 +52,14 @@ pub const BOX_LAYOUTS: [&str; 3] = ["row", "field", "fan"];
 
 pub fn is_box_layout(layout: &str) -> bool {
     BOX_LAYOUTS.contains(&layout)
+}
+
+/// The agent's icon in a turning ring, the mascot at work, a light round
+/// the edge, or only the notices (as before #226).
+pub const WORKING_LOOKS: [&str; 4] = ["ring", "mascot", "light", "quiet"];
+
+pub fn is_working_look(look: &str) -> bool {
+    WORKING_LOOKS.contains(&look)
 }
 
 /// English and Portuguese, for now (#154).
@@ -202,6 +213,10 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .as_str()
             .filter(|s| is_box_layout(s))
             .map(str::to_owned),
+        working: v["working"]
+            .as_str()
+            .filter(|s| is_working_look(s))
+            .map(str::to_owned),
         // A look too: a broken size is the size as it comes.
         island_size: match v["island_size"].as_array().map(Vec::as_slice) {
             Some([w, h]) => w
@@ -214,7 +229,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working})
         .to_string()
 }
 #[cfg(test)]
@@ -406,6 +421,21 @@ mod tests {
         assert!(unknown.github);
         assert_eq!(unknown.box_layout, None);
         assert!(!is_box_layout("Row"));
+    }
+
+    #[test]
+    fn the_working_look_round_trips_and_an_unknown_one_is_the_ring() {
+        for look in WORKING_LOOKS {
+            let p = Prefs {
+                github: true,
+                working: Some(look.into()),
+                ..Prefs::default()
+            };
+            assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        }
+        let unknown = prefs_from_json(r#"{"version":1,"github":true,"working":"sparkles"}"#);
+        assert_eq!(unknown.working, None);
+        assert!(!is_working_look("Ring"));
     }
 
     #[test]

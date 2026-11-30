@@ -40,6 +40,7 @@ import {
   UPDATES_EVENT,
   type UpdateStatus,
   type Watched,
+  type WorkingLook,
 } from "../shared/ipc";
 import type { Mascot } from "../shared/mascots";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
@@ -49,8 +50,8 @@ import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } fro
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./ask";
 import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
 import { githubCard, shownAccounts } from "./github";
-import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
-import { livelyMascot, onGaze, poke, react, setBusy, setLively } from "./lively";
+import { agentColorClass, agentGlyph, agentIcon, agentKnown, agentName, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
+import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./lively";
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./reviews";
@@ -210,6 +211,110 @@ function nothingWaits(): boolean {
 
 const toneOf = (session: SessionView): Tone =>
   sessionTone(session, (seen.get(sessionKey(session)) ?? -1) >= session.last_event_ms);
+
+/** How the closed island shows an agent at work (#226). */
+let working: WorkingLook = "ring";
+/** A finished agent's icon shows its ✓ this long, then goes behind the mascot. */
+const DONE_SHOWN_MS = 5000;
+/** Icons drawn, then "+N". */
+const MAX_SIGNS = 3;
+type SignState = "working" | "reviewing" | "done" | "found" | "waiting" | "failed";
+interface Sign {
+  key: string;
+  agent: string;
+  state: SignState;
+  /** The reviewer's points, once it found some. */
+  count?: number;
+}
+const SIGN_ORDER: Record<SignState, number> = { failed: 0, waiting: 1, found: 2, done: 3, reviewing: 4, working: 5 };
+/** The signs as last drawn, and each one's state: a sign jumps or shakes once, not on every redraw. */
+let signsNow: Sign[] = [];
+let signsDrawn = new Set<string>();
+let signTimer: number | undefined;
+
+/** Who works, and the notices their own icons tell (#226), the most urgent first: a session working, waiting for you, failed or just done; the reviewer reading, or what it found until you see it. */
+function workSigns(now: number): Sign[] {
+  const signs: Sign[] = [];
+  let doneUntil = Infinity;
+  for (const session of snapshot.sessions) {
+    const key = sessionKey(session);
+    const agent = session.key.agent;
+    const shade = toneOf(session);
+    if (session.state === "working" || session.state === "thinking") signs.push({ key, agent, state: "working" });
+    else if (shade === "amber") signs.push({ key, agent, state: "waiting" });
+    else if (shade === "red") signs.push({ key, agent, state: "failed" });
+    else if (shade === "green" && now - session.last_event_ms < DONE_SHOWN_MS) {
+      signs.push({ key, agent, state: "done" });
+      doneUntil = Math.min(doneUntil, session.last_event_ms + DONE_SHOWN_MS);
+    }
+  }
+  for (const record of requestsView()?.records ?? []) {
+    const review = record.review;
+    if (!review || review.dismissed) continue;
+    const key = `review:${record.id}`;
+    if (review.state === "running") signs.push({ key, agent: record.agent, state: "reviewing" });
+    else if (review.state === "done" && review.points.length > 0 && requestNotices.has(`request-review:${record.id}`)) {
+      signs.push({ key, agent: record.agent, state: "found", count: review.points.length });
+    }
+  }
+  // A ✓ goes after a while: drawn again then.
+  window.clearTimeout(signTimer);
+  if (doneUntil !== Infinity) signTimer = window.setTimeout(render, doneUntil - now + 50);
+  return signs.sort((a, b) => SIGN_ORDER[a.state] - SIGN_ORDER[b.state]);
+}
+
+/** An agent or the reviewer at work: the mascot and the light show only this. */
+const atWork = (signs: Sign[]): Sign[] => signs.filter((s) => s.state === "working" || s.state === "reviewing");
+/** The mascot reads while one works; the light runs round the island, or round the pill at the side. */
+const readingNow = (): boolean => working === "mascot" && atWork(signsNow).length > 0;
+const litNow = (): boolean => working === "light" && atWork(signsNow).length > 0;
+
+/** The color of a sign: the agent's, or the reviewer's while it reads or after it found something. */
+function signColor(sign: Sign): string {
+  if (sign.state === "reviewing" || sign.state === "found") return requestsView()?.reviewer.color ?? "var(--brand)";
+  const kind = agentColorClass(sign.agent);
+  const palette = /^agent-c(\d)$/.exec(kind);
+  return palette ? `var(--agent-${Number(palette[1]) + 1})` : `var(--${kind})`;
+}
+
+/** What the closed island draws for the agents at work, in the look picked. */
+function workNodes(signs: Sign[]): Element[] {
+  if (working === "ring") {
+    const shown = signs.slice(0, MAX_SIGNS);
+    const nodes: Element[] = shown.map(signNode);
+    signsDrawn = new Set(shown.map((s) => `${s.key}:${s.state}`));
+    if (signs.length > shown.length) nodes.push(el("span", "work-more", `+${signs.length - shown.length}`));
+    return nodes;
+  }
+  const busy = atWork(signs);
+  if (working !== "mascot" || busy.length === 0) return [];
+  const dots = el("span", "work-dots");
+  for (let i = 0; i < 3; i++) {
+    const dot = el("i");
+    dot.style.setProperty("--c", signColor(busy[i % busy.length] ?? busy[0]!));
+    dots.append(dot);
+  }
+  return [dots];
+}
+
+function signNode(sign: Sign): HTMLElement {
+  const fresh = !signsDrawn.has(`${sign.key}:${sign.state}`);
+  const node = el("span", `work-sign ${agentColorClass(sign.agent)} work-${sign.state}${fresh ? " work-new" : ""}`);
+  node.style.setProperty("--ring", signColor(sign));
+  const reviewer = requestsView()?.reviewer.name ?? "";
+  const name = agentName(sign.agent);
+  const label =
+    sign.state === "reviewing" ? t("req.review.reading", reviewer)
+    : sign.state === "found" ? t("req.review.found", reviewer, sign.count ?? 0)
+    : t(`work.${sign.state}`, name);
+  node.title = label;
+  node.setAttribute("role", "img");
+  node.setAttribute("aria-label", label);
+  node.append(el("span", "work-ring"), agentGlyph(sign.agent));
+  const badge = sign.state === "done" ? "✓" : sign.state === "waiting" ? "!" : sign.state === "failed" ? "×" : sign.state === "found" ? String(sign.count ?? "") : sign.state === "reviewing" ? "⌕" : "";
+  if (badge) node.append(el("span", "work-badge", badge));
+  return node;
+}
 
 /** Every GitHub notice of the shown accounts, once each, clicked away or not. */
 function allGithubNotices(): ViewNotice[] {
@@ -627,7 +732,14 @@ function foldedKey(): string {
   const pink = !saying && showsSummary() ? summaryNow.map((n) => n.tone).join() : "";
   // The Atlantis sign turns until nobody looks (#173): then it is drawn once more, still.
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
-  return `${tone}|${mascot}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}`;
+  // Who works (#226), as drawn: the icons shown and how many more, or for the
+  // mascot and the light only their colors; the reviewer's look when it shows.
+  const shown = working === "ring" ? signsNow.slice(0, MAX_SIGNS) : atWork(signsNow);
+  const more = working === "ring" ? Math.max(0, signsNow.length - MAX_SIGNS) : 0;
+  const reviewer = shown.some((s) => s.state === "reviewing" || s.state === "found") ? `${requestsView()?.reviewer.name}${requestsView()?.reviewer.color}` : "";
+  const drawn = working === "ring" ? shown.map((s) => `${s.key}=${s.state}${s.count ?? ""}`) : shown.map(signColor);
+  const signs = `${working}:${drawn.join()}+${more}${reviewer}${away ? " still" : ""}`;
+  return `${tone}|${mascot}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
 }
 
 /** The folded island is pink while the summary stands, unless a phrase speaks over it (#157). */
@@ -838,7 +950,8 @@ function listenForResizes(): void {
 /** Touch the class only when it changes: any DOM change costs a repaint (#51). */
 function setClass(open: boolean, folded = false): void {
   // Away, nothing turns (#51, #173): a turning ring repaints on every frame.
-  const name = `island tone-${shownTone(open)}${open ? " island--open" : ""}${folded && standing() ? " island--standing" : ""}${cutout ? " island--cutout" : ""}${away ? " island--away" : ""}`;
+  const work = folded ? `${readingNow() ? " island--reading" : ""}${litNow() && !standing() ? " work-lit" : ""}` : "";
+  const name = `island tone-${shownTone(open)}${open ? " island--open" : ""}${folded && standing() ? " island--standing" : ""}${cutout ? " island--cutout" : ""}${away ? " island--away" : ""}${work}`;
   if (root.className !== name) root.className = name;
   if (root.dataset.position !== position) root.dataset.position = position;
 }
@@ -902,6 +1015,8 @@ function render(): void {
     // retrying to free its buffers, which costs ~1% CPU until unlock (#51).
     // Nobody looking, it is drawn once more (a phrase goes) and then waits as
     // it is until somebody is back (#157).
+    // Who works (#226): worked out once for this draw, its key included.
+    signsNow = working === "quiet" ? [] : workSigns(Date.now());
     const key = foldedKey();
     if (away && folded !== null && (awayDrawn || folded === key)) {
       awayDrawn = true;
@@ -926,11 +1041,24 @@ function render(): void {
     // A new notice says what happened for a few seconds, and the pink summary
     // stays until a click (#157); beside the camera, on a row under it.
     const say = saying ? sayLine(saying, othersStanding()) : pink ? awayLine(summaryNow, seeAll, dismissSummary) : [];
+    // Who works (#226), beside the mascot: their icons, or the mascot's dots;
+    // the light runs round the island itself.
+    const work = workNodes(signsNow);
+    if (litNow()) {
+      const lit = atWork(signsNow);
+      // At the side the light runs round the pill, not round the pill and its balloon.
+      const target = side ? node : root;
+      target.classList.add("work-lit");
+      target.style.setProperty("--lit-a", signColor(lit[0]!));
+      target.style.setProperty("--lit-b", signColor(lit[lit.length - 1]!));
+    }
+    // Reading: eyes toward the dots, beside the mascot or, at the side, under it.
+    setReading(readingNow(), side);
     let top: HTMLElement = node;
     if (side) {
       // Standing at the edge (#183): the mascot on top, the counts under it,
       // and the phrase in a balloon beside it, in the phrase's color.
-      node.append(left, ...right);
+      node.append(left, ...work, ...right);
       top = el("div", "side-row");
       top.append(node);
       if (saying || pink) {
@@ -940,7 +1068,7 @@ function render(): void {
         top.append(balloon);
       }
     } else if (cutout) {
-      splitAtCamera(node, [left], right);
+      splitAtCamera(node, [left], [...work, ...right]);
       if (saying || pink) {
         top = el("div");
         const below = el("div", "say-row");
@@ -948,7 +1076,7 @@ function render(): void {
         top.append(node, below);
       }
     } else {
-      node.append(left, ...(saying || pink ? say : right));
+      node.append(left, ...work, ...(saying || pink ? say : right));
     }
     top.addEventListener("click", (event) => {
       pokeUnlessButton(event);
@@ -969,7 +1097,7 @@ function render(): void {
       acknowledge();
       setHovered(true);
     });
-    folded = foldedKey();
+    folded = key;
     root.replaceChildren(top);
     renameDrawn();
     root.classList.toggle("island--fan", fanOpen());
@@ -981,6 +1109,8 @@ function render(): void {
   }
   const fade = folded !== null;
   folded = null;
+  // Open, the island shows who works in its bar: no light round it, no reading.
+  setReading(false);
   // Open over the review phrase, the list shows the Reviews tab, the new ones on top (#179).
   if (saying && (saying.batch || isReview(saying)) && tab === null) tab = "reviews";
   // Open, the list shows every notice: no phrase on top of it.
@@ -1684,6 +1814,10 @@ async function start(): Promise<void> {
       applySize();
       render();
     }
+    if (payload.working !== working) {
+      working = payload.working;
+      render();
+    }
     if (payload.box_layout !== askLayout()) {
       const fanning = fanOpen();
       setAskLayout(payload.box_layout);
@@ -1783,7 +1917,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); working = value.working; ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

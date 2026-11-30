@@ -12,6 +12,12 @@ follows [Semantic Versioning](https://semver.org).
   **Conversations**, one row per conversation with its messages inside (yours
   in bubbles, each answer under it), **Go on here**, and **Rename**. Notices
   say the conversation's name.
+- **Who is working, on the closed island** (#226): the icon of each agent at
+  work comes out from behind the mascot in a ring of its color that turns,
+  and the icon itself tells when it finished, needs you or failed; the
+  reviewer reading turns in its color and shows what it found. In Settings →
+  Personalization → Agents at work: Icon in a ring, Mascot at work, Light
+  round the edge or Only the notices.
 
 ## [0.11.3] - 2026-11-30
 
