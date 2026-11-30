@@ -6,7 +6,7 @@ import { diffView } from "../shared/diff-view";
 import {
   api, HOOKS_EVENT, RULES_EVENT, GITHUB_EVENT, GITHUB_CLI_URL, GITHUB_DEVICE_URL, githubShown,
   type GithubStatus, UPDATES_EVENT, type UpdateStatus, ISLAND_PREFS_EVENT, type IslandPrefs, type LookColor, type OpeningSwitch, type AutostartStatus,
-  type BoxLayout, SETTINGS_AT_EVENT,
+  type BoxLayout, SETTINGS_AT_EVENT, type WorkingLook,
   ISLAND_SCREENS_EVENT, type IslandPosition, type IslandScreen,
   type AlwaysRule, type HooksPreview, type HooksStatus, REQUESTS_EVENT, type RequestsView,
 } from "../shared/ipc";
@@ -122,6 +122,8 @@ const lookColorsBlock = block(lookPage, t("look.colors"));
 const openingBlock = block(lookPage, t("look.opening"));
 // How the box appears (#86): the row, one field, or the fan.
 const callBlock = block(lookPage, t("look.call"));
+// How the closed island shows an agent at work (#226).
+const workingBlock = block(lookPage, t("look.working"));
 const noticesPage = page("notices", t("nav.notices"));
 const colorsBlock = block(noticesPage, t("block.colors"));
 const soundsBlock = block(noticesPage, t("block.sounds"));
@@ -579,6 +581,7 @@ function renderLook(): void {
   if (!prefs) {
     lookColorsBlock.replaceChildren(el("div", "note", t("look.colorsNote")));
     callBlock.replaceChildren(el("div", "note", t("look.callNote")));
+    workingBlock.replaceChildren(el("div", "note", t("look.workingNote")));
     return;
   }
   applyLook(prefs);
@@ -621,9 +624,20 @@ function renderLook(): void {
     layouts.append(node);
   }
   callBlock.append(layouts, el("div", "note", t(`look.layoutNote.${prefs.box_layout}`)));
+
+  workingBlock.replaceChildren(el("div", "note", t("look.workingNote")));
+  const looks = el("div", "mascot-gallery");
+  for (const look of WORKING_LOOKS) {
+    const node = button(look === prefs.working ? "mascot-choice selected" : "mascot-choice", t(`look.working.${look}`), () => void changeToggle(() => api.lookSetWorking(look)));
+    node.setAttribute("aria-pressed", String(look === prefs.working));
+    node.disabled = toggleBusy;
+    looks.append(node);
+  }
+  workingBlock.append(looks, el("div", "note", t(`look.workingAbout.${prefs.working}`)));
 }
 
 const BOX_LAYOUTS: BoxLayout[] = ["row", "field", "fan"];
+const WORKING_LOOKS: WorkingLook[] = ["ring", "mascot", "light", "quiet"];
 
 function renderIsland(): void {
   renderOverview();

@@ -179,7 +179,11 @@ export interface IslandPrefs {
   box_layout: BoxLayout;
   /** The open island's size dragged by its grip (#221); `null` is as it comes. */
   size: [number, number] | null;
+  /** How the closed island shows an agent at work (#226). */
+  working: WorkingLook;
 }
+/** The agent's icon in a turning ring, the mascot at work, a light round the edge, or only the notices. */
+export type WorkingLook = "ring" | "mascot" | "light" | "quiet";
 export type LookColor = "main" | "body" | "bandana";
 export type OpeningSwitch = "animation" | "sound" | "swap";
 /** The row of icons over the box, one field alone, or a fan out of the island. */
@@ -367,6 +371,7 @@ export const api = {
   lookSetColor: (which: LookColor, color: string | null) => invoke<void>("look_set_color", { which, color }),
   lookSetOpening: (which: OpeningSwitch, enabled: boolean) => invoke<void>("look_set_opening", { which, enabled }),
   lookSetBoxLayout: (layout: BoxLayout) => invoke<void>("look_set_box_layout", { layout }),
+  lookSetWorking: (look: WorkingLook) => invoke<void>("look_set_working", { look }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),

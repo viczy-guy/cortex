@@ -1,7 +1,8 @@
 //! Private preferences storage.
 pub use cortex_core::prefs::Prefs;
 use cortex_core::prefs::{
-    checked_prefs_from_json, is_box_layout, is_language, is_mascot, prefs_to_json, DEFAULT_MASCOT,
+    checked_prefs_from_json, is_box_layout, is_language, is_mascot, is_working_look, prefs_to_json,
+    DEFAULT_MASCOT,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -42,6 +43,9 @@ pub struct IslandPrefs {
     pub box_layout: String,
     /// The open island's size dragged by its grip (#221); `None` is as it comes.
     pub size: Option<[f64; 2]>,
+    /// How the closed island shows an agent at work (#226): "ring", "mascot",
+    /// "light" or "quiet".
+    pub working: String,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -84,6 +88,7 @@ impl From<&Prefs> for IslandPrefs {
             opening_swap: prefs.opening_swap.unwrap_or(true),
             box_layout: prefs.box_layout.as_deref().unwrap_or("row").to_owned(),
             size: prefs.island_size,
+            working: prefs.working.as_deref().unwrap_or("ring").to_owned(),
         }
     }
 }
@@ -186,6 +191,18 @@ pub fn look_set_box_layout(app: AppHandle, layout: String) -> Result<(), String>
         return Err("Unknown layout.".into());
     }
     let prefs = update(|p| p.box_layout = Some(layout))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// Personalization (#226): how the closed island shows an agent at work, one
+/// of `WORKING_LOOKS`.
+#[tauri::command]
+pub fn look_set_working(app: AppHandle, look: String) -> Result<(), String> {
+    if !is_working_look(&look) {
+        return Err("Unknown look.".into());
+    }
+    let prefs = update(|p| p.working = Some(look))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }

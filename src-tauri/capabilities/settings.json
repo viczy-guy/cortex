@@ -22,6 +22,7 @@
     "allow-look-set-color",
     "allow-look-set-opening",
     "allow-look-set-box-layout",
+    "allow-look-set-working",
     "allow-language-set",
     "allow-github-status",
     "allow-github-set-enabled",

@@ -113,6 +113,21 @@ are doing.
   island keeps WebKit busy until unlock (#51). Reduce motion removes the
   jumps, shakes and dizziness; the eyes still follow. Where
   the cursor cannot be read (Wayland), the eyes look ahead.
+- **Agents at work on the closed island** (#226), a choice in Settings →
+  Personalization → Agents at work: **Icon in a ring** (the default: the icon
+  of each agent working, or thinking, comes out from behind the mascot in a
+  ring of its color that turns; when it finishes, a green ring, a ✓ and a
+  jump for 5 seconds; waiting for you, amber with "!", and failed, red with
+  "×", while the island keeps that color; the reviewer reading turns in its
+  own color with a magnifier, and what it found shows its number of points
+  until the notice is seen; three icons at most, then "+N"; beside the camera
+  they go right of it with the counts, at the side under the mascot),
+  **Mascot at work** (the mascot reads, eyes down unless the mouse comes near,
+  and bobs, with three dots in the colors of who works), **Light round the
+  edge** (a short glow in those colors runs round the island) and **Only the
+  notices** (as before). Every agent counts, from a terminal or the box. No
+  phrase when one starts. Reduce motion stills them; nobody looking, they
+  stop.
 - Each notice has a short phrase and where it happened (#131): "The plan
   destroys 3 resources" (or "replaces"), "The plan failed", "The apply
   failed", "A PR failed!", "An action failed!", "An agent failed" (red); "An
