@@ -127,10 +127,10 @@ which this record binds.
 12. **The experimental reviewer only reads.** Off unless you switch it on in
     the box. When a Claude Code request that changed files ends, Ferlo runs a
     second `claude -p` in the same folder with only `Read`, `Grep` and `Glob`,
-    no hooks (as in 11) and no MCP servers, and hands it what changed: git's
-    diff of the request's files inside the folder, the paths taken as
-    written, with no converter, external diff or file monitor of the
-    repository's. It
+    no hooks (as in 11) and no MCP servers, and hands it what changed: the
+    edits the agent made, as its output told them (no git runs there, which
+    would run the repository's filters and hooks, and your own uncommitted
+    changes are not mixed in). It
     cannot edit, run a command or reach the network. It reads what your Claude
     Code may read there without asking; anything else would need a
     permission, and with no hook to answer it is refused. Your instruction to

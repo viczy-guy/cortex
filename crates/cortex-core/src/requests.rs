@@ -3,8 +3,6 @@
 //! processes, writes what you asked to their standard input and passes each
 //! line they print through [`read_claude`] or [`read_codex`].
 
-use std::path::Path;
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -275,7 +273,12 @@ pub enum Update {
     /// A file the agent changed.
     File(String),
     /// Claude asked to change a file: it counts once the change went through.
-    Editing { id: String, path: String },
+    /// `change` is what it asked for, as diff lines, for the reviewer.
+    Editing {
+        id: String,
+        path: String,
+        change: String,
+    },
     /// A tool call's result: whether it went through.
     ToolResult { id: String, ok: bool },
     /// Text the agent wrote; the last one is its answer.
@@ -375,6 +378,7 @@ fn claude_block(block: &Value) -> Vec<Update> {
                     updates.push(Update::Editing {
                         id: cap(id, 100),
                         path: cap(path, 1000),
+                        change: change_of(name, input),
                     });
                 }
             }
@@ -382,6 +386,64 @@ fn claude_block(block: &Value) -> Vec<Update> {
         }
         _ => Vec::new(),
     }
+}
+
+/// What an edit asked for, as diff lines ("-" before, "+" after; a file
+/// written whole is all "+"). The reviewer is handed the agent's own
+/// changes: no git runs in the folder (it would run the repository's
+/// filters and hooks), and your own changes there are not mixed in.
+fn change_of(name: &str, input: Option<&Value>) -> String {
+    let Some(input) = input else {
+        return String::new();
+    };
+    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
+    let pairs: Vec<(String, String)> = match name {
+        "Edit" => vec![(text(input, "old_string"), text(input, "new_string"))],
+        "MultiEdit" => input
+            .get("edits")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|e| (text(e, "old_string"), text(e, "new_string")))
+            .collect(),
+        "Write" => vec![(String::new(), text(input, "content"))],
+        "NotebookEdit" => vec![(String::new(), text(input, "new_source"))],
+        _ => Vec::new(),
+    };
+    let mut out = String::new();
+    for (old, new) in pairs {
+        out.push_str("@@\n");
+        for line in old.lines() {
+            out.push_str(&format!("-{line}\n"));
+        }
+        for line in new.lines() {
+            out.push_str(&format!("+{line}\n"));
+        }
+        if out.len() > MAX_DIFF_BYTES {
+            break;
+        }
+    }
+    cut(out, MAX_DIFF_BYTES)
+}
+
+/// The end of a text cut to fit.
+const CUT: &str = "[… cut]\n";
+
+/// `text` within `max` bytes, at a character's edge, marked when cut.
+fn cut(mut text: String, max: usize) -> String {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(CUT);
+    text
 }
 
 /// One line of `codex exec --json`.
@@ -522,9 +584,14 @@ pub struct Record {
     /// The run said it went through (Claude's `result`, Codex's turn).
     #[serde(skip)]
     pub succeeded: bool,
-    /// Claude's file changes asked for and not answered yet: (call, path).
+    /// Claude's file changes asked for and not answered yet: (call, path,
+    /// change).
     #[serde(skip)]
-    pub editing: Vec<(String, String)>,
+    pub editing: Vec<(String, String, String)>,
+    /// The changes that went through, as diff lines, for the reviewer: in
+    /// memory only, within [`MAX_DIFF_BYTES`].
+    #[serde(skip)]
+    pub changes: String,
 }
 
 impl Record {
@@ -556,6 +623,7 @@ impl Record {
             review: None,
             succeeded: false,
             editing: Vec::new(),
+            changes: String::new(),
         }
     }
 
@@ -583,16 +651,18 @@ impl Record {
                 });
             }
             Update::File(path) => self.changed(path),
-            Update::Editing { id, path } => {
+            Update::Editing { id, path, change } => {
                 if self.editing.len() < MAX_FILES {
-                    self.editing.push((id.clone(), path.clone()));
+                    self.editing
+                        .push((id.clone(), path.clone(), change.clone()));
                 }
             }
             Update::ToolResult { id, ok } => {
-                if let Some(at) = self.editing.iter().position(|(call, _)| call == id) {
-                    let (_, path) = self.editing.remove(at);
+                if let Some(at) = self.editing.iter().position(|(call, ..)| call == id) {
+                    let (_, path, change) = self.editing.remove(at);
                     if *ok {
                         self.changed(&path);
+                        self.add_change(&path, &change);
                     }
                 }
             }
@@ -621,6 +691,15 @@ impl Record {
         if self.files.len() < MAX_FILES && !self.files.iter().any(|f| f == path) {
             self.files.push(path.to_owned());
         }
+    }
+
+    fn add_change(&mut self, path: &str, change: &str) {
+        if change.is_empty() || self.changes.ends_with(CUT) {
+            return;
+        }
+        let room = MAX_DIFF_BYTES.saturating_sub(self.changes.len());
+        let entry = cut(format!("--- {path}\n{change}"), room);
+        self.changes.push_str(&entry);
     }
 
     /// The process ended: done when the run said it went through, stopped
@@ -1127,7 +1206,7 @@ pub fn reviewer_prompt(
     );
     if !diff.trim().is_empty() {
         text.push_str(&format!(
-            "\nTheir changes (git diff):\n<diff-{nonce}>\n{diff}\n</diff-{nonce}>\n"
+            "\nTheir changes, as the agent made them (\"-\" before, \"+\" after; a file written whole is all \"+\"):\n<diff-{nonce}>\n{diff}\n</diff-{nonce}>\n"
         ));
     }
     text.push_str(&format!(
@@ -1145,24 +1224,6 @@ pub fn reviewer_prompt(
         if portuguese { "Brazilian Portuguese" } else { "English" }
     ));
     text
-}
-
-/// The request's files as `git diff` is handed them: relative to the
-/// folder, only the ones inside it, never through `..`. The agent named
-/// them, so a path elsewhere in the repository is left out.
-pub fn diff_paths(folder: &str, files: &[String]) -> Vec<String> {
-    files
-        .iter()
-        .filter_map(|file| {
-            let path = Path::new(file);
-            let inside = path.strip_prefix(folder).unwrap_or(path);
-            let plain = inside.components().next().is_some()
-                && inside
-                    .components()
-                    .all(|c| matches!(c, std::path::Component::Normal(_)));
-            plain.then(|| inside.to_string_lossy().into_owned())
-        })
-        .collect()
 }
 
 /// The reviewer's answer (`--output-format json` with a schema): its points,
@@ -1541,7 +1602,8 @@ mod tests {
                 },
                 Update::Editing {
                     id: "t2".into(),
-                    path: "/w/src/lib.rs".into()
+                    path: "/w/src/lib.rs".into(),
+                    change: "@@\n-a\n+b\n".into(),
                 },
             ]
         );
@@ -1594,10 +1656,12 @@ mod tests {
             Update::Editing {
                 id: "a".into(),
                 path: "/w/a.rs".into(),
+                change: "@@\n-x\n+y\n".into(),
             },
             Update::Editing {
                 id: "b".into(),
                 path: "/w/b.rs".into(),
+                change: "@@\n+secret\n".into(),
             },
             Update::ToolResult {
                 id: "b".into(),
@@ -1616,6 +1680,39 @@ mod tests {
         }
         assert_eq!(record.files, ["/w/a.rs"]);
         assert!(record.editing.is_empty());
+        // Only the change that went through is handed to the reviewer.
+        assert_eq!(record.changes, "--- /w/a.rs\n@@\n-x\n+y\n");
+    }
+
+    #[test]
+    fn the_changes_handed_to_the_reviewer_are_the_agents_own_and_capped() {
+        let multi = serde_json::json!({"edits":[{"old_string":"a\nb","new_string":"c"},{"old_string":"","new_string":"d"}]});
+        assert_eq!(
+            change_of("MultiEdit", Some(&multi)),
+            "@@\n-a\n-b\n+c\n@@\n+d\n"
+        );
+        let write = serde_json::json!({"file_path":"/w/n.rs","content":"fn main() {}\n"});
+        assert_eq!(change_of("Write", Some(&write)), "@@\n+fn main() {}\n");
+        assert_eq!(change_of("Edit", None), "");
+        let big = serde_json::json!({"content": "é".repeat(MAX_DIFF_BYTES)});
+        let capped = change_of("Write", Some(&big));
+        assert!(capped.len() <= MAX_DIFF_BYTES + CUT.len() + 1);
+        assert!(capped.ends_with(CUT));
+        let mut record = Record::new(ID.into(), Agent::ClaudeCode, "", "/w", "x", 0);
+        for i in 0..3 {
+            record.apply(&Update::Editing {
+                id: format!("e{i}"),
+                path: format!("/w/{i}.rs"),
+                change: capped.clone(),
+            });
+            record.apply(&Update::ToolResult {
+                id: format!("e{i}"),
+                ok: true,
+            });
+        }
+        assert_eq!(record.files.len(), 3);
+        assert!(record.changes.len() <= MAX_DIFF_BYTES + CUT.len() + 1);
+        assert!(record.changes.ends_with(CUT));
     }
 
     #[test]
@@ -1727,25 +1824,6 @@ mod tests {
         saved.trim();
         assert_eq!(saved.log.len(), MAX_LOG);
         assert_eq!(saved.log[0].id, new_id(1));
-    }
-
-    #[test]
-    fn git_is_handed_only_the_files_inside_the_folder() {
-        let files: Vec<String> = [
-            "/w/src/a.rs",
-            "b.rs",
-            "/w/../other/c.rs",
-            "../d.rs",
-            "/elsewhere/e.rs",
-            "/w",
-        ]
-        .map(String::from)
-        .to_vec();
-        let kept: Vec<std::path::PathBuf> = diff_paths("/w", &files)
-            .iter()
-            .map(std::path::PathBuf::from)
-            .collect();
-        assert_eq!(kept, [Path::new("src").join("a.rs"), "b.rs".into()]);
     }
 
     #[test]

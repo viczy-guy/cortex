@@ -171,6 +171,8 @@ function reviewErrorText(error: string | null | undefined): string {
     case "no answer":
     case "no points":
       return t("req.review.noAnswer");
+    case "failed":
+      return t("req.failed");
     case "folder-changed":
       return t("req.err.folderChanged");
     case "missing-agent":

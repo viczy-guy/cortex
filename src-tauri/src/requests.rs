@@ -768,7 +768,10 @@ fn finish(app: &AppHandle, job: &Job, said: &str) {
                         dismissed: false,
                     });
                 }
-                (record.session.clone(), review.then(|| record.clone()))
+                let review = review.then(|| record.clone());
+                // Kept for the reviewer only: memory, not the log.
+                record.changes = String::new();
+                (record.session.clone(), review)
             }
             None => (None, None),
         };
@@ -806,12 +809,11 @@ fn start_review(app: &AppHandle, record: Record) {
         let outcome = match claude {
             None => Err(MISSING_AGENT.to_owned()),
             Some(claude) => {
-                let diff = changes(&record.folder, &record.files);
                 let prompt = core::reviewer_prompt(
                     &reviewer,
                     &record.prompt,
                     &record.files,
-                    &diff,
+                    &record.changes,
                     portuguese,
                     &format!("{:032x}", random_u128()),
                 );
@@ -951,60 +953,6 @@ fn run_review(
             error
         }
     })
-}
-
-/// What changed in the request's files, from git when the folder is a
-/// repository: capped, never through a shell.
-fn changes(folder: &str, files: &[String]) -> String {
-    let paths = core::diff_paths(folder, files);
-    // With no path at all, git would show every change in the repository.
-    if paths.is_empty() {
-        return String::new();
-    }
-    let Some(git) = find_git() else {
-        return String::new();
-    };
-    // Paths as written, never patterns; no converter, external diff or file
-    // monitor from the repository's config. A clean filter (git-lfs) still
-    // runs, as it does for any `git status` of yours there.
-    let mut args: Vec<&str> = vec![
-        "-c",
-        "core.fsmonitor=",
-        "--literal-pathspecs",
-        "-C",
-        folder,
-        "diff",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--",
-    ];
-    args.extend(paths.iter().map(String::as_str));
-    let mut diff = run_quiet(&git, &args, Duration::from_secs(5)).unwrap_or_default();
-    if diff.len() > core::MAX_DIFF_BYTES {
-        let mut end = core::MAX_DIFF_BYTES;
-        while !diff.is_char_boundary(end) {
-            end -= 1;
-        }
-        diff.truncate(end);
-        diff.push_str("\n[… cut]");
-    }
-    diff
-}
-
-/// git, where the agent would find it. On macOS `/usr/bin/git` without the
-/// developer tools offers to install them: then there is no git.
-fn find_git() -> Option<PathBuf> {
-    let exe = if cfg!(windows) { "git.exe" } else { "git" };
-    std::env::split_paths(&agent_path())
-        .map(|dir| dir.join(exe))
-        .filter(|path| is_executable(path))
-        .find(|path| {
-            !cfg!(target_os = "macos")
-                || path != Path::new("/usr/bin/git")
-                || Path::new("/Library/Developer/CommandLineTools/usr/bin/git").exists()
-                || Path::new("/Applications/Xcode.app").exists()
-        })
 }
 
 fn emit_done(app: &AppHandle, id: &str) {
