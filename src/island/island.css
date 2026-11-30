@@ -1354,7 +1354,6 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 .ask-pick b { color: rgba(235, 238, 245, 0.85); font-weight: 600; }
 .ask-pick::after { content: " \25BE"; }
 .ask-pick:hover, .ask-pick.on { background: var(--btn-neutral-bg); color: var(--text); }
-.ask-run { margin-left: auto; color: rgba(235, 238, 245, 0.5); white-space: nowrap; }
 .ask-hint { color: var(--text-faint); font-size: 11px; }
 .ask-menu {
   display: flex;
@@ -1382,6 +1381,83 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 }
 .ask-item:hover, .ask-item.on { background: var(--btn-neutral-bg); color: var(--text); }
 .ask-choose { color: var(--brand); }
+/* The mode, on the right of the line, and the mode and model menus (#219):
+   each entry its name, what it does, and a check on the one picked. */
+.ask-mode { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.ask-mode-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ask-menu--modes, .ask-menu--models { max-height: none; overflow: visible; }
+.ask-menu-title { padding: 2px 8px 4px; color: var(--text-faint); font-size: 11px; }
+.ask-menu-list { display: flex; flex-direction: column; gap: 2px; max-height: 176px; overflow-y: auto; }
+.ask-rich { display: flex; align-items: center; gap: 8px; white-space: normal; }
+.ask-rich .ask-mode-icon { width: 15px; height: 15px; }
+.ask-rich-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.ask-rich-text b { color: var(--text); font-weight: 600; }
+.ask-rich-text small { color: var(--text-faint); font-size: 11px; line-height: 1.35; }
+.ask-check { flex: none; width: 12px; color: var(--brand); }
+.ask-effort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 6px 8px 4px;
+  border-top: 1px solid var(--surface-border);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.ask-dots { display: flex; gap: 2px; }
+.ask-dot {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.ask-dot::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: auto;
+  border: 1.5px solid var(--text-faint);
+  border-radius: 50%;
+}
+.ask-dot.on::before { border-color: var(--brand); background: var(--brand); }
+.ask-dot:hover::before { border-color: var(--text); }
+.ask-ultra { border-top: 1px solid var(--surface-border); border-radius: 0 0 5px 5px; }
+.ask-switch {
+  flex: none;
+  position: relative;
+  width: 26px;
+  height: 15px;
+  border-radius: 8px;
+  background: var(--btn-neutral-bg);
+  transition: background 0.15s;
+}
+.ask-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform 0.15s;
+}
+.ask-switch.on { background: var(--brand); }
+.ask-switch.on::after { background: var(--text); transform: translateX(11px); }
 .ask-trust, .ask-yours-box { display: flex; flex-direction: column; gap: 6px; color: var(--text-dim); font-size: 12px; }
 .ask-trust b, .ask-yours-head b { color: var(--text); font-size: 12.5px; }
 .ask-trust p, .ask-yours-box p { margin: 0; line-height: 1.45; }

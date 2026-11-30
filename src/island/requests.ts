@@ -73,6 +73,8 @@ export interface RequestActions {
   reply: (record: RequestRecord) => void;
   /** "Ask to fix": the reviewer's points, in the box for your Enter. */
   fix: (record: RequestRecord) => void;
+  /** "Run the plan" (#219): going on with a plan's conversation, in a mode that asks again. */
+  runPlan: (record: RequestRecord) => void;
   dismiss: (id: string) => void;
 }
 
@@ -95,7 +97,8 @@ export function requestRows(records: RequestRecord[], open: string | null, actio
 
 function body(record: RequestRecord, actions: RequestActions): HTMLElement {
   const node = el("div", "req-body");
-  node.append(el("div", "req-where", `${agentName(record.agent)} · ${shortFolder(record.folder)}`));
+  const where = [agentName(record.agent), shortFolder(record.folder), ...(record.mode ? [t(`ask.mode.${record.mode}`)] : [])];
+  node.append(el("div", "req-where", where.join(" · ")));
   if (record.answer) {
     const answer = el("div", "req-answer", record.answer);
     answer.dataset.scroll = `req:${record.id}`;
@@ -113,6 +116,8 @@ function body(record: RequestRecord, actions: RequestActions): HTMLElement {
   if (record.state === "waiting" || record.state === "running") {
     buttons.append(button("btn-deny", t("req.stop"), () => actions.stop(record.id)));
   } else if (record.session) {
+    // A plan done: carrying it out is the next step (#219).
+    if (record.mode === "plan" && record.state === "done") buttons.append(button("btn-allow", t("req.runPlan"), () => actions.runPlan(record)));
     buttons.append(button("btn-neutral", t("req.reply"), () => actions.reply(record)));
   }
   if (buttons.childElementCount > 0) node.append(buttons);

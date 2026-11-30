@@ -370,8 +370,8 @@ invalid question among them. Anything else is left to the terminal.
   ring of it; a CLI Ferlo did not find is greyed with "install". What you
   write goes in one field in that color, its icon at the start; under it, one
   quiet line with the folder, the model and the experimental reviewer, each a
-  click to change, and on the right how it runs ("on your computer · asks
-  permission", or the Codex's sandbox). Enter sends, Esc closes. The box takes
+  click to change, and on the right the mode, always in sight. Enter sends,
+  Esc closes. The box takes
   the keyboard only after a click inside it; a click outside gives it back.
 - **Three ways to show it**, a choice in Settings → Personalization → Calling
   the agents: **Row** (the default: the icons over the field), **One field**
@@ -380,8 +380,28 @@ invalid question among them. Anything else is left to the terminal.
   a click on one opens the field, a click elsewhere puts them away). With a
   card, the first steps or the updates question waiting, the fan opens the
   box directly.
-- **Model:** default (the one your Claude Code uses), Fable, Opus, Sonnet,
-  Haiku. The box remembers the last one.
+- **Mode** (#219, ADR 0006), a menu with what each one does, as in the
+  agents' own menus. Claude Code: **Manual** (the default: every action a
+  card), **Edit automatically** (it edits the folder's files without asking;
+  commands still become cards), **Plan** (it only reads and writes a plan)
+  and **Auto** (Claude Code's own check approves what it judges safe; the rest
+  becomes a card). The Codex: **Edit automatically** (the default: its
+  sandbox, as before), **Plan** (its sandbox, read-only) and **Auto** (its
+  sandbox; what goes beyond it, the Codex's own reviewer judges). A plan done
+  gets **Run the plan** in the Requests tab: the same conversation goes on in
+  Manual (the Codex: Edit automatically), with "Go ahead and carry out the
+  plan." in the box for your Enter. Never a mode that skips the cards
+  (`bypassPermissions`, `dontAsk`, the Codex's full access).
+- **Model:** the agent's own menu, read from its CLI (Claude Code's on its
+  control channel, without a session or a model call; the Codex's catalog):
+  each model with its name, version and what it is for, the default first
+  ("Default (recommended)"). Until it comes, or with a CLI that cannot say,
+  Claude Code's aliases (Fable, Opus, Sonnet, Haiku). Under the models, the
+  **effort** as dots, only the levels that model takes (none picked: the
+  agent's own), and for Claude Code **Ultracode** (many agents on one task;
+  it uses much more of your plan), when its CLI says it can be turned on.
+  The box remembers each agent's last model, mode and effort; Ultracode is
+  kept nowhere (Claude Code keeps it nowhere either).
 - **Folder:** the last one used, the folders of recent sessions, and
   "Choose…", the system's folder picker. A folder never used from the island
   asks "Trust this folder?" before the request goes.
@@ -394,7 +414,8 @@ invalid question among them. Anything else is left to the terminal.
   asked, the answer and **Stop** while it runs. Up to 3 run at a time; a
   fourth waits its turn. Quitting with requests running asks first.
 - **Codex** runs in its own sandbox: it writes in the folder and in the
-  system's temporary folders, has no network and never asks (no cards).
+  system's temporary folders (in Plan, nowhere), has no network and never
+  asks (no cards).
 - **The reviewer** (experimental, off by default): after a Claude Code request
   that changed files, a second read-only run lists what it found, as a card
   with **Ask to fix**, **Ignore** and **Copy**. Its settings (name, color, what

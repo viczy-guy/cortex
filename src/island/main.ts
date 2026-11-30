@@ -30,6 +30,7 @@ import {
   REQUEST_DONE_EVENT,
   REQUEST_REVIEW_EVENT,
   REQUEST_UNANSWERED_EVENT,
+  type RequestMode,
   type RequestRecord,
   REQUESTS_EVENT,
   type RequestsView,
@@ -963,9 +964,9 @@ function openBox(picked?: FanPick): void {
 }
 
 /** "Reply" on a request: the box again, going on with its conversation; "Ask to fix" fills it with the reviewer's points. */
-function replyTo(record: RequestRecord, draft?: string): void {
+function replyTo(record: RequestRecord, draft?: string, mode?: RequestMode): void {
   if (!record.session) return;
-  openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt }, draft);
+  openAsk({ session: record.session, agent: record.agent, folder: record.folder, prompt: record.prompt }, draft, undefined, mode);
   if (!pinned) pinnedByBox = true;
   setPinned(true);
   render();
@@ -1244,6 +1245,8 @@ function panelContent(): HTMLElement[] {
         stop: (id) => void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ }),
         reply: (record) => replyTo(record),
         fix: (record) => replyTo(record, fixText(record)),
+        // The plan goes on in the mode that asks again (#219): Manual, or the Codex's sandbox.
+        runPlan: (record) => replyTo(record, t("req.runPlan.text"), record.agent === "codex" ? "edits" : "manual"),
         dismiss: (id) => {
           requestNotices.delete(`request-review:${id}`);
           void api.requestsDismissReview(id).catch(() => { /* It stays: a later click tries again. */ });

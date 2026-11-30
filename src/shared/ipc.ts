@@ -221,12 +221,16 @@ export const AWAY_EVENT = "cortex://away";
 
 /** Requests asked from the island (#86, ADR 0006). */
 export type RequestAgent = "claude-code" | "codex";
+/** How much the agent does without asking (#219); the Codex has no "manual". */
+export type RequestMode = "manual" | "edits" | "plan" | "auto";
 export type RunState = "waiting" | "running" | "done" | "failed" | "stopped";
 export interface RequestRecord {
   id: string;
   agent: RequestAgent;
   /** "" is the agent's own default. */
   model: string;
+  /** `null` for a request from before there was a choice. */
+  mode: RequestMode | null;
   folder: string;
   prompt: string;
   started_ms: number;
@@ -269,17 +273,38 @@ export interface Reviewer {
   /** Up to 300 characters: changes what it comments on, never what it may do. */
   instruction: string;
 }
+/** A model as the agent's own CLI lists it (#219): `id` "" is its default. */
+export interface ModelInfo {
+  id: string;
+  name: string;
+  about: string;
+  /** The efforts it takes, lowest first; none: no choice. */
+  efforts: string[];
+}
 export interface RequestAgentView {
   id: RequestAgent;
   /** Where Ferlo found its CLI; `null`: not installed. */
   path: string | null;
-  models: string[];
+  /** Its default first. */
+  models: ModelInfo[];
+  /** Claude Code says Ultracode can be turned on. */
+  ultracode: boolean;
 }
 export interface RequestsView {
   /** The last ten, newest first. */
   records: RequestRecord[];
   agents: RequestAgentView[];
-  last: { agent: RequestAgent | null; claude_model: string; codex_model: string; folder: string | null };
+  /** Each agent's last choices; `null` and "" are the agent's own. */
+  last: {
+    agent: RequestAgent | null;
+    claude_model: string;
+    codex_model: string;
+    claude_mode: RequestMode | null;
+    codex_mode: RequestMode | null;
+    claude_effort: string;
+    codex_effort: string;
+    folder: string | null;
+  };
   folders: string[];
   running: number;
   reviewer: Reviewer;
@@ -356,8 +381,8 @@ export const api = {
   hooksInstall: (token: string) => invoke<HooksInstalled>("hooks_install", { token }),
   requestsView: () => invoke<RequestsView>("requests_view"),
   /** Answers the request's id; refused with a code: `untrusted`, `missing-agent`, `busy`, `invalid`. */
-  requestsStart: (agent: RequestAgent, model: string, folder: string, prompt: string, resume: string | null) =>
-    invoke<string>("requests_start", { agent, model, folder, prompt, resume }),
+  requestsStart: (start: { agent: RequestAgent; model: string; mode: RequestMode; effort: string; ultracode: boolean; folder: string; prompt: string; resume: string | null }) =>
+    invoke<string>("requests_start", start),
   requestsTrust: (folder: string) => invoke<string>("requests_trust", { folder }),
   requestsStop: (id: string) => invoke<boolean>("requests_stop", { id }),
   requestsPickFolder: () => invoke<string | null>("requests_pick_folder"),
