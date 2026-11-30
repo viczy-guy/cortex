@@ -105,11 +105,11 @@ fn explain(
     // A folder of its own, empty and yours only: nothing in it for Claude
     // Code to load.
     let folder = std::env::temp_dir().join(format!("ferlo-explain-{nonce}"));
+    // Only Unix sets a mode: elsewhere the builder is never changed.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut make = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
-    #[cfg(not(unix))]
-    let _ = &mut make;
     make.create(&folder).map_err(|e| e.to_string())?;
     let ran = requests::run_once(
         app,
