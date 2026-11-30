@@ -497,7 +497,11 @@ mod tests {
             let _ = done.send(child.wait());
         });
         // A loaded runner took more than 10 s once (#216's CI): the hang-up still ends it.
-        assert!(ended.recv_timeout(Duration::from_secs(30)).is_ok());
+        let status = ended.recv_timeout(Duration::from_secs(30));
+        assert!(
+            matches!(status, Ok(Ok(_))),
+            "the shell did not end on its hang-up: {status:?}"
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 
