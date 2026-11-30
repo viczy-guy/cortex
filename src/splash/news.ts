@@ -14,7 +14,10 @@ import type { Language } from "../shared/i18n";
 import agents from "./news/v0.10.0-agents.jpg";
 import opening from "./news/v0.10.0-opening.jpg";
 import personalization from "./news/v0.10.0-personalization.jpg";
-import atlantisTab from "./news/v0.9.1-atlantis-tab.jpg";
+import box from "./news/v0.11.0-box.jpg";
+import explain from "./news/v0.11.0-explain.jpg";
+import reviewer from "./news/v0.11.0-reviewer.jpg";
+import terminal from "./news/v0.11.0-terminal.jpg";
 import reviewsTab from "./news/v0.9.2-reviews-tab.jpg";
 import sideOpen from "./news/v0.9.3-side-open.jpg";
 import standing from "./news/v0.9.2-standing.jpg";
@@ -31,6 +34,45 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.11.0",
+    date: "2026-11-29",
+    items: [
+      {
+        image: box,
+        title: { en: "Ask from the island", pt: "Peça pela ilha" },
+        text: {
+          en: "A click on the mascot opens a box: pick Claude Code or Codex, the folder and the model, write what you need and press Enter. It runs with your own CLI and account; Claude Code's permissions come as cards, and the answer comes back as a notice and in the new Requests tab.",
+          pt: "Um clique no mascote abre uma caixa: escolha o Claude Code ou o Codex, a pasta e o modelo, escreva o que precisa e aperte Enter. Roda com o seu próprio CLI e a sua conta; as permissões do Claude Code chegam como cartões, e a resposta volta num aviso e na nova aba Pedidos.",
+        },
+      },
+      {
+        image: terminal,
+        title: { en: "A terminal in the island", pt: "Um terminal na ilha" },
+        text: {
+          en: "The terminal icon in the box opens your own shell, inside the island; ⤢ makes it taller. It keeps running while the island folds; End closes it.",
+          pt: "O ícone do terminal na caixa abre o seu próprio shell, dentro da ilha; ⤢ deixa ele mais alto. Ele continua rodando com a ilha recolhida; Encerrar fecha.",
+        },
+      },
+      {
+        image: explain,
+        title: { en: "Explain a plan", pt: "Explicar um plan" },
+        text: {
+          en: "Explain on an Atlantis plan's card asks Claude Code, with no tools, what changes, what is risky and whether it can be undone.",
+          pt: "Explicar no cartão de um plan do Atlantis pergunta ao Claude Code, sem ferramentas, o que muda, o que é arriscado e se dá para voltar atrás.",
+        },
+      },
+      {
+        image: reviewer,
+        title: { en: "A mini reviewer (experimental)", pt: "Um mini revisor (experimental)" },
+        text: {
+          en: "Switched on in the box, it reads what a Claude Code request changed and lists what it found; Ask to fix puts its points in the box. It only reads. Its name, color and rules are in Settings → Agents.",
+          pt: "Ligado na caixa, ele lê o que um pedido ao Claude Code mudou e lista o que achou; Pedir para corrigir põe os pontos na caixa. Ele só lê. Nome, cor e regras ficam em Ajustes → Agentes.",
+        },
+      },
+    ],
+    fixes: [],
+  },
   {
     version: "0.10.1",
     date: "2026-11-29",
@@ -132,20 +174,5 @@ export const RELEASES: Release[] = [
       },
     ],
     fixes: [{ en: "Three texts in Settings read more clearly.", pt: "Três textos dos Ajustes ficaram mais claros." }],
-  },
-  {
-    version: "0.9.1",
-    date: "2026-11-26",
-    items: [
-      {
-        image: atlantisTab,
-        title: { en: "Atlantis, live", pt: "Atlantis ao vivo" },
-        text: {
-          en: "While Atlantis runs on your pull requests, the island shows its sign beside the count, and a click opens the Atlantis tab with each step.",
-          pt: "Com o Atlantis rodando nos seus PRs, a ilha mostra o sinal dele ao lado da contagem, e um clique abre a aba Atlantis com cada etapa.",
-        },
-      },
-    ],
-    fixes: [{ en: "The island no longer stutters while it opens or folds.", pt: "A ilha não trava mais ao abrir ou fechar." }],
   },
 ];
