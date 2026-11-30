@@ -38,8 +38,8 @@ export const RELEASES: Release[] = [
     items: [],
     fixes: [
       {
-        en: "macOS: with the dark icon style, the Dock showed Ferlo's icon without the mascot's eyes. Now they show.",
-        pt: "macOS: com o estilo de ícones escuro, o Dock mostrava o ícone do Ferlo sem os olhos do mascote. Agora eles aparecem.",
+        en: "macOS: with the dark icon style, the mascot's eyes vanished from Ferlo's icon in the Dock. They are now a shade apart from the background, which the system darkens.",
+        pt: "macOS: com o estilo de ícones escuro, os olhos do mascote sumiam do ícone do Ferlo no Dock. Agora eles têm um tom diferente do fundo, que o sistema escurece.",
       },
     ],
   },
