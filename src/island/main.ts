@@ -57,6 +57,8 @@ import { doneNotice, fixText, requestById, requestRows, requestsView, reviewNoti
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 const MAX_HEIGHT = 440;
+/** With the terminal drawn taller (its ⤢): `ISLAND_MAX_HEIGHT` in src-tauri/src/main.rs. */
+const TALL_HEIGHT = 600;
 /** How long the island takes to open or fold. */
 const MORPH_MS = 360;
 /** Agent tags shown side by side; the rest becomes a counter. */
@@ -1260,7 +1262,7 @@ async function fitWindow(size: Size): Promise<void> {
 
 const fitSize = (rect: DOMRect): Size => ({
   width: Math.ceil(rect.width),
-  height: Math.min(MAX_HEIGHT, Math.ceil(rect.height)),
+  height: Math.min(document.querySelector(".ask-term-block.big") ? TALL_HEIGHT : MAX_HEIGHT, Math.ceil(rect.height)),
 });
 const sameSize = (a: Size, b: Size): boolean => a.width === b.width && a.height === b.height;
 const holds = (a: Size, b: Size): boolean => a.width >= b.width && a.height >= b.height;

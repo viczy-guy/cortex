@@ -62,6 +62,10 @@ const COMMANDS: &[&str] = &[
     "requests_reviewer_on",
     "requests_dismiss_review",
     "explain_plan",
+    "terminal_open",
+    "terminal_write",
+    "terminal_resize",
+    "terminal_close",
     "island_keys",
 ];
 

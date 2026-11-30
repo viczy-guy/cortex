@@ -11,6 +11,7 @@ import { button, el } from "../shared/dom";
 import { t } from "../shared/i18n";
 import { api, type RequestAgent, type RequestsView } from "../shared/ipc";
 import { agentIcon, agentName } from "./notch";
+import { blurTerminal, endTerminal, startTerminal, terminalDrawn, terminalError, terminalFocused, terminalHost, terminalState } from "./terminal";
 
 type Who = RequestAgent | "terminal";
 
@@ -55,7 +56,12 @@ const state = {
   resume: null as Resume | null,
   /** The last choices, taken once from the log. */
   seeded: false,
+  /** The terminal drawn taller (its ⤢). */
+  bigTerminal: false,
 };
+
+/** The terminal had the keys when the island redrew: they go back to it. */
+let terminalHadFocus = false;
 
 let rerender: () => void = () => {
   /* Set by the island. */
@@ -102,6 +108,7 @@ export function closeAsk(): void {
   state.wantKeys = false;
   focus = null;
   area?.blur();
+  blurTerminal();
   if (state.keysTaken) {
     state.keysTaken = false;
     void api.islandKeys(false).catch(() => {
@@ -128,9 +135,12 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   const box = el("div", "ask");
   box.dataset.who = state.who;
   box.tabIndex = -1;
-  // Esc closes the box from anywhere in it, unless a character is being composed.
+  // Esc closes the box from anywhere in it, unless a character is being
+  // composed, or it is the shell's (vim, a pager).
+  terminalHadFocus = terminalFocused();
   box.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.isComposing) {
+    const inShell = event.target instanceof Element && event.target.closest(".ask-term") !== null;
+    if (event.key === "Escape" && !event.isComposing && !inShell) {
       event.preventDefault();
       closeAsk();
       rerender();
@@ -152,7 +162,7 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
     box.append(line);
   }
   if (state.who === "terminal") {
-    box.append(el("div", "ask-soon", t("ask.terminalSoon")));
+    box.append(terminalBlock());
     return box;
   }
   // With the reviewer on, the box says what it is before you send (ADR 0006, 12).
@@ -187,6 +197,11 @@ export function askDrawn(): void {
     void api.islandKeys(true).catch(() => {
       /* Typing then needs a click in the box. */
     });
+  }
+  if (state.who === "terminal" && !state.trust) {
+    // The keys go to the shell, unless you are on one of the box's own buttons.
+    terminalDrawn(terminalHadFocus || !box.contains(document.activeElement));
+    return;
   }
   if (area?.isConnected) {
     if (!focus) return;
@@ -275,12 +290,49 @@ function whoRow(view: RequestsView | null): HTMLElement {
 }
 
 function pick(who: Who): void {
+  // A click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
+  if (who === "terminal" && terminalState() === "off") startTerminal(rerender);
   state.who = who;
   state.menu = null;
   state.error = null;
   // Going on with a conversation is that agent's: another one starts anew.
   if (state.resume && state.resume.agent !== who) state.resume = null;
   rerender();
+}
+
+/** The terminal: your shell, or what starts it; its size and its end. */
+function terminalBlock(): HTMLElement {
+  const node = el("div", `ask-term-block${state.bigTerminal ? " big" : ""}`);
+  const now = terminalState();
+  if (now === "off" || now === "failed") {
+    node.append(el("p", "ask-soon", t("ask.term.what")));
+    if (now === "failed") node.append(el("div", "ask-error", t("ask.term.failed", terminalError())));
+    node.append(button("btn-allow ask-term-open", t("ask.term.open"), () => {
+      startTerminal(rerender);
+      rerender();
+    }));
+    return node;
+  }
+  const bar = el("div", "ask-term-bar");
+  bar.append(el("span", "ask-term-state", t(now === "ended" ? "ask.term.ended" : "ask.term.shell")));
+  const size = button("btn-icon", state.bigTerminal ? "⤡" : "⤢", () => {
+    state.bigTerminal = !state.bigTerminal;
+    rerender();
+  });
+  size.title = t(state.bigTerminal ? "ask.term.smaller" : "ask.term.bigger");
+  size.setAttribute("aria-label", size.title);
+  const next = now === "ended"
+    ? button("btn-neutral", t("ask.term.again"), () => {
+      startTerminal(rerender);
+      rerender();
+    })
+    : button("btn-neutral", t("ask.term.end"), () => {
+      endTerminal();
+      rerender();
+    });
+  bar.append(size, next);
+  node.append(bar, terminalHost());
+  return node;
 }
 
 /** A terminal's mark: a window with a prompt in it. */

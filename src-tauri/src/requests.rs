@@ -1058,7 +1058,7 @@ fn folder_of(raw: &str) -> Result<String, String> {
 
 /// Stop an agent and what it started: its process group on macOS and Linux
 /// (asked to end, or killed), its process tree on Windows.
-fn kill_tree(pid: u32, hard: bool) {
+pub(crate) fn kill_tree(pid: u32, hard: bool) {
     // 0 would be Ferlo's own group.
     if pid == 0 {
         return;
