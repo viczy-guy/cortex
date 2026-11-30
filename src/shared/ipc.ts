@@ -204,6 +204,8 @@ export interface ExtensionsView {
   /** `null` while Claude Code's answer has not come. */
   claude: AgentExtensions | null;
   claude_found: boolean;
+  /** Its answer is on the way; `false` with no answer: it could not be read. */
+  claude_pending: boolean;
   codex: AgentExtensions;
   codex_found: boolean;
 }
@@ -399,7 +401,8 @@ export const api = {
   lookSetBoxLayout: (layout: BoxLayout) => invoke<void>("look_set_box_layout", { layout }),
   lookSetWorking: (look: WorkingLook) => invoke<void>("look_set_working", { look }),
   /** Settings → Skills and plugins (#227). */
-  agentsExtensions: () => invoke<ExtensionsView>("agents_extensions"),
+  /** `ask`: ask Claude Code again if it has not answered (the page shown). */
+  agentsExtensions: (ask: boolean) => invoke<ExtensionsView>("agents_extensions", { ask }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),

@@ -71,11 +71,11 @@ function page(id: PageId, name: string): HTMLElement {
 /** Claude Code's list not come yet: asked again when the agents' view changes. */
 let extensionsWaiting = true;
 
-/** Settings → Skills and plugins (#227): read when shown, and until Claude Code's answer comes. */
-async function loadExtensions(): Promise<void> {
+/** Settings → Skills and plugins (#227): read when shown (Claude Code asked again if it has not answered), and once its answer is on the way, when it comes. */
+async function loadExtensions(ask = false): Promise<void> {
   try {
-    const view = await api.agentsExtensions();
-    extensionsWaiting = view.claude_found && view.claude === null;
+    const view = await api.agentsExtensions(ask);
+    extensionsWaiting = view.claude_found && view.claude === null && view.claude_pending;
     renderExtensions(view);
   } catch {
     /* The page says it is reading. */
@@ -83,7 +83,7 @@ async function loadExtensions(): Promise<void> {
 }
 
 function show(id: PageId): void {
-  if (id === "skills") void loadExtensions();
+  if (id === "skills") void loadExtensions(true);
   shownPage = id;
   for (const [key, { page, item }] of pages) {
     page.hidden = key !== id;

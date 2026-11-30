@@ -65,6 +65,13 @@ pub fn claude_extensions(initialize: &Value) -> Extensions {
                 out.builtin.push(cap(name, MAX_NAME));
             }
         } else if let Some((plugin, skill)) = name.split_once(':') {
+            // A plugin's command says its plugin in brackets first: said once, above.
+            let raw = command
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            let about = about_of(raw.strip_prefix(&format!("({plugin})")).unwrap_or(raw));
             let plugin = cap(plugin, MAX_NAME);
             match out.plugins.iter().position(|p| p.name == plugin) {
                 Some(at) => {
@@ -118,15 +125,43 @@ pub fn skill_front_matter(text: &str) -> Option<Item> {
     if lines.next()?.trim() != "---" {
         return None;
     }
-    let (mut name, mut about) = (None, String::new());
+    let mut block: Vec<&str> = Vec::new();
+    let mut closed = false;
     for line in lines {
         if line.trim() == "---" {
+            closed = true;
             break;
         }
+        block.push(line);
+    }
+    // Not closed: what follows may be the body's own examples.
+    if !closed {
+        return None;
+    }
+    let (mut name, mut about) = (None, String::new());
+    let mut at = 0;
+    while at < block.len() {
+        let line = block[at];
+        at += 1;
         if let Some(value) = line.strip_prefix("name:") {
             name = Some(unquote(value));
         } else if let Some(value) = line.strip_prefix("description:") {
-            about = unquote(value);
+            let value = value.trim();
+            if matches!(value, ">" | ">-" | ">+" | "|" | "|-" | "|+") {
+                // A folded or literal block: its indented lines.
+                let mut parts = Vec::new();
+                while at < block.len()
+                    && (block[at].starts_with(' ')
+                        || block[at].starts_with('\t')
+                        || block[at].trim().is_empty())
+                {
+                    parts.push(block[at].trim());
+                    at += 1;
+                }
+                about = parts.join(" ");
+            } else {
+                about = unquote(value);
+            }
         }
     }
     let name = name.filter(|n| !n.is_empty())?;
@@ -155,16 +190,36 @@ fn unquote(value: &str) -> String {
 pub fn codex_plugins(config: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String, bool)> = Vec::new();
     let mut current: Option<usize> = None;
-    for line in config.lines().map(str::trim) {
+    let mut open: Option<&str> = None;
+    for line in config.lines() {
+        // Inside a multi-line string (an MCP server's environment, say): its
+        // lines are text, never a table.
+        if let Some(quote) = open {
+            if line.matches(quote).count() % 2 == 1 {
+                open = None;
+            }
+            continue;
+        }
+        for quote in ["\"\"\"", "'''"] {
+            if line.matches(quote).count() % 2 == 1 {
+                open = Some(quote);
+            }
+        }
+        if open.is_some() {
+            current = None;
+            continue;
+        }
+        let line = line.trim();
         if line.starts_with('[') {
             current = None;
-            let Some(inner) = line
+            let inner = line
                 .strip_prefix("[plugins.\"")
                 .and_then(|l| l.strip_suffix("\"]"))
-            else {
-                continue;
-            };
-            let Some((name, market)) = inner.split_once('@') else {
+                .or_else(|| {
+                    line.strip_prefix("[plugins.'")
+                        .and_then(|l| l.strip_suffix("']"))
+                });
+            let Some((name, market)) = inner.and_then(|i| i.split_once('@')) else {
                 continue;
             };
             if is_plain(name) && is_plain(market) && out.len() < MAX_ITEMS {
@@ -173,7 +228,11 @@ pub fn codex_plugins(config: &str) -> Vec<(String, String)> {
             }
         } else if let Some(at) = current {
             if let Some(value) = line.strip_prefix("enabled") {
-                out[at].2 = value.trim_start().strip_prefix('=').map(str::trim) != Some("false");
+                let value = value
+                    .trim_start()
+                    .strip_prefix('=')
+                    .map(|v| v.split('#').next().unwrap_or("").trim());
+                out[at].2 = value != Some("false");
             }
         }
     }
@@ -202,15 +261,9 @@ pub fn plugin_about(manifest: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What an item is for: its first paragraph, on one line, without a
-/// plugin's name in brackets ahead of it.
+/// What an item is for: its first paragraph, on one line.
 fn about_of(text: &str) -> String {
-    let text = text.trim();
-    let text = match text.strip_prefix('(').and_then(|t| t.split_once(") ")) {
-        Some((_, rest)) => rest,
-        None => text,
-    };
-    let first = text.split("\n\n").next().unwrap_or("");
+    let first = text.trim().split("\n\n").next().unwrap_or("");
     cap(
         &first.split_whitespace().collect::<Vec<_>>().join(" "),
         MAX_ABOUT,
@@ -283,6 +336,22 @@ mod tests {
             skill_front_matter(&long).unwrap().about.chars().count(),
             MAX_ABOUT
         );
+        // Not closed: the body's own examples never count.
+        assert_eq!(
+            skill_front_matter("---\nname: a\n# Body\ndescription: secret"),
+            None
+        );
+        let folded = "---\nname: b\ndescription: >-\n  Folded over\n  two lines.\n---";
+        assert_eq!(
+            skill_front_matter(folded).unwrap().about,
+            "Folded over two lines."
+        );
+        // Brackets of its own stay: only a plugin's command drops its plugin's.
+        let own = "---\nname: c\ndescription: (experimental) Does X\n---";
+        assert_eq!(
+            skill_front_matter(own).unwrap().about,
+            "(experimental) Does X"
+        );
     }
 
     #[test]
@@ -298,14 +367,21 @@ enabled = false
 [plugins."visualize@openai-bundled"]
 [plugins."../../etc@x"]
 enabled = true
+[plugins."quiet@openai-bundled"]
+enabled = false # off for now
+[plugins.'single@market']
 [mcp_servers.github]
 enabled = true
+env = { NOTE = """
+[plugins."fake@inside-a-string"]
+""" }
 "#;
         assert_eq!(
             codex_plugins(config),
             [
                 ("pdf".to_owned(), "openai-primary-runtime".to_owned()),
-                ("visualize".to_owned(), "openai-bundled".to_owned())
+                ("visualize".to_owned(), "openai-bundled".to_owned()),
+                ("single".to_owned(), "market".to_owned())
             ]
         );
         assert!(!is_plain("..") && !is_plain("a/b") && is_plain("openai-bundled"));

@@ -366,24 +366,38 @@ fn read_catalogs(app: &AppHandle, state: &RequestsState) {
     }
 }
 
-/// Claude Code's plugins, skills and subagents (#227), from the answer its
-/// models came in, asked for if it has not been; `None` until it comes. And
-/// whether Ferlo found each CLI.
-pub fn extensions_now(
-    app: &AppHandle,
-) -> (Option<cortex_core::extensions::Extensions>, bool, bool) {
+/// What Settings → Skills and plugins knows of the agents (#227).
+pub struct KnownExtensions {
+    pub claude: Option<cortex_core::extensions::Extensions>,
+    pub claude_found: bool,
+    /// Its answer is on the way.
+    pub claude_pending: bool,
+    pub codex_found: bool,
+}
+
+/// Claude Code's plugins, skills and subagents, from the answer its models
+/// came in; asked for when `ask` and it has not answered (a failed answer is
+/// asked again only so, never in a loop). And whether Ferlo found each CLI.
+pub fn extensions_now(app: &AppHandle, ask: bool) -> KnownExtensions {
     let state = app.state::<RequestsState>();
-    read_catalogs(app, &state);
+    if ask {
+        read_catalogs(app, &state);
+    }
     let inner = state.lock();
     let claude = inner.found.get(&Agent::ClaudeCode).cloned().flatten();
-    let codex = inner.found.get(&Agent::Codex).is_some_and(Option::is_some);
-    let extensions = match (&inner.claude_catalog, &claude) {
-        (Some((asked, Some(catalog))), Some(found)) if asked == found => {
-            Some(catalog.extensions.clone())
-        }
-        _ => None,
+    let (extensions, pending) = match (&inner.claude_catalog, &claude) {
+        (Some((asked, catalog)), Some(found)) if asked == found => (
+            catalog.as_ref().map(|c| c.extensions.clone()),
+            catalog.is_none(),
+        ),
+        _ => (None, false),
     };
-    (extensions, claude.is_some(), codex)
+    KnownExtensions {
+        claude: extensions,
+        claude_found: claude.is_some(),
+        claude_pending: pending,
+        codex_found: inner.found.get(&Agent::Codex).is_some_and(Option::is_some),
+    }
 }
 
 /// Start a request (ADR 0006): only from the island's box, only in a folder

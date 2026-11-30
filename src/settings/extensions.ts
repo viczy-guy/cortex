@@ -68,7 +68,7 @@ function groups(): HTMLElement[] {
   const found = who === "claude-code" ? view.claude_found : view.codex_found;
   const ext: AgentExtensions | null = who === "claude-code" ? view.claude : view.codex;
   if (who === "claude-code" && !found) return [note(t("ext.missing", name))];
-  if (!ext) return [note(t("ext.reading", name))];
+  if (!ext) return [note(view.claude_pending ? t("ext.reading", name) : t("ext.failed", name))];
   const out: HTMLElement[] = [];
   // The Codex not found: what its folder has is still listed, said so.
   if (!found) out.push(note(t("ext.missing", name)));
