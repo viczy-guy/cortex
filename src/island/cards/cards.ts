@@ -12,6 +12,7 @@ import { diffView } from "../../shared/diff-view";
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { alwaysScope } from "../../shared/rules";
+import { answers, type Press } from "./settle";
 
 export function stateLabel(state: SessionView["state"]): string {
   switch (state) {
@@ -98,37 +99,28 @@ export function approvalCard(approval: PendingApproval): HTMLElement {
   return card;
 }
 
-/**
- * When each card was first drawn. The next card takes the place of the one
- * just answered within milliseconds: a double click's second half would
- * answer a card nobody read, or make an Always rule from it (#242).
- */
+/** When each card was first drawn (#242, `settle.ts`). */
 const shownAt = new Map<string, number>();
-const SETTLE_MS = 400;
-/** The last press on a card: a click is timed from it (a slow release is still the early press), and its count tells a double click. */
-let press: { id: string; at: number; count: number } | null = null;
+/** The press a click comes from: a slow release is still the early press, and its count tells a double click. */
+let press: (Press & { id: string }) | null = null;
+// Only the click right after it: a press dragged off, or on a card's text,
+// never times a later key. The click comes in the same turn as the mouseup.
+window.addEventListener("mouseup", () => window.setTimeout(() => { press = null; }), true);
 
-/** Every card notes its presses, before its buttons hear the click. */
+/** Every card notes the presses on its buttons, before they hear the click. */
 function notePresses(card: HTMLElement, id: string): void {
   card.addEventListener("mousedown", (event) => {
     if (event.target instanceof Element && event.target.closest("button")) press = { id, at: performance.now(), count: event.detail };
   }, true);
 }
 
-/**
- * `act`, for a click pressed once the card has been in sight a moment, and
- * not the second half of a double click; any other click is dropped. A key
- * (no press) is timed from the click itself.
- */
+/** `act`, for a click that answers the card (`answers`); any other is dropped. */
 function settled(id: string, act: () => void): () => void {
   if (!shownAt.has(id)) shownAt.set(id, performance.now());
   return () => {
-    // A press left without its click (dragged off) does not time a later key.
-    const from = press?.id === id && performance.now() - press.at < 2000 ? press : null;
+    const from = press?.id === id ? press : null;
     press = null;
-    const at = from?.at ?? performance.now();
-    if (at - (shownAt.get(id) ?? 0) < SETTLE_MS || (from?.count ?? 1) > 1) return;
-    act();
+    if (answers(shownAt.get(id) ?? 0, from, performance.now())) act();
   };
 }
 
