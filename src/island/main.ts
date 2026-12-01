@@ -212,6 +212,14 @@ function nothingWaits(): boolean {
 const toneOf = (session: SessionView): Tone =>
   sessionTone(session, (seen.get(sessionKey(session)) ?? -1) >= session.last_event_ms);
 
+// Who works on the closed island (#226): its ties to the island, before any draw.
+setWorkHooks({
+  sessions: () => snapshot.sessions,
+  tone: toneOf,
+  reviewStands: (id) => requestNotices.has(`request-review:${id}`),
+  redraw: render,
+});
+
 /** Every GitHub notice of the shown accounts, once each, clicked away or not. */
 function allGithubNotices(): ViewNotice[] {
   if (!github?.enabled) return [];
@@ -1764,12 +1772,6 @@ async function start(): Promise<void> {
   let snapshotChanged = false;
   // A terminal from before a reload has no box to show it: it ends (ADR 0006, 13).
   void api.terminalReset().catch(() => { /* It ends with Ferlo. */ });
-  setWorkHooks({
-    sessions: () => snapshot.sessions,
-    tone: toneOf,
-    reviewStands: (id) => requestNotices.has(`request-review:${id}`),
-    redraw: render,
-  });
   setAskHooks(render, (id) => {
     // Sent: the island stays open on the request, until a click elsewhere.
     pinnedByBox = false;
