@@ -45,9 +45,10 @@ work does not wait for him.
   yourself (run the app from an isolated `HOME`, take screenshots); do not
   hand the maintainer a build per pull request. Small fixes share one pull
   request.
-- **End:** the release, once the maintainer says "pode publicar" (a patch,
-  `0.x.Y`, needs no OK). No candidate build to install: he gets the version
-  through the app's own update and checks it there, with one checklist.
+- **End:** the release, once the maintainer says "pode publicar" (in a
+  session he runs, a patch needs no OK: see *Merge* below). No candidate
+  build to install: he gets the version through the app's own update and
+  checks it there, with one checklist.
 - **Always the maintainer's decision:** what the product does or shows,
   changes to security-sensitive code (approvals, the socket, the hook
   installer, the release and signing workflow), anything that costs money or

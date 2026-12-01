@@ -76,7 +76,10 @@ permissions and answer questions. Read `docs/SPEC.md` before changing behavior.
 
 ## Layout
 
-Common practice for Rust workspaces and Tauri 2 apps, kept here (#232):
+Common practice for Rust workspaces and Tauri 2 apps: the target, reached
+module by module through #232. A module not converted yet stays as it is:
+never reorganize files as part of an unrelated change; a conversion is a
+pull request of its own, code moved only.
 
 - **Cargo:** one flat workspace, crates side by side in `crates/`; the app
   stays in `src-tauri/`, where Tauri expects it. Versions and shared
