@@ -177,7 +177,8 @@ export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?
     state.who = picked;
     state.chosen = true;
   }
-  if (draft !== undefined) state.draft = draft;
+  // What you had written waits below the new text, never lost to it.
+  if (draft !== undefined && !state.draft.includes(draft)) state.draft = state.draft.trim() === "" ? draft : `${draft}\n\n${state.draft}`;
   focus = { start: state.draft.length, end: state.draft.length };
   state.wantKeys = true;
 }
@@ -302,9 +303,14 @@ export function askDrawn(): void {
     return;
   }
   if (area?.isConnected) {
-    if (!focus) return;
-    area.focus({ preventScroll: true });
-    area.setSelectionRange(focus.start, focus.end);
+    if (focus) {
+      area.focus({ preventScroll: true });
+      area.setSelectionRange(focus.start, focus.end);
+    } else if (!box.contains(document.activeElement)) {
+      // A click on one of the box's buttons took the focus, and the redraw
+      // took the button: back to the field, or Esc and typing reach nothing.
+      area.focus({ preventScroll: true });
+    }
   } else if (!box.contains(document.activeElement)) {
     box.focus({ preventScroll: true });
   }

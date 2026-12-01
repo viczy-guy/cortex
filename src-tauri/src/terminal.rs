@@ -491,16 +491,21 @@ mod tests {
             .unwrap();
         writer.flush().unwrap();
         assert!(saw.recv_timeout(Duration::from_secs(20)).is_ok());
-        child.clone_killer().kill().unwrap();
+        let pid = child.process_id().unwrap();
+        // The app's own path ("End"): a hang-up, then a kill once GRACE has
+        // passed. A hang-up alone does not always end it (#224).
+        hang_up(pid);
         let (done, ended) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = done.send(child.wait());
         });
-        // A loaded runner took more than 10 s once (#216's CI): the hang-up still ends it.
-        let status = ended.recv_timeout(Duration::from_secs(30));
+        let status = ended.recv_timeout(GRACE).or_else(|_| {
+            crate::requests::kill_tree(pid, true);
+            ended.recv_timeout(Duration::from_secs(30))
+        });
         assert!(
             matches!(status, Ok(Ok(_))),
-            "the shell did not end on its hang-up: {status:?}"
+            "the shell did not end: {status:?}"
         );
         let _ = std::fs::remove_dir_all(&home);
     }

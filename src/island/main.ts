@@ -672,8 +672,8 @@ function listenForDrags(): void {
     swallowClick = false;
     press = null;
     // Anywhere but a card and the list's scroll bar: hovered, the island is open by the time it is pressed.
-    // Nor the box or an answer: pressed there, it selects text.
-    const grip = event.target instanceof Element && !event.target.matches(".panel") && !event.target.closest(".card, .ask, .req-answer, textarea, input");
+    // Nor the box, a conversation or an explanation: pressed there, it selects text.
+    const grip = event.target instanceof Element && !event.target.matches(".panel") && !event.target.closest(".card, .ask, .req-body, .explain, textarea, input");
     const busy = cardInView() || onboarding.phase !== "closed" || askingUpdates(updates);
     if (event.button !== 0 || !grip || busy || !draggable) return;
     press = { x: event.screenX, y: event.screenY, id: event.pointerId, dragging: false };
@@ -1291,7 +1291,10 @@ function barChips(sessions: number): HTMLElement[] {
 function prButton(): HTMLElement[] {
   if (!github?.enabled || shownAccounts(github.accounts).length === 0) return [];
   const pr = button("btn-pr", "", toggle);
-  pr.append(prCount(prTotals()));
+  const count = prCount(prTotals());
+  // Its name would be the bare number otherwise.
+  pr.setAttribute("aria-label", count.title);
+  pr.append(count);
   return [pr];
 }
 
@@ -1326,6 +1329,7 @@ function updateChips(): HTMLElement[] {
 function settingsButton(): HTMLButtonElement {
   const node = button("btn-icon", "\u2699\uFE0E", () => void api.openSettings());
   node.title = t("island.settings");
+  node.setAttribute("aria-label", t("island.settings"));
   return node;
 }
 
@@ -1780,7 +1784,9 @@ async function start(): Promise<void> {
     expanded = false;
     autoExpanded = false;
   });
+  let requestsChanged = false;
   await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
+    requestsChanged = true;
     setRequestsView(payload);
     render();
   });
@@ -1808,6 +1814,8 @@ async function start(): Promise<void> {
     render();
   });
   void api.requestsView().then((view) => {
+    // An event may have come first, and is newer.
+    if (requestsChanged) return;
     setRequestsView(view);
     render();
   }).catch(() => { /* The tab comes with the first request. */ });

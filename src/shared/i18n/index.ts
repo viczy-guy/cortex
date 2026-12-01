@@ -93,6 +93,7 @@ const FROM_RUST_PATTERNS: [RegExp, string][] = [
   [/^registry error /, "erro no registro "],
   [/^(.+) is not valid JSON \((.*)\)\. Fix it first\.$/s, "$1 não é um JSON válido ($2). Corrija antes."],
   [/^Update check failed: /, "A busca por atualização falhou: "],
+  [/^Update check took too long$/, "A busca por atualização demorou demais"],
   [/^Update failed: /, "A atualização falhou: "],
   [/^Update (\S+) took too long to download$/, "A atualização $1 demorou demais para baixar"],
   [/^Update (\S+) rejected: /, "A atualização $1 foi recusada: "],
