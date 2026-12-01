@@ -10,21 +10,28 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Fixed
 - Ferlo no longer closes when a Codex command ends in its shell's `-c '`.
-- An Atlantis plan with a code fence inside its output (a heredoc) no longer
-  hides the destroys and alerts after it.
-- A change in Settings no longer replaces every setting with the defaults
-  when the preferences file could not be read; it says so instead.
+- An Atlantis plan whose output holds a code fence (in a heredoc, indented
+  four spaces or more, or with a tab) no longer hides the destroys and alerts
+  after it.
+- A change in Settings no longer saves the defaults over a preferences file
+  Ferlo could not read: a file it cannot understand is kept beside it as
+  `prefs.json.bad-…` and the change starts from the defaults; a read error
+  refuses the change and says so.
 - The update check gives up after a minute: a hung request stopped every
   later check until Ferlo was opened again.
-- The box gives the focus back to its field after a click on one of its
-  buttons, so Esc and typing work again at once.
-- **Ask to fix** and **Run the plan** keep what you had written in the box.
+- The box gives the focus back to its field when a click on one of its
+  buttons left it nowhere, so Esc and typing work again at once.
+- **Ask to fix** and **Run the plan** keep what you had written for the same
+  conversation, below the new text, when both fit in the box.
 - Selecting text in a conversation no longer drags the island.
-- Settings shows an error in the block where the change was made, not above
-  the mascots; reads Claude Code's status again when the window comes forward
-  after a failure; and Skills and plugins says when it could not read.
-- The reviewer's instruction is saved when you leave the field; its choices
-  and the island's buttons have names and states for screen readers.
+- Settings: an error from a change of the island or of Personalization shows
+  in the block where the change was made, not above the mascots; Claude
+  Code's status is read again when the window comes forward after a failure;
+  Skills and plugins says when it could not read.
+- The reviewer's settings are saved in order (a quick second change is no
+  longer undone by the first), and its instruction when you leave the field.
+- Screen readers: the island's settings and pull-request buttons have names,
+  and the reviewer's choices say whether they are picked.
 - Windows: stopping a request no longer sends a second kill to a process id
   that may belong to another program by then.
 
