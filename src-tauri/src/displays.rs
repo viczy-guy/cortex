@@ -7,7 +7,7 @@ use tauri::AppHandle;
 fn changed(app: &AppHandle) {
     use tauri::Emitter;
 
-    crate::place_island(app);
+    crate::island::place_island(app);
     let _ = app.emit_to("settings", "cortex://island-screens", ());
 }
 

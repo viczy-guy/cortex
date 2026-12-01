@@ -1,0 +1,401 @@
+//! Ferlo's Tauri app: the windows, the socket server and the commands the
+//! UI calls. `main.rs` only runs it, as in Tauri 2's template.
+
+mod autostart;
+mod away;
+mod displays;
+mod explain;
+mod extensions;
+mod files;
+mod gaze;
+mod github;
+mod hooks;
+mod island;
+mod language;
+mod prefs;
+mod requests;
+mod rules;
+mod server;
+mod state;
+mod terminal;
+mod updates;
+
+#[cfg(target_os = "macos")]
+mod macos;
+mod windows;
+
+use std::sync::Mutex;
+
+use cortex_core::autostart::OpeningScreen;
+use cortex_core::placement::CENTER;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use state::{AppState, Snapshot};
+
+use island::*;
+use windows::*;
+
+/// Current state for a freshly loaded island.
+#[tauri::command]
+fn snapshot(state: State<'_, AppState>) -> Snapshot {
+    state.snapshot()
+}
+
+/// The user decided on a pending approval card.
+/// `decision`: "allow" | "deny" | "always" | "ask".
+#[tauri::command]
+fn respond(app: AppHandle, state: State<'_, AppState>, request_id: String, decision: String) {
+    if state.resolve(&request_id, &decision) {
+        server::emit_state(&app);
+        if decision == "always" {
+            server::emit_rules(&app);
+        }
+    }
+}
+
+/// The Always rules currently in force.
+#[tauri::command]
+fn rules_list(state: State<'_, AppState>) -> Vec<cortex_core::AlwaysRule> {
+    state.rules()
+}
+
+/// Forget one Always rule.
+#[tauri::command]
+fn rule_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    rule: cortex_core::AlwaysRule,
+) -> Result<(), String> {
+    let removed = state.remove_rule(&rule);
+    server::emit_rules(&app);
+    removed.map(|_| ()).map_err(not_saved)
+}
+
+/// The rules in memory changed but the file did not.
+fn not_saved(error: String) -> String {
+    format!("{error}. The removed rules come back when Ferlo restarts.")
+}
+
+/// Forget every Always rule.
+#[tauri::command]
+fn rules_clear(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let cleared = state.clear_rules();
+    server::emit_rules(&app);
+    cleared.map(|_| ()).map_err(not_saved)
+}
+
+/// The user answered a pending question card.
+/// `answers`: question text → chosen option label(s).
+#[tauri::command]
+fn answer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request_id: String,
+    answers: cortex_core::Answers,
+) {
+    if state.answer(&request_id, answers) {
+        server::emit_state(&app);
+    }
+}
+
+/// Whether the Claude Code hooks are installed.
+#[tauri::command]
+fn hooks_status() -> Result<hooks::Status, String> {
+    hooks::status()
+}
+
+/// The exact change installing the hooks would make. Writes nothing.
+#[tauri::command]
+fn hooks_preview() -> Result<hooks::Preview, String> {
+    hooks::preview()
+}
+
+/// Install the hooks the user just reviewed (`token` from `hooks_preview`).
+#[tauri::command]
+fn hooks_install(app: AppHandle, token: String) -> Result<hooks::Installed, String> {
+    let result = hooks::install(&token)?;
+    emit_hooks(&app);
+    Ok(result)
+}
+
+/// The exact change removing the hooks would make. Writes nothing.
+#[tauri::command]
+fn hooks_uninstall_preview() -> Result<hooks::Preview, String> {
+    hooks::preview_uninstall()
+}
+
+/// Remove the hooks the user just reviewed (`token` from `hooks_uninstall_preview`).
+#[tauri::command]
+fn hooks_uninstall(app: AppHandle, token: String) -> Result<hooks::Installed, String> {
+    let result = hooks::uninstall(&token)?;
+    emit_hooks(&app);
+    Ok(result)
+}
+
+fn emit_hooks(app: &AppHandle) {
+    if let Ok(status) = hooks::status() {
+        let _ = app.emit(hooks::HOOKS_EVENT, &status);
+    }
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+pub fn run() {
+    if server::already_served() {
+        eprintln!("cortex: another copy is already running; this one quits");
+        return;
+    }
+    // After that check: a folder is not renamed under a running copy.
+    #[cfg(target_os = "macos")]
+    macos::take_the_new_name();
+
+    let builder = tauri::Builder::default();
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+
+    let mut prefs = prefs::load();
+    // A new install starts with the Sticker (#193), saved below with its
+    // version; preferences without a pick are older, and keep the Eyes.
+    let new_install = prefs.mascot.is_none()
+        && cortex_core::autostart::is_first_launch(
+            prefs.last_version.as_deref(),
+            prefs.launch_at_login,
+        );
+    if new_install {
+        prefs.mascot = Some(cortex_core::prefs::NEW_INSTALL_MASCOT.into());
+    }
+    let island = prefs::IslandPrefs::from(&prefs);
+    gaze::set_lively(&prefs);
+    let (last_version, launch_at_login) = (prefs.last_version.clone(), prefs.launch_at_login);
+    let opening = prefs.opening.unwrap_or(true);
+    builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::with_rules(rules::load()))
+        .manage(requests::RequestsState::load())
+        .manage(explain::ExplainState::default())
+        .manage(terminal::TerminalState::default())
+        .manage(updates::UpdateState::new(prefs.updates))
+        .manage(github::GithubState::new(prefs))
+        .manage(Mutex::new(IslandPlacement {
+            position: island.position,
+            screen: island.screen,
+            width: ISLAND_WIDTH,
+            height: ISLAND_START_HEIGHT,
+            cutout: None,
+            offset: island.offset.unwrap_or(CENTER),
+            drag_from: None,
+        }))
+        .invoke_handler(tauri::generate_handler![
+            updates::updates_status,
+            updates::updates_set_enabled,
+            updates::updates_start,
+            updates::updates_install,
+            github::github_status,
+            github::github_set_enabled,
+            github::github_refresh,
+            github::github_set_account_shown,
+            github::github_sign_in,
+            github::github_install,
+            github::github_cancel_task,
+            github::open_url,
+            snapshot,
+            island::island_fit,
+            island::island_pin,
+            island::island_cutout,
+            prefs::island_prefs,
+            autostart::autostart_status,
+            autostart::autostart_set,
+            prefs::island_set_mascot,
+            prefs::island_set_size,
+            island::island_screens,
+            island::island_set_position,
+            island::island_center,
+            island::island_drag,
+            island::island_set_screen,
+            prefs::island_set_sound,
+            prefs::island_set_lively,
+            prefs::look_set_color,
+            prefs::look_set_opening,
+            prefs::look_set_box_layout,
+            prefs::look_set_working,
+            extensions::agents_extensions,
+            prefs::language_set,
+            gaze::island_gaze_origin,
+            windows::splash_done,
+            windows::splash_waits,
+            windows::splash_news,
+            windows::news_open,
+            windows::opening_shown,
+            away::away_now,
+            windows::open_settings,
+            quit,
+            rules_list,
+            rule_remove,
+            rules_clear,
+            respond,
+            answer,
+            hooks_status,
+            hooks_preview,
+            hooks_install,
+            hooks_uninstall_preview,
+            hooks_uninstall,
+            requests::requests_view,
+            requests::requests_start,
+            requests::requests_trust,
+            requests::requests_stop,
+            requests::requests_pick_folder,
+            requests::requests_reviewer,
+            requests::requests_set_reviewer,
+            requests::requests_reviewer_on,
+            requests::requests_dismiss_review,
+            requests::requests_rename,
+            explain::explain_plan,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close,
+            terminal::terminal_reset,
+            island::island_keys
+        ])
+        .setup(move |app| {
+            let handle = app.handle().clone();
+
+            #[cfg(target_os = "macos")]
+            if let Err(err) = macos::make_island_panel(&handle) {
+                eprintln!("cortex: panel setup failed, plain window fallback: {err}");
+            }
+            #[cfg(target_os = "macos")]
+            if let Err(err) = macos::add_menu_bar_item(&handle, &island.language) {
+                eprintln!("cortex: menu-bar item failed: {err}");
+            }
+
+            displays::watch(&handle);
+            place_island(&handle);
+            // A window moved onto a screen of another scale is rescaled by the
+            // system after the move: place it again with the new scale.
+            if let Some(island) = handle.get_webview_window("island") {
+                let replace = handle.clone();
+                island.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. }) {
+                        place_island(&replace);
+                    }
+                });
+            }
+
+            autostart::on_launch();
+            let version = handle.package_info().version.to_string();
+            // Never over a file that could not be read: it would lose every
+            // setting, and every launch would look like a new install.
+            let prefs_valid = prefs::load_valid().is_some();
+            let mut first_launch = prefs_valid
+                && cortex_core::autostart::is_first_launch(
+                    last_version.as_deref(),
+                    launch_at_login,
+                );
+            if last_version.as_deref() != Some(version.as_str()) && prefs_valid {
+                let saved = version.clone();
+                if let Err(err) = prefs::update(|p| {
+                    p.last_version = Some(saved);
+                    if new_install && p.mascot.is_none() {
+                        p.mascot = Some(cortex_core::prefs::NEW_INSTALL_MASCOT.into());
+                    }
+                }) {
+                    eprintln!("cortex: {err}");
+                    // Unsaved, every launch would be the first one.
+                    first_launch = false;
+                }
+            }
+            let screen = cortex_core::autostart::opening_screen(
+                std::env::args().any(|a| a == cortex_core::autostart::AUTOSTART_ARG),
+                recovered_recently(),
+                cortex_core::autostart::was_updated(
+                    last_version.as_deref(),
+                    launch_at_login,
+                    &version,
+                ),
+                opening,
+            );
+            use std::sync::atomic::Ordering::Release;
+            FIRST_LAUNCH.store(first_launch && screen == OpeningScreen::Welcome, Release);
+            OPENING.store(screen != OpeningScreen::Nothing, Release);
+            let opened = match screen {
+                OpeningScreen::Welcome => open_splash(&handle, None),
+                OpeningScreen::Updated => open_splash(
+                    &handle,
+                    Some(&cortex_core::autostart::updated_query(
+                        last_version.as_deref(),
+                    )),
+                ),
+                OpeningScreen::Nothing => Ok(()),
+            };
+            if let Err(err) = opened {
+                eprintln!("cortex: opening screen failed: {err}");
+                opening_closed(&handle);
+            }
+            // A GPU process that hangs while the system is busy (just after an
+            // update or a login) leaves the island empty for good (#115).
+            #[cfg(target_os = "macos")]
+            check_island(handle.clone(), std::time::Duration::from_secs(30));
+
+            // Keep the relay at a stable path so installed hooks survive updates.
+            if let Err(err) = hooks::ensure_hook_binary() {
+                eprintln!("cortex: relay not installed to its stable path: {err}");
+            }
+
+            // The hook endpoint.
+            let server_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                match server::serve(server_handle.clone()).await {
+                    Err(err) if server::is_already_served(&err) => {
+                        eprintln!("cortex: another copy is already running; this one quits");
+                        server_handle.exit(0);
+                    }
+                    Err(err) => eprintln!("cortex: hook endpoint failed: {err}"),
+                    Ok(()) => {}
+                }
+            });
+
+            // Dev aid: open Settings at launch, for visual checks without a click.
+            #[cfg(debug_assertions)]
+            if std::env::var_os("CORTEX_DEV_OPEN_SETTINGS").is_some() {
+                spawn_open_settings(handle.clone(), false);
+            }
+            // The CLIs found off the main thread, so the box opens at once.
+            requests::warm(&handle);
+            // Dev aid: a request asked at launch, for checks without a click.
+            #[cfg(debug_assertions)]
+            requests::dev_ask(&handle);
+
+            tauri::async_runtime::spawn(github::poller(handle.clone()));
+            tauri::async_runtime::spawn(updates::checker(handle.clone()));
+            gaze::spawn(handle.clone());
+            away::spawn(handle.clone());
+
+            // The janitor (sleeps whenever the board is empty).
+            tauri::async_runtime::spawn(server::janitor(handle));
+
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Cortex")
+        .run(|app, event| {
+            // Requests asked from the island, and the terminal, end with
+            // Ferlo (ADR 0006).
+            if let tauri::RunEvent::Exit = event {
+                requests::stop_all(app);
+                terminal::stop_all(app);
+            }
+            // Opening Cortex while it runs: show Settings, and make sure the
+            // island is really drawn (#115).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                spawn_open_settings(app.clone(), false);
+                check_island(app.clone(), std::time::Duration::ZERO);
+            }
+        });
+}

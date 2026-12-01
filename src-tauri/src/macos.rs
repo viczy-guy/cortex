@@ -24,7 +24,7 @@ tauri_panel! {
     // clicks. AppKit asks this on every click, so the answer follows the box.
     panel!(IslandPanel {
         config: {
-            can_become_key_window: crate::island_takes_keys(),
+            can_become_key_window: crate::island::island_takes_keys(),
             is_floating_panel: true
         }
         with: {
@@ -139,7 +139,7 @@ pub fn make_island_panel(app: &AppHandle) -> Result<(), String> {
     let on_click = RcBlock::new(move |_: NonNull<NSEvent>| {
         // Wake the web view only when there is a card to fold away, or an
         // island opened by a click (#173).
-        if outside.state::<AppState>().has_pending() || crate::island_pinned() {
+        if outside.state::<AppState>().has_pending() || crate::island::island_pinned() {
             let _ = outside.emit_to("island", OUTSIDE_CLICK_EVENT, ());
         }
     });
@@ -170,7 +170,7 @@ pub fn add_menu_bar_item(app: &AppHandle, lang: &str) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         // Menu events are app-wide: the ids say which menu they came from.
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "menu-bar-settings" => crate::spawn_open_settings(app.clone(), false),
+            "menu-bar-settings" => crate::windows::spawn_open_settings(app.clone(), false),
             "menu-bar-quit" => {
                 // The way out must not hang on a stuck teardown.
                 std::thread::spawn(|| {
@@ -322,6 +322,44 @@ fn menu_bar_icon() -> tauri::image::Image<'static> {
         }
     }
     tauri::image::Image::new_owned(rgba, SIZE, SIZE)
+}
+
+/// macOS: the updater swaps the app's contents in place, so an app updated
+/// from Cortex still sits in `Cortex.app` (#85). This renames the folder and
+/// starts again from it. Where it cannot (no right to write there, a
+/// `Ferlo.app` beside it) the app goes on from where it is.
+#[cfg(target_os = "macos")]
+pub(crate) fn take_the_new_name() {
+    let Some(exe) = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.to_str().map(str::to_owned))
+    else {
+        return;
+    };
+    let Some((old, new)) = cortex_core::autostart::old_named_bundle(&exe) else {
+        return;
+    };
+    if std::path::Path::new(&new).exists() || std::fs::rename(old, &new).is_err() {
+        return;
+    }
+    let moved = format!("{new}{}", &exe[old.len()..]);
+    // In a process group of its own: opened at login, this copy is a launchd
+    // job, and launchd kills what is left of a job's group when the job exits.
+    match std::os::unix::process::CommandExt::process_group(
+        std::process::Command::new(moved).args(std::env::args_os().skip(1)),
+        0,
+    )
+    .spawn()
+    {
+        Ok(_) => std::process::exit(0),
+        Err(err) => {
+            eprintln!("cortex: not started from {new}: {err}");
+            // Back where the system's entries point.
+            if let Err(err) = std::fs::rename(&new, old) {
+                eprintln!("cortex: {new} not renamed back: {err}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]
