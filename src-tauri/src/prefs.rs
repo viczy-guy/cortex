@@ -249,7 +249,9 @@ pub fn load_valid() -> Option<Prefs> {
 pub fn update(change: impl FnOnce(&mut Prefs)) -> Result<Prefs, String> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut prefs = load();
+    // Never over a file that could not be read (as at launch): the defaults
+    // saved over it would lose every setting.
+    let mut prefs = load_valid().ok_or("Preferences could not be read; nothing saved.")?;
     change(&mut prefs);
     save(&prefs)?;
     Ok(prefs)

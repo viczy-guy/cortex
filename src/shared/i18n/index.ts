@@ -83,6 +83,7 @@ const FROM_RUST: Record<string, string> = {
 /** The ones with a value inside; applied in turn, so one may wrap another. */
 const FROM_RUST_PATTERNS: [RegExp, string][] = [
   [/^cannot save preferences: /, "não foi possível salvar as preferências: "],
+  [/^Preferences could not be read; nothing saved\.$/, "Não foi possível ler as preferências; nada foi salvo."],
   [/^cannot save rules: /, "não foi possível salvar as regras: "],
   [/^cannot read (.+?): /, "não foi possível ler $1: "],
   [/^cannot write (.+?): /, "não foi possível gravar $1: "],

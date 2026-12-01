@@ -140,7 +140,7 @@ function build(): Controls {
     dot.style.setProperty("--swatch", color);
     dot.style.background = color;
     dot.title = color;
-    dot.setAttribute("aria-label", color);
+    dot.setAttribute("aria-label", t("look.color", color));
     dot.addEventListener("click", () => save({ color }));
     palette.append(dot);
     return dot;
@@ -190,7 +190,19 @@ function build(): Controls {
     count.textContent = `${instruction.value.length}/${MAX_INSTRUCTION}`;
     window.clearTimeout(typing);
     // Saved once you rest, never through a redraw of the field.
-    typing = window.setTimeout(() => save({ instruction: instruction.value }), 600);
+    typing = window.setTimeout(saveInstruction, 600);
+  });
+  // Leaving the field, or the window, saves at once: the wait would lose it.
+  const saveInstruction = (): void => {
+    if (typing === undefined) return;
+    window.clearTimeout(typing);
+    typing = undefined;
+    save({ instruction: instruction.value });
+  };
+  instruction.addEventListener("blur", saveInstruction);
+  window.addEventListener("pagehide", () => {
+    saveInstruction();
+    commitName();
   });
   const instructionBox = el("div", "reviewer-instruction-box");
   instructionBox.append(instruction, count);
@@ -222,10 +234,15 @@ function show(c: Controls, reviewer: Reviewer): void {
   c.on.textContent = t(reviewer.on ? "common.turnOff" : "common.turnOn");
   c.on.className = `btn ${reviewer.on ? "btn-neutral" : "btn-allow"}`;
   if (document.activeElement !== c.name) c.name.value = reviewer.name;
-  for (const dot of c.swatches) dot.classList.toggle("selected", dot.title === reviewer.color);
-  for (const [look, chip] of c.looks) chip.classList.toggle("on", reviewer.looks.includes(look));
-  for (const [level, chip] of c.strictness) chip.classList.toggle("on", reviewer.strictness === level);
-  for (const [choice, chip] of c.model) chip.classList.toggle("on", reviewer.model === choice);
+  // The state in words too, for a screen reader: the class only colors it.
+  const mark = (node: HTMLButtonElement, className: string, on: boolean): void => {
+    node.classList.toggle(className, on);
+    node.setAttribute("aria-pressed", String(on));
+  };
+  for (const dot of c.swatches) mark(dot, "selected", dot.title === reviewer.color);
+  for (const [look, chip] of c.looks) mark(chip, "on", reviewer.looks.includes(look));
+  for (const [level, chip] of c.strictness) mark(chip, "on", reviewer.strictness === level);
+  for (const [choice, chip] of c.model) mark(chip, "on", reviewer.model === choice);
   if (document.activeElement !== c.instruction) {
     c.instruction.value = reviewer.instruction;
     c.count.textContent = `${reviewer.instruction.length}/${MAX_INSTRUCTION}`;

@@ -16,7 +16,7 @@ import { type Mascot, mascotName, MASCOTS, mascotSvg } from "../shared/mascots";
 import { alwaysScope } from "../shared/rules";
 import { playSound } from "../shared/sounds";
 import { renderCli, renderReviewer } from "./agents";
-import { extensionsPage, renderExtensions } from "./extensions";
+import { extensionsFailed, extensionsPage, renderExtensions } from "./extensions";
 
 // The language first: every text below is drawn in it (#154).
 const shownLanguage: Language = (await api.islandPrefs().catch(() => null))?.language ?? "en";
@@ -83,8 +83,11 @@ async function loadExtensions(ask = false): Promise<void> {
     extensionsWaiting = view.claude_found && view.claude === null && view.claude_pending;
     renderExtensions(view);
   } catch {
-    // The page says it is reading; the agents' event does not ask again.
-    if (turn === extensionsAsked) extensionsWaiting = false;
+    // The agents' event does not ask again; the page says it could not read.
+    if (turn === extensionsAsked) {
+      extensionsWaiting = false;
+      extensionsFailed();
+    }
   }
 }
 
@@ -201,6 +204,10 @@ let startupBusy = false;
 let islandError: string | null = null;
 let soundsError: string | null = null;
 let islandBusy = false;
+/** The block a failed change came from: its error shows there, in sight, not above the mascots. */
+let islandErrorAt: HTMLElement | null = null;
+/** One node, moved to that block: some blocks are not drawn again. */
+const islandErrorNote = el("div", "note note-error");
 let screens: IslandScreen[] | null = null;
 let screensRevision = 0;
 let screensError: string | null = null;
@@ -295,6 +302,21 @@ async function confirmHooks(preview: HooksPreview, removing: boolean): Promise<v
     flow = { phase: "error", message: String(error) };
   } finally {
     busy = false;
+    renderHooks();
+  }
+}
+
+/** The hooks' status; a failed read shows its error. `stale` says an event brought a newer one meanwhile. */
+async function loadHooksStatus(stale: () => boolean = () => false): Promise<void> {
+  try {
+    const value = await api.hooksStatus();
+    if (stale()) return;
+    status = value;
+    // The error was this read's: the status is known now.
+    if (flow.phase === "error") flow = { phase: "closed" };
+  } catch (error) {
+    if (!stale()) flow = { phase: "error", message: String(error) };
+  } finally {
     renderHooks();
   }
 }
@@ -501,9 +523,9 @@ async function changeUpdates(change: () => Promise<void>): Promise<void> {
   }
 }
 
-function islandChoice(label: string, selected: boolean, change?: () => Promise<void>): HTMLButtonElement {
+function islandChoice(label: string, selected: boolean, change?: () => Promise<void>, at: HTMLElement = islandBlock): HTMLButtonElement {
   const choice = button(selected ? "mascot-choice selected" : "mascot-choice", label, () => {
-    if (change) void changeIsland(change);
+    if (change) void changeIsland(change, at);
   });
   choice.setAttribute("aria-pressed", String(selected));
   choice.disabled = islandBusy || !change;
@@ -516,7 +538,7 @@ const LOOK_COLORS: readonly LookColor[] = ["main", "body", "bandana"];
 const OPENING_SWITCHES: readonly OpeningSwitch[] = ["animation", "sound", "swap"];
 
 function mascotChoice(prefs: IslandPrefs, mascot: Mascot, sub?: string): HTMLButtonElement {
-  const choice = islandChoice("", mascot === prefs.mascot, () => api.islandSetMascot(mascot));
+  const choice = islandChoice("", mascot === prefs.mascot, () => api.islandSetMascot(mascot), mascotBlock);
   if (restsInBrand(prefs, mascot)) choice.classList.add("in-brand");
   if (sub) choice.classList.add("mascot-main");
   choice.title = mascotName(mascot);
@@ -548,7 +570,7 @@ function colorControl(which: LookColor): ColorControl {
   const swatches = [null, ...PALETTES[which], ""].map((color): [string | null, HTMLButtonElement] => {
     const dot = el("button", "swatch");
     dot.type = "button";
-    dot.addEventListener("click", () => void changeIsland(() => api.lookSetColor(which, color === null ? null : dot.dataset.color ?? null)));
+    dot.addEventListener("click", () => void changeIsland(() => api.lookSetColor(which, color === null ? null : dot.dataset.color ?? null), lookColorsBlock));
     palette.append(dot);
     return [color, dot];
   });
@@ -562,6 +584,7 @@ function colorControl(which: LookColor): ColorControl {
   const pick = (): void => {
     window.clearTimeout(pickTimer);
     pickTimer = window.setTimeout(() => {
+      islandErrorAt = lookColorsBlock;
       api.lookSetColor(which, picker.value).then(() => { islandError = null; }).catch((error: unknown) => { islandError = String(error); }).finally(renderIsland);
     }, 250);
   };
@@ -603,7 +626,8 @@ function renderLook(): void {
   const prefs = island;
   mascotBlock.replaceChildren(el("div", "note", t("island.note")));
   openingBlock.replaceChildren();
-  if (islandError) mascotBlock.append(el("div", "note note-error", fromRust(islandError)));
+  // With no block to blame (the prefs did not load), on both pages.
+  if (islandError && !islandErrorAt) mascotBlock.append(el("div", "note note-error", fromRust(islandError)));
   if (!prefs) {
     lookColorsBlock.replaceChildren(el("div", "note", t("look.colorsNote")));
     callBlock.replaceChildren(el("div", "note", t("look.callNote")));
@@ -634,7 +658,7 @@ function renderLook(): void {
   for (const which of OPENING_SWITCHES) {
     const on = which === "animation" ? prefs.opening : prefs[`opening_${which}`];
     const row = el("div", "status-row");
-    const toggle = button(on ? "btn-neutral" : "btn-allow", on ? t("common.turnOff") : t("common.turnOn"), () => void changeToggle(() => api.lookSetOpening(which, !on)));
+    const toggle = button(on ? "btn-neutral" : "btn-allow", on ? t("common.turnOff") : t("common.turnOn"), () => void changeToggle(() => api.lookSetOpening(which, !on), false, openingBlock));
     toggle.disabled = toggleBusy;
     row.append(el("span", on ? "status-dot connected" : "status-dot"), el("span", undefined, t(`look.${which}${on ? "On" : "Off"}`)), toggle);
     openingBlock.append(row);
@@ -644,7 +668,7 @@ function renderLook(): void {
   callBlock.replaceChildren(el("div", "note", t("look.callNote")));
   const layouts = el("div", "mascot-gallery");
   for (const layout of BOX_LAYOUTS) {
-    const node = button(layout === prefs.box_layout ? "mascot-choice selected" : "mascot-choice", t(`look.layout.${layout}`), () => void changeToggle(() => api.lookSetBoxLayout(layout)));
+    const node = button(layout === prefs.box_layout ? "mascot-choice selected" : "mascot-choice", t(`look.layout.${layout}`), () => void changeToggle(() => api.lookSetBoxLayout(layout), false, callBlock));
     node.setAttribute("aria-pressed", String(layout === prefs.box_layout));
     node.disabled = toggleBusy;
     layouts.append(node);
@@ -654,7 +678,7 @@ function renderLook(): void {
   workingBlock.replaceChildren(el("div", "note", t("look.workingNote")));
   const looks = el("div", "mascot-gallery");
   for (const look of WORKING_LOOKS) {
-    const node = button(look === prefs.working ? "mascot-choice selected" : "mascot-choice", t(`look.working.${look}`), () => void changeToggle(() => api.lookSetWorking(look)));
+    const node = button(look === prefs.working ? "mascot-choice selected" : "mascot-choice", t(`look.working.${look}`), () => void changeToggle(() => api.lookSetWorking(look), false, workingBlock));
     node.setAttribute("aria-pressed", String(look === prefs.working));
     node.disabled = toggleBusy;
     looks.append(node);
@@ -708,7 +732,10 @@ function renderIsland(): void {
     row.append(el("span", on ? "status-dot connected" : "status-dot"), el("span", undefined, on ? t("island.soundsOn") : t("island.soundsOff")), toggle);
     soundsBlock.append(row);
   }
-  if (islandError) islandBlock.append(el("div", "note note-error", fromRust(islandError)));
+  if (islandError && !islandErrorAt) islandBlock.append(el("div", "note note-error", fromRust(islandError)));
+  islandErrorNote.textContent = islandError ? fromRust(islandError) : "";
+  if (islandError && islandErrorAt) islandErrorAt.append(islandErrorNote);
+  else islandErrorNote.remove();
   if (screensError) islandBlock.append(el("div", "note note-error", fromRust(screensError)));
   // Without the prefs there is no toggle: say why on this page too.
   const soundsMessage = soundsError ?? (prefs ? null : islandError);
@@ -803,10 +830,11 @@ function renderOverview(): void {
   });
 }
 
-async function changeIsland(change: () => Promise<void>): Promise<void> {
+async function changeIsland(change: () => Promise<void>, at: HTMLElement): Promise<void> {
   if (islandBusy) return;
   islandBusy = true;
   islandError = null;
+  islandErrorAt = at;
   renderIsland();
   try {
     await change();
@@ -832,11 +860,14 @@ async function refreshScreens(): Promise<void> {
   renderIsland();
 }
 
-async function changeToggle(set: () => Promise<void>, sounds = false): Promise<void> {
+async function changeToggle(set: () => Promise<void>, sounds = false, at: HTMLElement = islandBlock): Promise<void> {
   if (toggleBusy) return;
   toggleBusy = true;
   if (sounds) soundsError = null;
-  else islandError = null;
+  else {
+    islandError = null;
+    islandErrorAt = at;
+  }
   renderIsland();
   try {
     await set();
@@ -971,7 +1002,11 @@ async function start(): Promise<void> {
   });
   // Only macOS reports a screen change; elsewhere the list is read again
   // whenever Settings comes forward.
-  window.addEventListener("focus", () => void refreshScreens());
+  window.addEventListener("focus", () => {
+    void refreshScreens();
+    // A settings file that could not be read may be fixed by now: nothing else asks again.
+    if (!status && !busy) void loadHooksStatus();
+  });
   let hooksChanged = false;
   let rulesChanged = false;
   await listen<HooksStatus>(HOOKS_EVENT, (event) => {
@@ -991,9 +1026,7 @@ async function start(): Promise<void> {
     api.islandPrefs().then((value) => { if (!islandChanged) island = value; }).catch((error: unknown) => { islandError = String(error); }).finally(() => { renderIsland(); renderLanguage(); }),
     api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch((error: unknown) => { updatesError = String(error); }).finally(renderUpdates),
     api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch((error: unknown) => { githubError = String(error); }).finally(renderGithub),
-    api.hooksStatus().then((value) => { if (!hooksChanged) status = value; }).catch((error: unknown) => {
-      flow = { phase: "error", message: String(error) };
-    }).finally(renderHooks),
+    loadHooksStatus(() => hooksChanged),
     api.rulesList().then((value) => { if (!rulesChanged) rules = value; rulesLoad = "done"; renderRules(); }).catch((error: unknown) => {
       if (!rulesChanged) rulesLoad = "failed";
       rulesBlock.append(el("div", "note note-error", fromRust(String(error))));

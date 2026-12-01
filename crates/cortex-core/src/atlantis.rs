@@ -718,7 +718,10 @@ fn section(comments: &[Comment], start: &str, continued: &str) -> Option<Section
         let mut plain_error = false;
         for line in comment.body.lines() {
             let trimmed = line.trim();
-            if trimmed.starts_with("```") {
+            // A fence is indented 3 spaces at most (CommonMark): one deeper is
+            // plan output (a heredoc), and must not end the block.
+            let indent = line.len() - line.trim_start_matches(' ').len();
+            if indent <= 3 && trimmed.starts_with("```") {
                 fenced = !fenced;
                 if !fenced {
                     error_block = false;
@@ -2197,6 +2200,16 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
             plan.error.as_deref(),
             Some("Can't plan your project unless you apply its dependencies")
         );
+    }
+
+    #[test]
+    fn a_fence_inside_the_plan_output_does_not_end_its_block() {
+        // A heredoc in the plan holds a fence of its own, indented with the output.
+        let text = "Ran Plan for dir: `a` workspace: `default`\n```diff\n  # aws_ssm_document.doc will be updated in-place\n      content = <<-EOT\n          ```bash\n      EOT\n  # aws_db_instance.main will be destroyed\n```\n";
+        let detail = read_comments(&[comment(text, "https://github.com/a/b/pull/5#c")]);
+        let project = &detail.plan.as_ref().unwrap().projects[0];
+        assert_eq!(project.ops[Op::Destroy as usize], 1);
+        assert_eq!(project.ops[Op::Change as usize], 1);
     }
 
     #[test]

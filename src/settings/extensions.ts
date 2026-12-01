@@ -17,6 +17,8 @@ let query = "";
 /** Groups showing every row. */
 const opened = new Set<string>();
 let last: ExtensionsView | null = null;
+/** The read failed before any answer came: said so, not "Reading…" forever. */
+let unread = false;
 let list: HTMLElement | null = null;
 let picks: HTMLButtonElement[] = [];
 
@@ -47,6 +49,13 @@ export function extensionsPage(page: HTMLElement): void {
 
 export function renderExtensions(view: ExtensionsView | null): void {
   last = view;
+  unread = false;
+  draw();
+}
+
+/** The read failed: an earlier answer stays; with none, the page says it could not read. */
+export function extensionsFailed(): void {
+  unread = true;
   draw();
 }
 
@@ -63,7 +72,7 @@ function draw(): void {
 function groups(): HTMLElement[] {
   const view = last;
   const name = who === "claude-code" ? "Claude Code" : "Codex";
-  if (!view) return [note(t("ext.reading", name))];
+  if (!view) return [note(unread ? t("ext.failed", name) : t("ext.reading", name))];
   const found = who === "claude-code" ? view.claude_found : view.codex_found;
   const ext: AgentExtensions | null = who === "claude-code" ? view.claude : view.codex;
   if (who === "claude-code" && !found) return [note(t("ext.missing", name))];
