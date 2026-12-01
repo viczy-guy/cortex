@@ -662,6 +662,19 @@ fn codexs_events_give_its_thread_its_commands_its_files_and_its_answer() {
 }
 
 #[test]
+fn a_command_ending_in_the_shell_flag_is_shown_as_it_ran() {
+    // The first " -c '" is the command's last bytes: nothing inside to show.
+    let tail = r#"{"type":"item.started","item":{"type":"command_execution","command":"/bin/zsh -lc 'echo '\\''a'\\'' | sh -c '"}}"#;
+    assert!(
+        matches!(read_codex(tail).as_slice(), [Update::Tool { detail, .. }] if detail.starts_with("/bin/zsh"))
+    );
+    let bare = r#"{"type":"item.started","item":{"type":"command_execution","command":"sh -c '"}}"#;
+    assert!(
+        matches!(read_codex(bare).as_slice(), [Update::Tool { detail, .. }] if detail == "sh -c '")
+    );
+}
+
+#[test]
 fn codex_events_carry_the_request_and_the_thread() {
     let events =
         |thread: Option<&str>, update: &Update| codex_events(ID, "/w", "fix it", thread, update);

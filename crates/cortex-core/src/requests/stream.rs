@@ -259,8 +259,11 @@ fn unwrap_shell(command: &str) -> &str {
     for flag in [" -lc '", " -c '"] {
         if let Some(at) = command.find(flag) {
             let shell = &command[..at];
-            if shell.ends_with("sh") && command.ends_with('\'') {
-                let inner = &command[at + flag.len()..command.len() - 1];
+            // `get`: the flag can be the command's very end, its quote the last one.
+            if let Some(inner) = command
+                .get(at + flag.len()..command.len().saturating_sub(1))
+                .filter(|_| shell.ends_with("sh") && command.ends_with('\''))
+            {
                 if !inner.contains('\'') {
                     return inner;
                 }
