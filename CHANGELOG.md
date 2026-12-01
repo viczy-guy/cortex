@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- **Atlantis:** once an apply ends, its card shows what it did in three
+  numbers (added, changed, destroyed), read from Terraform's own last line of
+  every project and every part of the apply; the "Applied" notice says the
+  three too (#248).
+
 ## [0.11.5] - 2026-12-01
 
 ### Fixed

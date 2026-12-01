@@ -13,6 +13,9 @@ const SIGNS: Record<PlanOp, string> = { destroy: "−", replace: "±", change: "
 /** The most dangerous first, as the sentence tells it; the chips read the other way. */
 const DANGER: PlanOp[] = ["destroy", "replace", "change", "add"];
 const CHIPS: PlanOp[] = ["add", "change", "replace", "destroy"];
+/** An apply's three numbers, as Terraform says them (#248). */
+const DONE = { add: "plan.done.add", change: "plan.done.change", destroy: "plan.done.destroy" } as const;
+type Done = Record<keyof typeof DONE, number>;
 
 /**
  * The commonest AWS types by a name people say (Portuguese keeps the words
@@ -92,7 +95,6 @@ const both = (parts: string[]): string =>
 
 /** The phrase of an Atlantis notice: what the island says for a few seconds. */
 export function planSay(kind: GithubNotice["kind"], plan: Plan | undefined): string {
-  const done = { add: "plan.done.add", change: "plan.done.change", replace: "plan.done.replace", destroy: "plan.done.destroy" } as const;
   switch (kind) {
     case "plan_ready": {
       const parts = [plan?.add ? t("plan.to.add", plan.add) : "", plan?.change ? t("plan.to.change", plan.change) : ""];
@@ -105,8 +107,8 @@ export function planSay(kind: GithubNotice["kind"], plan: Plan | undefined): str
     case "plan_failed":
       return t("plan.failed");
     case "applied": {
-      const parts = CHIPS.filter((op) => plan?.[op]).map((op) => t(done[op], plan?.[op] ?? 0));
-      return t("plan.applied", parts.join(", ") || t("plan.appliedNothing"));
+      const done = plan ? applied(plan) : null;
+      return t("plan.applied", done ? keys(DONE).map((op) => t(DONE[op], done[op])).join(", ") : "");
     }
     case "apply_failed":
       return t("plan.applyFailed");
@@ -164,6 +166,25 @@ export function planChips(plan: Pick<Plan, PlanOp>): HTMLElement {
   const chips = el("span", "plan-chips plan-chips--mini");
   for (const op of CHIPS) if (plan[op] > 0) chips.append(el("span", `plan-chip plan-chip--${op} on`, `${SIGNS[op]}${plan[op]}`));
   return chips;
+}
+
+const keys = <T extends object>(o: T): (keyof T)[] => Object.keys(o) as (keyof T)[];
+
+/**
+ * What an apply did (#248): Terraform's own counts once its comments were
+ * read, else the plan's, a replacement counted once added and once
+ * destroyed, as Terraform counts it.
+ */
+function applied(plan: Plan): Done {
+  return plan.applied ?? { add: plan.add + plan.replace, change: plan.change, destroy: plan.destroy + plan.replace };
+}
+
+/** An applied run's result, in its card: always the three numbers (#248). */
+export function appliedLine(plan: Plan): HTMLElement {
+  const done = applied(plan);
+  const line = el("div", "plan-result", t(plan.applied ? "plan.result" : "plan.resultPlanned"));
+  for (const op of keys(DONE)) line.append(el("span", `plan-chip plan-chip--${op}${done[op] > 0 ? " on" : ""}`, `${SIGNS[op]}${t(DONE[op], done[op])}`));
+  return line;
 }
 
 /** A plan's summary (#161), inside its Atlantis card (#173): the sentence, the alerts and the list. */
