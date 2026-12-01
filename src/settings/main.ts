@@ -208,6 +208,7 @@ let islandBusy = false;
 let islandErrorAt: HTMLElement | null = null;
 /** Counts the hooks' events: a read begun before one is older than it. */
 let hooksRevision = 0;
+let hooksReading = false;
 /** One node, moved to that block: some blocks are not drawn again. */
 const islandErrorNote = el("div", "note note-error");
 let screens: IslandScreen[] | null = null;
@@ -586,7 +587,10 @@ function colorControl(which: LookColor): ColorControl {
   const pick = (): void => {
     window.clearTimeout(pickTimer);
     pickTimer = window.setTimeout(() => {
-      api.lookSetColor(which, picker.value).then(() => { islandError = null; }).catch((error: unknown) => {
+      api.lookSetColor(which, picker.value).then(() => {
+        // Only its own error: another change's stays.
+        if (islandErrorAt === lookColorsBlock) islandError = null;
+      }).catch((error: unknown) => {
         islandError = String(error);
         islandErrorAt = lookColorsBlock;
       }).finally(renderIsland);
@@ -1011,7 +1015,10 @@ async function start(): Promise<void> {
     void refreshScreens();
     // A settings file that could not be read may be fixed by now: nothing else asks again.
     const revision = hooksRevision;
-    if (!status && !busy) void loadHooksStatus(() => hooksRevision !== revision);
+    if (!status && !busy && !hooksReading) {
+      hooksReading = true;
+      void loadHooksStatus(() => hooksRevision !== revision).finally(() => { hooksReading = false; });
+    }
   });
   let hooksChanged = false;
   let rulesChanged = false;

@@ -185,10 +185,12 @@ export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?
   // Already there (a second click): left as it is.
   if (draft !== undefined && !(sameChat && state.draft.includes(draft))) {
     const kept = sameChat && state.draft.trim() !== "" ? `${draft}\n\n${state.draft}` : draft;
-    state.draft = kept.length <= MAX_PROMPT ? kept : draft;
+    // Past the limit, what you wrote stays as it was: never dropped.
+    if (kept.length <= MAX_PROMPT) state.draft = kept;
   }
   // The caret at the end of the new text, before what was kept.
-  const caret = draft === undefined ? state.draft.length : state.draft.indexOf(draft) + draft.length;
+  const at = draft === undefined ? -1 : state.draft.indexOf(draft);
+  const caret = draft === undefined || at < 0 ? state.draft.length : at + draft.length;
   focus = { start: caret, end: caret };
   state.wantKeys = true;
 }
@@ -319,8 +321,10 @@ export function askDrawn(): void {
   }
   if (area?.isConnected) {
     if (focus) {
+      // Read first: the focus event itself notes the caret it finds.
+      const { start, end } = focus;
       area.focus({ preventScroll: true });
-      area.setSelectionRange(focus.start, focus.end);
+      area.setSelectionRange(start, end);
     } else if (pressed && !box.contains(document.activeElement) && (document.activeElement === document.body || document.activeElement === null)) {
       // A click on one of the box's buttons took the focus, and the redraw
       // took the button: back to the field, or Esc and typing reach nothing.

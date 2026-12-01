@@ -270,7 +270,11 @@ fn update_at(path: &std::path::Path, change: impl FnOnce(&mut Prefs)) -> Result<
     let mut prefs = match read {
         Some(prefs) => prefs,
         None => {
-            let aside = path.with_extension("json.bad");
+            // Named by the time: an earlier one set aside stays.
+            let at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let aside = path.with_extension(format!("json.bad-{at}"));
             std::fs::rename(path, &aside).map_err(|e| {
                 eprintln!("cortex: cannot set the preferences aside: {e}");
                 "Preferences could not be read; nothing saved.".to_string()
@@ -311,15 +315,26 @@ mod tests {
         std::fs::write(&p, b"{\"version\": 99}").unwrap();
         let prefs = update_at(&p, |prefs| prefs.sound = Some(false)).unwrap();
         assert_eq!(prefs.sound, Some(false));
-        let aside = p.with_extension("json.bad");
-        assert_eq!(std::fs::read(&aside).unwrap(), b"{\"version\": 99}");
-        // Too large, or not text: the same.
+        // Too large, or not text: the same, each kept beside the others.
         std::fs::write(&p, vec![b' '; 5000]).unwrap();
         assert!(update_at(&p, |_| {}).is_ok());
-        assert_eq!(std::fs::read(&aside).unwrap().len(), 5000);
         std::fs::write(&p, [255]).unwrap();
         assert!(update_at(&p, |_| {}).is_ok());
-        assert_eq!(std::fs::read(&aside).unwrap(), [255]);
+        let mut aside: Vec<Vec<u8>> = std::fs::read_dir(p.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("prefs.json.bad-")
+            })
+            .map(|e| std::fs::read(e.path()).unwrap())
+            .collect();
+        aside.sort_by_key(Vec::len);
+        assert_eq!(
+            aside,
+            [vec![255], b"{\"version\": 99}".to_vec(), vec![b' '; 5000]]
+        );
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 }
