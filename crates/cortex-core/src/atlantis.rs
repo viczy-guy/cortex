@@ -723,30 +723,34 @@ pub fn read_comments(comments: &[Comment]) -> Detail {
 fn apply_ends(comments: &[Comment]) -> Vec<Completed> {
     let mut out = Vec::new();
     let mut in_apply = false;
+    // The project the lines belong to has an end counted already: a
+    // continued comment carries on the previous one's project.
+    let mut counted = false;
     for comment in comments {
         let body = comment.body.trim_start();
-        in_apply = body.starts_with("Ran Apply for")
+        let begins = body.starts_with("Ran Apply for");
+        in_apply = begins
             || body.starts_with("Continued apply output")
             || (in_apply && body.starts_with("Continued from previous comment"));
         if !in_apply {
             continue;
         }
+        counted &= !begins;
         let mut done = Completed {
             created_at: comment.created_at.chars().take(25).collect(),
             ..Completed::default()
         };
-        // Ends before any project's header end the previous comment's project.
-        let mut counted = false;
+        let mut ends = false;
         for line in comment.body.lines() {
             if header(line.trim()).is_some() {
                 counted = false;
             } else if let Some(end) = apply_complete(line) {
                 done.applied = done.applied.plus(end);
                 done.projects += u32::from(!counted);
-                counted = true;
+                (counted, ends) = (true, true);
             }
         }
-        if done.projects > 0 {
+        if ends {
             out.push(done);
         }
     }
@@ -1164,8 +1168,9 @@ fn merge(plan: &mut Plan, section: &Section) {
             (clamp(add), clamp(change), clamp(replace), clamp(destroy));
         plan.partial = section.capped;
     } else if more_going {
-        // The statuses' adds count a replacement's creation: told apart now.
-        plan.add = plan.add.saturating_sub(clamp(replace));
+        // The statuses' adds count a replacement's creation, as many as their
+        // destroys at most: told apart now.
+        plan.add = plan.add.saturating_sub(clamp(replace).min(plan.destroy));
         (plan.replace, plan.destroy) = (clamp(replace), clamp(destroy));
     }
     let changed: Vec<&Project> = section
@@ -2565,6 +2570,18 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
         );
         let detail = read_comments(&[run_all]);
         assert_eq!(detail.completed[0].projects, 1);
+        assert_eq!(with_detail(plan.clone(), Some(&detail)).applied, None);
+        // Its units' ends in two comments: still one project.
+        let split = at(
+            "Ran Apply for dir: `b` workspace: `default`\n\n```\nApply complete! Resources: 1 added, 0 changed, 0 destroyed.\n```",
+            "2026-11-25T10:32:30Z",
+        );
+        let rest = at(
+            "Continued apply output from previous comment.\n```\nApply complete! Resources: 0 added, 2 changed, 0 destroyed.\n```",
+            "2026-11-25T10:32:38Z",
+        );
+        let detail = read_comments(&[split, rest]);
+        assert_eq!(detail.completed.len(), 2);
         assert_eq!(with_detail(plan, Some(&detail)).applied, None);
     }
 
