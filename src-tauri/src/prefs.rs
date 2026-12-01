@@ -122,7 +122,7 @@ pub fn island_set_mascot(app: AppHandle, mascot: String) -> Result<(), String> {
 /// Every window hears the preferences. What Rust draws follows the language
 /// too: on System, it may have changed since the last time (#154).
 pub fn emit(app: &AppHandle, shown: IslandPrefs) {
-    crate::show_language(app, &shown.language);
+    crate::windows::show_language(app, &shown.language);
     let _ = app.emit(ISLAND_PREFS_EVENT, shown);
 }
 /// English, Portuguese, or `None` to follow the system (#154): every window

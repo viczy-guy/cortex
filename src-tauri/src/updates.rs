@@ -184,7 +184,7 @@ pub async fn updates_start(
         }
         inner.armed = true;
     }
-    crate::open_splash(&app, Some("mode=updating"))
+    crate::windows::open_splash(&app, Some("mode=updating"))
 }
 
 /// Install the downloaded update and restart; called by the update screen.
@@ -197,7 +197,7 @@ pub async fn updates_install(
     state: State<'_, UpdateState>,
     board: State<'_, AppState>,
 ) -> Result<(), String> {
-    crate::keep_splash();
+    crate::windows::keep_splash();
     no_cards(&board)?;
     let (update, path, revision) = {
         let mut inner = state.lock();

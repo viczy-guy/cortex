@@ -8,6 +8,11 @@ repository.workspace = true
 authors.workspace = true
 publish = false
 
+# The app is a library, run by main.rs (Tauri 2's template); the name differs
+# from the binary's, which Windows needs.
+[lib]
+name = "cortex_app_lib"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
