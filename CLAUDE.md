@@ -5,7 +5,7 @@ to every AI agent working here, Claude included.
 
 ## Picking the work back up
 
-- **What is done and what is next:** `ROADMAP.md` (checkboxes), then `git log`.
+- **What is done and what is next:** `docs/ROADMAP.md` (checkboxes), then `git log`.
 - **Who is doing what:** the project board,
   https://github.com/users/viczy-guy/projects/1/views/11 (the "Fases" view;
   issues and the onboarding guide, #36, are in Portuguese).
@@ -79,5 +79,5 @@ user is an admin — never rely on that.
   becomes the commit on `main`, so write it as a Conventional Commit.
 - A PR that changes what users get adds its line to `CHANGELOG.md` under
   `[Unreleased]`.
-  `ROADMAP.md` changes only when a phase or a release closes, which keeps
+  `docs/ROADMAP.md` changes only when a phase or a release closes, which keeps
   conflicts away.

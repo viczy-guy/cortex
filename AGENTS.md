@@ -15,7 +15,7 @@ permissions and answer questions. Read `docs/SPEC.md` before changing behavior.
   is the only place the UI calls Rust.
 - `docs/` — `SPEC.md` (how it behaves), `PROTOCOL.md` (for other agents to
   talk to Ferlo), `adr/` (decisions); `docs/visao/` is the product vision and
-  phases, in Portuguese. `ROADMAP.md` — what is planned.
+  phases, in Portuguese; `ROADMAP.md`, what is planned.
 
 ## Rules
 

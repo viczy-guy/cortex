@@ -16,7 +16,7 @@ with one click, without leaving what you are doing.
 > approvals, questions, Always rules, Settings and the hook installer — and
 > builds on Windows and Linux. **[Download the latest release](https://github.com/viczy-guy/cortex/releases/latest)**:
 > tested by hand on macOS; the Windows and Linux installers are checked by CI
-> but not yet tried on real machines. Follow the [roadmap](ROADMAP.md).
+> but not yet tried on real machines. Follow the [roadmap](docs/ROADMAP.md).
 
 ## Why
 
