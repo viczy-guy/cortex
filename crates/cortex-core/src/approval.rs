@@ -470,6 +470,15 @@ fn rule_for(tool_name: &str, detail: &str) -> Option<AlwaysRule> {
         if detail.contains(SHELL_META) {
             return None;
         }
+        // The shell splits words on spaces and tabs only: any other blank is
+        // part of the program's name, and a rule for its first part would
+        // match a program it never saw (#245).
+        if detail
+            .chars()
+            .any(|c| c.is_whitespace() && c != ' ' && c != '\t')
+        {
+            return None;
+        }
         let program = detail.split_whitespace().next()?;
         // `VAR=value cmd`: the first word is not the program that runs.
         if program.contains(PROGRAM_EXPANSIONS) {
@@ -860,6 +869,7 @@ mod tests {
             "powershell.exe -Command Remove-Item",
             "cmd //c del x",
             "coproc rm -rf ~",
+            "ls\u{a0}x -la",
         ]
         .into_iter()
         .enumerate()

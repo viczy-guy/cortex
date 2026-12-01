@@ -366,8 +366,10 @@ Sessions stale for 30 min with no events are garbage-collected.
     word with a glob, quotes or `~`, or a command runner (`sudo`, `sh`, `env`,
     `xargs`, `noglob`, `caffeinate`, `pwsh`, …, under any path, case or `.exe`
     suffix: `/bin/bash`, `BASH`) always shows a card and offers no Always.
-    Neither does a command run outside Claude Code's sandbox
-    (`dangerouslyDisableSandbox`), and no rule allows one.
+    Neither does a command that asks to run outside Claude Code's sandbox
+    (`dangerouslyDisableSandbox: true`), and no rule allows one; a command
+    the sandbox settings exclude is not told apart. A program word with a
+    blank other than a space or a tab gets no rule either.
   - Every other tool must match its detail exactly; a card that shows no
     detail (an MCP tool, say) offers no Always.
   - Rules persist in `rules.json` in the app data directory, are re-validated

@@ -226,6 +226,19 @@ impl SessionBoard {
         }
     }
 
+    /// A card of this session still waits on the user: a tool event from
+    /// another of its agents (a subagent) does not take that away (#245).
+    /// Returns `true` when state changed.
+    pub fn hold_waiting(&mut self, key: &SessionKey) -> bool {
+        match self.sessions.get_mut(key) {
+            Some(s) if matches!(s.state, SessionState::Working | SessionState::Thinking) => {
+                s.state = SessionState::WaitingApproval;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Drop stale sessions and expired `Finished` ones. Returns `true` when
     /// something was removed.
     pub fn gc(&mut self, now_ms: u64) -> bool {
@@ -426,6 +439,24 @@ mod tests {
         assert_eq!(board.snapshot()[0].state, SessionState::Working);
         // Idempotent: nothing left to close.
         assert!(!board.approval_closed(&key));
+    }
+
+    #[test]
+    fn a_subagent_at_work_does_not_take_a_waiting_card_away() {
+        let mut board = SessionBoard::new();
+        board.apply(
+            &ev(r#"{"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"Bash"}"#),
+            1,
+        );
+        board.apply(
+            &ev(r#"{"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"Read"}"#),
+            2,
+        );
+        let key = board.snapshot()[0].key.clone();
+        assert!(board.hold_waiting(&key));
+        assert_eq!(board.snapshot()[0].state, SessionState::WaitingApproval);
+        // Already waiting: nothing to change.
+        assert!(!board.hold_waiting(&key));
     }
 
     #[test]

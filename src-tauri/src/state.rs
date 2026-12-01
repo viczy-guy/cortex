@@ -138,7 +138,14 @@ impl AppState {
     pub fn apply_event(&self, event: &HookEvent) -> bool {
         let changed = {
             let mut domain = self.domain.lock().expect("state poisoned");
-            domain.board.apply(event, now_ms())
+            let changed = domain.board.apply(event, now_ms());
+            let key = cortex_core::SessionKey {
+                agent: event.agent.clone(),
+                session_id: event.session_id.clone(),
+            };
+            // A subagent's event: another card of the session still waits.
+            let held = domain.approvals.waits_for(&key) && domain.board.hold_waiting(&key);
+            changed || held
         };
         self.janitor.notify_one();
         changed
