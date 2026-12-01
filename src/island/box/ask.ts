@@ -116,6 +116,8 @@ let sent: (id: string) => void = () => {
 /** One text field across redraws: an agent's event redraws the island while you type. */
 let area: HTMLTextAreaElement | null = null;
 let focus: { start: number; end: number } | null = null;
+/** A press on one of the box's buttons: once the redraw took that button, the field gets the focus back. */
+let pressedButton = false;
 
 export function setAskHooks(redraw: () => void, onSent: (id: string) => void): void {
   rerender = redraw;
@@ -153,6 +155,9 @@ export const askComposing = (): boolean => state.composing;
 
 /** Opened by your click: the island may take the keyboard until it closes. `draft` fills the box ("Ask to fix"); `picked` is the fan's icon you clicked; `mode` the one to go on in ("Run the plan"). */
 export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?: RequestMode): void {
+  // Written for this same conversation: kept, below the new text. Another
+  // conversation's text would go with it in one Enter: replaced, as before.
+  const sameChat = resume !== undefined && state.chatPick === resume.chat;
   state.open = true;
   state.fan = false;
   state.menu = null;
@@ -177,8 +182,16 @@ export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?
     state.who = picked;
     state.chosen = true;
   }
-  if (draft !== undefined) state.draft = draft;
-  focus = { start: state.draft.length, end: state.draft.length };
+  // Already there (a second click): left as it is.
+  if (draft !== undefined && !(sameChat && state.draft.includes(draft))) {
+    const kept = sameChat && state.draft.trim() !== "" ? `${draft}\n\n${state.draft}` : draft;
+    // Past the limit, what you wrote stays as it was: never dropped.
+    if (kept.length <= MAX_PROMPT) state.draft = kept;
+  }
+  // The caret at the end of the new text, before what was kept.
+  const at = draft === undefined ? -1 : state.draft.indexOf(draft);
+  const caret = draft === undefined || at < 0 ? state.draft.length : at + draft.length;
+  focus = { start: caret, end: caret };
   state.wantKeys = true;
 }
 
@@ -228,6 +241,9 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   const box = el("div", oneField ? "ask ask--field" : "ask");
   box.dataset.who = state.who;
   box.tabIndex = -1;
+  box.addEventListener("pointerdown", (event) => {
+    if (event.target instanceof Element && event.target.closest("button")) pressedButton = true;
+  }, true);
   // Esc closes the box from anywhere in it, unless a character is being
   // composed, or it is the shell's (vim, a pager).
   terminalHadFocus = terminalFocused();
@@ -272,6 +288,8 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
 /** Called once the island drew: the keyboard is taken (only now, the box in sight), and the text field gets back its focus and caret; with none (the trust question, the terminal), the box takes the focus, so Esc reaches it. */
 export function askDrawn(): void {
   const box = document.querySelector<HTMLElement>(".ask");
+  const pressed = pressedButton;
+  pressedButton = false;
   if (!state.open || !box) return;
   if (state.wantKeys) {
     state.wantKeys = false;
@@ -302,9 +320,17 @@ export function askDrawn(): void {
     return;
   }
   if (area?.isConnected) {
-    if (!focus) return;
-    area.focus({ preventScroll: true });
-    area.setSelectionRange(focus.start, focus.end);
+    if (focus) {
+      // Read first: the focus event itself notes the caret it finds.
+      const { start, end } = focus;
+      area.focus({ preventScroll: true });
+      area.setSelectionRange(start, end);
+    } else if (pressed && !box.contains(document.activeElement) && (document.activeElement === document.body || document.activeElement === null)) {
+      // A click on one of the box's buttons took the focus, and the redraw
+      // took the button: back to the field, or Esc and typing reach nothing.
+      // Never from elsewhere: a selection, another field.
+      area.focus({ preventScroll: true });
+    }
   } else if (!box.contains(document.activeElement)) {
     box.focus({ preventScroll: true });
   }

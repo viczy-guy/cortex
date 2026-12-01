@@ -6,6 +6,26 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+- Ferlo no longer closes when a Codex command ends in its shell's `-c '`.
+- An Atlantis plan with a code fence inside its output (a heredoc) no longer
+  hides the destroys and alerts after it.
+- A change in Settings no longer replaces every setting with the defaults
+  when the preferences file could not be read; it says so instead.
+- The update check gives up after a minute: a hung request stopped every
+  later check until Ferlo was opened again.
+- The box gives the focus back to its field after a click on one of its
+  buttons, so Esc and typing work again at once.
+- **Ask to fix** and **Run the plan** keep what you had written in the box.
+- Selecting text in a conversation no longer drags the island.
+- Settings shows an error in the block where the change was made, not above
+  the mascots; reads Claude Code's status again when the window comes forward
+  after a failure; and Skills and plugins says when it could not read.
+- The reviewer's instruction is saved when you leave the field; its choices
+  and the island's buttons have names and states for screen readers.
+- Windows: stopping a request no longer sends a second kill to a process id
+  that may belong to another program by then.
+
 ## [0.11.4] - 2026-11-30
 
 ### Added
