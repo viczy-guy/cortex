@@ -65,7 +65,7 @@ Claude Code ──hooks──▶ cortex-hook (tiny Rust relay)
 | `src/` | The island UI: strict TypeScript, no business logic, minimal npm deps. |
 
 Any agent can talk to Cortex: send newline-terminated JSON with a `cortex_agent`
-field to the socket. See [docs/AGENTS.md](docs/AGENTS.md).
+field to the socket. See [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Build from source
 

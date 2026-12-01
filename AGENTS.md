@@ -13,8 +13,9 @@ permissions and answer questions. Read `docs/SPEC.md` before changing behavior.
   OS integration, commands.
 - `src/` — the island UI (strict TypeScript, no framework). `src/shared/ipc.ts`
   is the only place the UI calls Rust.
-- `docs/` — spec, agent protocol, ADRs; `docs/visao/` is the product vision
-  and phases, in Portuguese. `ROADMAP.md` — what is planned.
+- `docs/` — `SPEC.md` (how it behaves), `PROTOCOL.md` (for other agents to
+  talk to Ferlo), `adr/` (decisions); `docs/visao/` is the product vision and
+  phases, in Portuguese. `ROADMAP.md` — what is planned.
 
 ## Rules
 
@@ -72,6 +73,27 @@ permissions and answer questions. Read `docs/SPEC.md` before changing behavior.
   (`a_moved_binary_updates_entries_in_place`).
 - **Two places know which events block:** `HookEvent::is_blocking` in
   `cortex-core` and `blocking_kind` in `cortex-hook`. Change both together.
+
+## Layout
+
+Common practice for Rust workspaces and Tauri 2 apps, kept here (#232):
+
+- **Cargo:** one flat workspace, crates side by side in `crates/`; the app
+  stays in `src-tauri/`, where Tauri expects it. Versions and shared
+  dependencies live in the root `Cargo.toml`.
+- **A Rust module that outgrows one subject becomes a folder:** `requests.rs`
+  stays its root (what the rest of the crate uses, re-exported) and
+  `requests/cli.rs`, `requests/log.rs`… hold the parts. The 2018-edition
+  layout: no `mod.rs`. Split by subject, never by kind; past about 800 lines
+  of code, a file is due for it.
+- **The Tauri app:** `src-tauri/src/lib.rs` builds and runs the app (plugins,
+  commands, windows), `main.rs` only calls it, as in Tauri 2's template. Each
+  subject's commands live in its module, thin over `cortex-core`.
+- **UI:** a folder per window (`src/island`, `src/settings`, `src/splash`);
+  inside, a folder per feature with its code and its CSS side by side;
+  what windows share in `src/shared`. Three levels deep at most.
+- **Tests** sit with the code: in Rust, a `#[cfg(test)] mod tests` at the
+  end of the file, or a `tests.rs` beside it once the file is a folder.
 
 ## Before you finish
 
