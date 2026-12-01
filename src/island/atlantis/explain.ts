@@ -4,9 +4,9 @@
  * whether it can be undone. Kept by plan: a new plan run, a new question.
  */
 
-import { button, el } from "../shared/dom";
-import { language, t } from "../shared/i18n";
-import { api, type Explanation, type Plan } from "../shared/ipc";
+import { button, el } from "../../shared/dom";
+import { language, t } from "../../shared/i18n";
+import { api, type Explanation, type Plan } from "../../shared/ipc";
 
 type Explained = { state: "asking" } | { state: "done"; value: Explanation } | { state: "failed"; error: string };
 

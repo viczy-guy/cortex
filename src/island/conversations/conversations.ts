@@ -4,12 +4,12 @@
  * one can be stopped, an ended one gone on with (the box, in it).
  */
 
-import { button, el } from "../shared/dom";
-import { language, t } from "../shared/i18n";
-import type { RequestChat, RequestRecord, RequestsView } from "../shared/ipc";
-import { renameField, renamingChat, shortFolder } from "./ask";
-import type { ViewNotice } from "./notices";
-import { agentIcon, agentName } from "./notch";
+import { button, el } from "../../shared/dom";
+import { language, t } from "../../shared/i18n";
+import type { RequestChat, RequestRecord, RequestsView } from "../../shared/ipc";
+import { renameField, renamingChat, shortFolder } from "../box/ask";
+import type { ViewNotice } from "../notices/notices";
+import { agentIcon, agentName } from "../notch";
 
 let view: RequestsView | null = null;
 

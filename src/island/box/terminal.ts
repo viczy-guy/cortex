@@ -9,8 +9,8 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { el } from "../shared/dom";
-import { api, type TerminalOutput } from "../shared/ipc";
+import { el } from "../../shared/dom";
+import { api, type TerminalOutput } from "../../shared/ipc";
 
 /** A paste goes to the shell in pieces of at most this many characters (3 bytes each at most: under Rust's 64 KiB). */
 const PIECE = 16_000;

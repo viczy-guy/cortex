@@ -4,11 +4,11 @@
  * sessions. View helpers only.
  */
 
-import { button, el } from "../shared/dom";
-import { t } from "../shared/i18n";
-import type { GithubNotice, Plan, SessionView } from "../shared/ipc";
-import { agentName, sessionKey, type Tone } from "./notch";
-import { planChips, planSay } from "./plans";
+import { button, el } from "../../shared/dom";
+import { t } from "../../shared/i18n";
+import type { GithubNotice, Plan, SessionView } from "../../shared/ipc";
+import { agentName, sessionKey, type Tone } from "../notch";
+import { planChips, planSay } from "../atlantis/plans";
 
 export interface ViewNotice {
   key: string;

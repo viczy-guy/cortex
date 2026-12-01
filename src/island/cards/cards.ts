@@ -7,11 +7,11 @@ import {
   type PendingApproval,
   type Question,
   type SessionView,
-} from "../shared/ipc";
-import { diffView } from "../shared/diff-view";
-import { button, el } from "../shared/dom";
-import { fromRust, t } from "../shared/i18n";
-import { alwaysScope } from "../shared/rules";
+} from "../../shared/ipc";
+import { diffView } from "../../shared/diff-view";
+import { button, el } from "../../shared/dom";
+import { fromRust, t } from "../../shared/i18n";
+import { alwaysScope } from "../../shared/rules";
 
 export function stateLabel(state: SessionView["state"]): string {
   switch (state) {

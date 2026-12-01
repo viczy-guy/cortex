@@ -1,0 +1,142 @@
+/* ---- Notices (#131): a phrase for a few seconds, a list on hover ------- */
+
+.notch--say {
+  justify-content: flex-start;
+  padding: 0 14px 0 10px;
+}
+
+.say-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.say-text b {
+  /* The phrase gives way last: the detail beside it shrinks first. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+/* Around a title, only the title gives way. */
+.phrase {
+  display: flex;
+  min-width: 0;
+}
+.phrase > span { flex: none; }
+.phrase > .phrase-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.say-text small {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.notch--say .more { margin-left: auto; }
+
+/* Beside the camera the phrase gets a row of its own under it. */
+.say-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 440px;
+  padding: 0 12px 9px;
+}
+
+/* While you were away (#157): one count per color and the two ways out. */
+.away-counts {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+}
+.away-count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.away-count .notice-dot { width: 7px; height: 7px; }
+.away-buttons {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 6px;
+  flex: none;
+}
+.away-buttons .btn { padding: 2px 10px; font-size: 11px; }
+.btn-pink { background: var(--btn-pink-bg); color: var(--tone-pink); }
+
+.notice-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 330px;
+}
+
+.notice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.notice-row:hover { background: var(--btn-neutral-bg); }
+/* Each notice ringed in its color, in every position (#179). */
+.notice-row.tone-green { --ring: var(--tone-green); }
+.notice-row.tone-blue { --ring: var(--tone-blue); }
+.notice-row.tone-amber { --ring: var(--tone-amber); }
+.notice-row.tone-red { --ring: var(--tone-red); }
+.notice-row.tone-atlantis { --ring: var(--tone-atlantis); }
+.notice-row[class*="tone-"] { box-shadow: inset 0 0 0 1.5px var(--ring), inset 0 0 12px -6px var(--ring); }
+.notice-rows .btn-clear { align-self: flex-end; padding: 3px 10px; font-size: 11px; }
+.notice-row b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.notice-row small {
+  flex: 0 100 auto;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+}
+
+.notice-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}

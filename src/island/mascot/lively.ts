@@ -6,8 +6,8 @@
  * locked: a repaint of a locked island keeps WebKit busy until unlock (#51).
  */
 
-import { api, type Gaze } from "../shared/ipc";
-import { type Mascot, mascotReach, mascotSvg } from "../shared/mascots";
+import { api, type Gaze } from "../../shared/ipc";
+import { type Mascot, mascotReach, mascotSvg } from "../../shared/mascots";
 
 /** No agent busy, no notice standing and no mouse for this long: a nap. */
 const NAP_MS = 10 * 60_000;

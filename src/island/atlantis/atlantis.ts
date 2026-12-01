@@ -5,10 +5,10 @@
  * `cortex_core`; only the words and the clock are made here.
  */
 
-import { button, el } from "../shared/dom";
-import { t } from "../shared/i18n";
-import type { AtlantisRun, Plan, Watched } from "../shared/ipc";
-import { atlantisIcon } from "./notch";
+import { button, el } from "../../shared/dom";
+import { t } from "../../shared/i18n";
+import type { AtlantisRun, Plan, Watched } from "../../shared/ipc";
+import { atlantisIcon } from "../notch";
 import { explainButton, explanation } from "./explain";
 import { planChips, planSummary } from "./plans";
 
