@@ -364,8 +364,10 @@ Sessions stale for 30 min with no events are garbage-collected.
     a line with chaining, pipes, redirection, substitution (`; & | < > $ ( )`
     `{ }`, backticks, backslash, newline), a `VAR=value` prefix, a program
     word with a glob, quotes or `~`, or a command runner (`sudo`, `sh`, `env`,
-    `xargs`, …, under any path, case or `.exe` suffix: `/bin/bash`, `BASH`)
-    always shows a card and offers no Always.
+    `xargs`, `noglob`, `caffeinate`, `pwsh`, …, under any path, case or `.exe`
+    suffix: `/bin/bash`, `BASH`) always shows a card and offers no Always.
+    Neither does a command run outside Claude Code's sandbox
+    (`dangerouslyDisableSandbox`), and no rule allows one.
   - Every other tool must match its detail exactly; a card that shows no
     detail (an MCP tool, say) offers no Always.
   - Rules persist in `rules.json` in the app data directory, are re-validated

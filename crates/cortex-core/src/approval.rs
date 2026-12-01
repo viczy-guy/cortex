@@ -161,9 +161,42 @@ const SHELL_META: &[char] = &[
 /// many programs can run others (`find -exec`, `git -c`) — just the cases
 /// where the program name says nothing about what runs.
 const COMMAND_RUNNERS: &[&str] = &[
-    "sudo", "doas", "su", "env", "sh", "bash", "zsh", "fish", "dash", "ksh", "eval", "exec",
-    "command", "builtin", "xargs", "nohup", "time", "timeout", "nice", "watch", "ssh", ".",
+    "sudo",
+    "doas",
+    "su",
+    "env",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "ksh",
+    "eval",
+    "exec",
+    "command",
+    "builtin",
+    "xargs",
+    "nohup",
+    "time",
+    "timeout",
+    "nice",
+    "watch",
+    "ssh",
+    ".",
     "source",
+    // zsh and bash modifiers, macOS and Linux launchers, Windows shells (#245).
+    "noglob",
+    "nocorrect",
+    "coproc",
+    "trap",
+    "caffeinate",
+    "arch",
+    "stdbuf",
+    "setsid",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "wsl",
 ];
 
 /// Characters that make the program word stand for something else: an
@@ -219,7 +252,14 @@ impl ApprovalQueue {
             (detail, Vec::new())
         };
 
-        let always_rule = if questions.is_empty() {
+        // Outside the sandbox it is not the request a rule was given for (#245).
+        let unsandboxed = ev
+            .tool_input
+            .as_ref()
+            .and_then(|i| i.get("dangerouslyDisableSandbox"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        let always_rule = if questions.is_empty() && !unsandboxed {
             rule_for(&tool_name, &detail)
         } else {
             None
@@ -292,6 +332,11 @@ impl ApprovalQueue {
             .values()
             .map(|p| p.created_ms.saturating_add(p.ttl_ms()))
             .min()
+    }
+
+    /// Another card of this session still waits for the user.
+    pub fn waits_for(&self, session: &SessionKey) -> bool {
+        self.pending.values().any(|p| &p.session == session)
     }
 
     pub fn pending(&self) -> Vec<&PendingApproval> {
@@ -722,6 +767,44 @@ mod tests {
     }
 
     #[test]
+    fn a_command_outside_the_sandbox_gets_no_rule_and_no_rule_allows_it() {
+        let outside = |cmd: &str| {
+            edit_event(
+                "Bash",
+                serde_json::json!({"command": cmd, "dangerouslyDisableSandbox": true}),
+            )
+        };
+        let mut q = ApprovalQueue::new();
+        let Registered::Card(card) = q.register(&outside("cargo test"), "r1".into(), 0) else {
+            panic!("must show a card");
+        };
+        assert_eq!(card.always_rule, None);
+        // A rule given inside the sandbox does not reach outside it.
+        q.register(&bash_event("cargo test"), "r2".into(), 1);
+        q.take_always("r2");
+        assert!(is_card(&q.register(
+            &outside("cargo build"),
+            "r3".into(),
+            2
+        )));
+        assert!(matches!(
+            q.register(&bash_event("cargo build"), "r4".into(), 3),
+            Registered::AutoAllow
+        ));
+    }
+
+    #[test]
+    fn a_session_waits_while_any_of_its_cards_does() {
+        let mut q = ApprovalQueue::new();
+        q.register(&bash_event("ls a"), "r1".into(), 0);
+        q.register(&bash_event("ls b"), "r2".into(), 1);
+        let session = q.take("r1").unwrap().session;
+        assert!(q.waits_for(&session));
+        q.take("r2");
+        assert!(!q.waits_for(&session));
+    }
+
+    #[test]
     fn a_rule_never_allows_a_command_that_runs_more_than_its_program() {
         for sneaky in [
             "ls; rm -rf ~",
@@ -769,6 +852,14 @@ mod tests {
             "~/bin/tool x",
             ". ./evil.sh",
             "source evil.sh",
+            "noglob rm -rf ~",
+            "trap 'rm -rf ~' EXIT",
+            "caffeinate -i rm -rf ~",
+            "arch -arm64 rm -rf ~",
+            "pwsh -c Remove-Item",
+            "powershell.exe -Command Remove-Item",
+            "cmd //c del x",
+            "coproc rm -rf ~",
         ]
         .into_iter()
         .enumerate()
