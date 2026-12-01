@@ -10,19 +10,20 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Added
 - **Conversations in the box** (#225): the box goes on with the agent's last
-  conversation until **+ New conversation**, and the Requests tab is now
+  conversation (**+ New conversation**, or another folder, starts one), and
+  **Go on here** picks up an older one; the Requests tab is now
   **Conversations**, one row per conversation with its messages inside (yours
-  in bubbles, each answer under it), **Go on here**, and **Rename**. Notices
+  in bubbles, each answer under it) and **Rename**. Notices
   say the conversation's name.
 - **Who is working, on the closed island** (#226): the icon of each agent at
-  work comes out from behind the mascot in a ring of its color that turns,
-  and the icon itself tells when it finished, needs you or failed; the
-  reviewer reading turns in its color and shows what it found. In Settings →
+  work comes out from behind the mascot, a ring of its color turning round
+  it, and the icon itself tells when it finished, needs you or failed; the
+  reviewer's ring turns in its color, then shows what it found. In Settings →
   Personalization → Agents at work: Icon in a ring, Mascot at work, Light
   round the edge or Only the notices.
-- **Skills and plugins**, a page of Settings (#227): the plugins, skills and
-  subagents Claude Code and the Codex have, with what each is for and a
-  search. Only shown: Ferlo installs, removes and changes nothing.
+- **Skills and plugins**, a page of Settings (#227): Claude Code's plugins,
+  skills and subagents, and the Codex's skills and plugins, with what each
+  is for and a search. Only shown: Ferlo installs, removes and changes nothing.
 
 ## [0.11.3] - 2026-11-30
 

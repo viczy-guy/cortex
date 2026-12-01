@@ -44,24 +44,24 @@ export const RELEASES: Release[] = [
         image: conversations,
         title: { en: "Conversations, with their names", pt: "Conversas, com nome" },
         text: {
-          en: "The box goes on with the agent's last conversation until + New conversation. The Requests tab is now Conversations: one row each, your messages and the answers inside, and Rename to give it a name, which the notices say.",
-          pt: "A caixa continua a última conversa do agente até + Nova conversa. A aba Pedidos virou Conversas: uma linha por conversa, com as suas mensagens e as respostas dentro, e Renomear para dar um nome, que aparece nos avisos.",
+          en: "The box goes on with the agent's last conversation; + New conversation, or another folder, starts one. The Requests tab is now Conversations: one row each, your messages and the answers inside, Go on here to pick one up, and Rename to give it a name, which the notices say.",
+          pt: "A caixa continua a última conversa do agente; + Nova conversa, ou outra pasta, começa uma nova. A aba Pedidos virou Conversas: uma linha por conversa, com as suas mensagens e as respostas dentro, Continuar aqui para retomar uma e Renomear para dar um nome, que aparece nos avisos.",
         },
       },
       {
         image: ring,
         title: { en: "Who is working, with the island closed", pt: "Quem está trabalhando, com a ilha fechada" },
         text: {
-          en: "The icon of each agent at work turns in a ring of its color, and tells itself when it finished, needs you or failed; the reviewer reading turns in its own. In Settings → Personalization: Icon in a ring, Mascot at work, Light round the edge or Only the notices.",
-          pt: "O ícone de cada agente trabalhando gira num anel da cor dele, e ele mesmo avisa quando terminou, precisa de você ou falhou; o revisor lendo gira na cor dele. Em Ajustes → Personalização: Ícone com anel, Mascote trabalhando, Luz na borda ou Só os avisos.",
+          en: "Each agent at work shows its icon with a ring of its color turning round it, and the icon itself tells when it finished, needs you or failed; the reviewer's ring turns in its own color. In Settings → Personalization: Icon in a ring, Mascot at work, Light round the edge or Only the notices.",
+          pt: "Cada agente trabalhando mostra o ícone com um anel da cor dele girando em volta, e o próprio ícone avisa quando terminou, precisa de você ou falhou; o anel do revisor gira na cor dele. Em Ajustes → Personalização: Ícone com anel, Mascote trabalhando, Luz na borda ou Só os avisos.",
         },
       },
       {
         image: skillsPage,
         title: { en: "Skills and plugins", pt: "Skills e plugins" },
         text: {
-          en: "A page in Settings lists what Claude Code and the Codex have installed: plugins, skills and subagents, with what each is for and a search. Only shown: Ferlo changes nothing.",
-          pt: "Uma página nos Ajustes mostra o que o Claude Code e o Codex têm instalado: plugins, skills e subagentes, com o que cada um faz e uma busca. Só para ver: o Ferlo não muda nada.",
+          en: "A page in Settings lists what your agents have installed: Claude Code's plugins, skills and subagents, the Codex's skills and plugins, with what each is for and a search. Only shown: Ferlo changes nothing.",
+          pt: "Uma página nos Ajustes mostra o que os seus agentes têm instalado: plugins, skills e subagentes do Claude Code, skills e plugins do Codex, com o que cada um faz e uma busca. Só para ver: o Ferlo não muda nada.",
         },
       },
     ],
