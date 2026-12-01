@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-12-01
+
 ### Fixed
 - Ferlo no longer closes when a Codex command ends in its shell's `-c '`.
 - An Atlantis plan with a code fence inside its output (a heredoc) no longer
