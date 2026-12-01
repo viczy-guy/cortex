@@ -1,6 +1,6 @@
 //! cortex-hook — the relay agents call on every hook event.
 //!
-//! Contract (see docs/AGENTS.md):
+//! Contract (see docs/PROTOCOL.md):
 //! 1. Read one JSON event from stdin and inject `cortex_agent` (from `--agent`).
 //! 2. Forward it, newline-terminated, to the Cortex endpoint.
 //! 3. For blocking events (a `PermissionRequest`, or the `PreToolUse` of

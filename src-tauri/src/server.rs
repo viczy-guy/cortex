@@ -1,5 +1,5 @@
 //! The hook endpoint: accepts newline-delimited JSON events from
-//! `cortex-hook` (or any agent speaking the protocol in docs/AGENTS.md).
+//! `cortex-hook` (or any agent speaking the protocol in docs/PROTOCOL.md).
 //!
 //! One task per connection. Malformed input is dropped silently — this is the
 //! untrusted boundary of the app.
