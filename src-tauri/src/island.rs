@@ -14,7 +14,7 @@ use crate::macos;
 use crate::prefs;
 
 /// Island width in logical points. Must match `.island--open` in
-/// `src/island/island.css` and the window width in `tauri.conf.json`.
+/// `src/island/base.css` and the window width in `tauri.conf.json`.
 pub(crate) const ISLAND_WIDTH: f64 = 460.0;
 /// Bounds for what the UI may ask in `island_fit`: the island dragged by its
 /// grip (#221) as large as `MAX_OPEN`, plus the room a menu or the taller
