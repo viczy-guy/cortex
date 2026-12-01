@@ -9,9 +9,10 @@ follows [Semantic Versioning](https://semver.org).
 ### Added
 
 - **Atlantis:** once an apply ends, its card shows what it did in three
-  numbers (added, changed, destroyed), read from Terraform's own last line of
-  every project and every part of the apply; the "Applied" notice says the
-  three too (#248).
+  numbers (added, changed, destroyed), added up from Terraform's own last
+  line of each project in the apply's comments, its parts (`-p`) included;
+  when the comments read miss a project, the plan's numbers, marked "By the
+  plan". The "Applied" notice says the three too (#248).
 
 ## [0.11.5] - 2026-12-01
 

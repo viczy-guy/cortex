@@ -690,13 +690,13 @@ pub struct Section {
     pub data: std::collections::BTreeSet<String>,
 }
 
-/// One comment's "Apply complete!" lines: when it was posted, what they add
-/// up to, and how many there were (one per project, or more in a run-all).
+/// One apply comment's "Apply complete!" lines: when it was posted, what
+/// they add up to, and the projects they end (a run-all prints several).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Completed {
     pub created_at: String,
     pub applied: Applied,
-    pub lines: u32,
+    pub projects: u32,
 }
 
 /// The pull request's latest plan and apply comments, as far as they were read.
@@ -714,51 +714,81 @@ pub fn read_comments(comments: &[Comment]) -> Detail {
     Detail {
         plan: section(comments, "Ran Plan for", "Continued plan output"),
         apply: section(comments, "Ran Apply for", "Continued apply output"),
-        completed: comments
-            .iter()
-            .filter_map(|c| {
-                let ends: Vec<Applied> = c.body.lines().filter_map(apply_complete).collect();
-                (!ends.is_empty()).then(|| Completed {
-                    created_at: c.created_at.chars().take(25).collect(),
-                    applied: ends.iter().fold(Applied::default(), |sum, a| sum.plus(*a)),
-                    lines: u32::try_from(ends.len()).unwrap_or(u32::MAX),
-                })
-            })
-            .collect(),
+        completed: apply_ends(comments),
     }
 }
 
+/// The ends told by apply comments only ("Ran Apply for…" and its continued
+/// parts), never a plan's or another command's.
+fn apply_ends(comments: &[Comment]) -> Vec<Completed> {
+    let mut out = Vec::new();
+    let mut in_apply = false;
+    for comment in comments {
+        let body = comment.body.trim_start();
+        in_apply = body.starts_with("Ran Apply for")
+            || body.starts_with("Continued apply output")
+            || (in_apply && body.starts_with("Continued from previous comment"));
+        if !in_apply {
+            continue;
+        }
+        let mut done = Completed {
+            created_at: comment.created_at.chars().take(25).collect(),
+            ..Completed::default()
+        };
+        // Ends before any project's header end the previous comment's project.
+        let mut counted = false;
+        for line in comment.body.lines() {
+            if header(line.trim()).is_some() {
+                counted = false;
+            } else if let Some(end) = apply_complete(line) {
+                done.applied = done.applied.plus(end);
+                done.projects += u32::from(!counted);
+                counted = true;
+            }
+        }
+        if done.projects > 0 {
+            out.push(done);
+        }
+    }
+    out
+}
+
 /// "Apply complete! Resources: 1 imported, 2 added, 0 changed, 1 destroyed."
-/// → its counts, behind any log prefix; only the three it names are kept.
+/// → its counts, behind any log prefix; the three always printed must all be
+/// there, an import or a forget is left out.
 fn apply_complete(line: &str) -> Option<Applied> {
     const START: &str = "Apply complete! Resources: ";
     let rest = &line[line.find(START)? + START.len()..];
-    let mut done = Applied::default();
+    let (mut add, mut change, mut destroy) = (None, None, None);
     for part in rest.trim().split(", ") {
         let (n, what) = part.split_once(' ')?;
         let n: u32 = n.parse().ok()?;
         // "destroyed." ends the line, perhaps with a color code after it.
         match what.split(|c: char| !c.is_ascii_alphabetic()).next() {
-            Some("added") => done.add = n,
-            Some("changed") => done.change = n,
-            Some("destroyed") => done.destroy = n,
+            Some("added") => add = Some(n),
+            Some("changed") => change = Some(n),
+            Some("destroyed") => destroy = Some(n),
             _ => {}
         }
     }
-    Some(done)
+    Some(Applied {
+        add: add?,
+        change: change?,
+        destroy: destroy?,
+    })
 }
 
 /// What the applies of the plan that ran at `planned_at` did, summed; `None`
-/// when fewer ends were read than projects applied (a part out of the
-/// comments read): the plan's counts then stand in.
+/// when fewer projects' ends were read than projects applied (a part out of
+/// the comments read): the plan's counts then stand in.
 fn applied(completed: &[Completed], planned_at: &str, projects: u32) -> Option<Applied> {
     let planned = epoch_secs(planned_at)?;
     let mine: Vec<&Completed> = completed
         .iter()
         .filter(|c| epoch_secs(&c.created_at).is_some_and(|at| at >= planned))
         .collect();
-    let lines = mine.iter().fold(0u32, |n, c| n.saturating_add(c.lines));
-    (lines > 0 && lines >= projects).then(|| {
+    let ended = mine.iter().fold(0u32, |n, c| n.saturating_add(c.projects));
+    (ended > 0 && ended >= projects).then(|| {
         mine.iter()
             .fold(Applied::default(), |sum, c| sum.plus(c.applied))
     })
@@ -1134,6 +1164,8 @@ fn merge(plan: &mut Plan, section: &Section) {
             (clamp(add), clamp(change), clamp(replace), clamp(destroy));
         plan.partial = section.capped;
     } else if more_going {
+        // The statuses' adds count a replacement's creation: told apart now.
+        plan.add = plan.add.saturating_sub(clamp(replace));
         (plan.replace, plan.destroy) = (clamp(replace), clamp(destroy));
     }
     let changed: Vec<&Project> = section
@@ -2508,7 +2540,12 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
             "Ran Apply for dir: `b` workspace: `default`\n\n```\n10:32:39.511 STDOUT terraform: Apply complete! Resources: 1 imported, 1 added, 2 changed, 1 destroyed.\n```",
             "2026-11-25T10:32:38Z",
         );
-        let detail = read_comments(&[older, part_a, part_b]);
+        // A plan comment posted after it that quotes an end is no apply's.
+        let quoted = at(
+            "Ran Plan for dir: `a` workspace: `default`\n\n```\n+ note = \"Apply complete! Resources: 7 added, 0 changed, 0 destroyed.\"\n```",
+            "2026-11-25T10:25:00Z",
+        );
+        let detail = read_comments(&[older, part_a, quoted, part_b]);
         let applied = with_detail(plan.clone(), Some(&detail)).applied;
         assert_eq!(
             applied,
@@ -2518,8 +2555,16 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
                 destroy: 1
             })
         );
-        // One part out of the comments read: the plan's counts stand in.
+        // One part out of the comments read: the plan's counts stand in,
+        // even when the other prints an end per unit (a run-all).
         let detail = read_comments(&[part_b]);
+        assert_eq!(with_detail(plan.clone(), Some(&detail)).applied, None);
+        let run_all = at(
+            "Ran Apply for dir: `b` workspace: `default`\n\n```\nApply complete! Resources: 1 added, 0 changed, 0 destroyed.\nApply complete! Resources: 0 added, 2 changed, 0 destroyed.\n```",
+            "2026-11-25T10:32:38Z",
+        );
+        let detail = read_comments(&[run_all]);
+        assert_eq!(detail.completed[0].projects, 1);
         assert_eq!(with_detail(plan, Some(&detail)).applied, None);
     }
 
@@ -2547,9 +2592,47 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
             apply_complete("Apply complete! Resources: many added."),
             None
         );
+        assert_eq!(apply_complete("Apply complete! Resources: 2 added"), None);
         assert_eq!(
             apply_complete("Plan: 1 to add, 0 to change, 0 to destroy."),
             None
+        );
+    }
+
+    #[test]
+    fn a_cut_comment_that_shows_more_replaced_tells_the_adds_apart() {
+        let plan = from_statuses(&json!([
+            status(
+                "atlantis/plan",
+                "SUCCESS",
+                "1/1 projects planned successfully.",
+                AT
+            ),
+            job(
+                "atlantis/plan: web",
+                "SUCCESS",
+                "Plan: 3 to add, 0 to change, 3 to destroy.",
+                AT
+            ),
+        ]))
+        .unwrap();
+        let detail = Detail {
+            plan: Some(Section {
+                url: "https://github.com/o/r/pull/1#c1".into(),
+                created_at: POSTED.into(),
+                projects: vec![Project {
+                    ops: [1, 3, 0, 0],
+                    ..Project::default()
+                }],
+                cut: true,
+                ..Section::default()
+            }),
+            ..Detail::default()
+        };
+        let plan = with_detail(plan, Some(&detail));
+        assert_eq!(
+            (plan.add, plan.replace, plan.destroy, plan.partial),
+            (0, 3, 1, true)
         );
     }
 }

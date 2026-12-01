@@ -637,13 +637,14 @@ in-place`, `must be replaced`, `will be destroyed`; reads, moves and imports
 are left out), behind Terragrunt's log prefix or not, drift ("Objects have
 changed outside of Terraform"), the first "Error: …" of a "**Plan Error**" or
 "**Apply Error**", a "**Plan Failed**:" or "**Apply Failed**:" reason, and a
-lock ("locked by … #331"). Once applied (#248), every comment posted after
-the plan ran that holds Terraform's end of a project ("Apply complete!
-Resources: 2 added, 1 changed, 0 destroyed.", behind any prefix; imports and
-forgets left out) adds up to what the apply did, its parts (`-p`) and a
-run-all's units together; with fewer such lines read than projects applied,
-the plan's counts stand in (a replacement once added and once destroyed, as
-Terraform counts it). The applied card shows the three numbers, zeros too:
+lock ("locked by … #331"). Once applied (#248), every apply comment ("Ran
+Apply for…" and its continued parts) posted after the plan ran adds up its
+Terraform ends ("Apply complete! Resources: 2 added, 1 changed, 0
+destroyed.", behind any prefix, the three counts required; imports and
+forgets left out): the apply's parts (`-p`), a run-all's units and a retry
+together; with fewer projects ended in the comments read than projects
+applied, the plan's counts stand in (a replacement once added and once
+destroyed, as Terraform counts it). The applied card shows the three numbers, zeros too:
 "Result", or "By the plan" for the plan's. The comments' counts replace the statuses' only
 when they add up to them (replacements told apart); otherwise the statuses'
 stand and the list is partial (a plan longer than the comments read, up to 60
