@@ -3,7 +3,7 @@
 What is planned beyond the current version. The order of the phases is the
 plan; the order inside a phase is not a commitment. Each phase is a
 [milestone](https://github.com/viczy-guy/cortex/milestones), and the full
-picture, with drawings, is in [docs/visao](docs/visao/README.md) (in Portuguese).
+picture, with drawings, is in [docs/visao](visao/README.md) (in Portuguese).
 
 ## App track
 
@@ -75,7 +75,7 @@ picture, with drawings, is in [docs/visao](docs/visao/README.md) (in Portuguese)
 A separate product for teams, planned for after the app track: agents in
 folders with their tools and knowledge, users and devices, indicators, and
 approvals that reach the coordinator's island. Phases P0 to P5 are described in
-[docs/visao](docs/visao/README.md#fases). Nothing is built yet, and no code is
+[docs/visao](visao/README.md#fases). Nothing is built yet, and no code is
 written before its spec is approved.
 
 ## Ideas

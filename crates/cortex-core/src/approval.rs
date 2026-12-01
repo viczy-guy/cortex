@@ -1,7 +1,7 @@
 //! The approval queue: pending permission requests and the rules created by
 //! "Always allow".
 //!
-//! Safety property (see SECURITY.md): a decision resolves **only** the exact
+//! Safety property (see .github/SECURITY.md): a decision resolves **only** the exact
 //! request id it was made for. Late, duplicate or unknown ids resolve nothing.
 
 use std::collections::HashMap;
