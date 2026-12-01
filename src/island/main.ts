@@ -46,16 +46,16 @@ import type { Mascot } from "../shared/mascots";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
-import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis";
-import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./ask";
-import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards";
-import { githubCard, shownAccounts } from "./github";
+import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis/atlantis";
+import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
+import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards/cards";
+import { githubCard, shownAccounts } from "./github/github";
 import { agentColorClass, agentGlyph, agentIcon, agentKnown, agentName, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
-import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./lively";
-import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices";
+import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
+import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices/notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
-import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./reviews";
-import { chatOf, chatRows, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./requests";
+import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./github/reviews";
+import { chatOf, chatRows, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */

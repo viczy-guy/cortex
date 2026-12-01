@@ -5,11 +5,11 @@
  * here.
  */
 
-import { el } from "../shared/dom";
-import { t } from "../shared/i18n";
-import type { PullRequest } from "../shared/ipc";
-import type { ViewNotice } from "./notices";
-import { planChips } from "./plans";
+import { el } from "../../shared/dom";
+import { t } from "../../shared/i18n";
+import type { PullRequest } from "../../shared/ipc";
+import type { ViewNotice } from "../notices/notices";
+import { planChips } from "../atlantis/plans";
 
 /** A review request's notice, as `githubNotice` keys it. */
 export const isReview = (notice: ViewNotice): boolean => notice.key.startsWith("github:review:");

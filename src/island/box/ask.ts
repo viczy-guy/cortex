@@ -10,11 +10,11 @@
  * View state only: the requests themselves live in Rust.
  */
 
-import { button, el } from "../shared/dom";
-import { t } from "../shared/i18n";
-import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestChat, type RequestMode, type RequestsView, type Reviewer } from "../shared/ipc";
-import { agentGlyph, agentName } from "./notch";
-import { chatRecords } from "./requests";
+import { button, el } from "../../shared/dom";
+import { t } from "../../shared/i18n";
+import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestChat, type RequestMode, type RequestsView, type Reviewer } from "../../shared/ipc";
+import { agentGlyph, agentName } from "../notch";
+import { chatRecords } from "../conversations/conversations";
 import { blurTerminal, endTerminal, startTerminal, terminalDrawn, terminalError, terminalFocused, terminalHost, terminalState } from "./terminal";
 
 type Who = RequestAgent | "terminal";

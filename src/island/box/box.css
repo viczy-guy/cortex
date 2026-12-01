@@ -1,0 +1,319 @@
+/* ---- The box (#86, ADR 0006), as planned: who answers, what you ask, where -- */
+
+.ask:focus { outline: none; }
+.ask {
+  --ask-color: var(--agent-claude-code);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 4px 2px 6px;
+}
+.ask[data-who="codex"] { --ask-color: var(--agent-codex); }
+.ask[data-who="terminal"] { --ask-color: var(--text-dim); }
+.ask-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Who answers: a round icon in its color; the one answering now wears a ring of it. */
+.ask-puck {
+  --c: var(--agent-claude-code);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  border-radius: 99px;
+  background: var(--surface-solid);
+  color: var(--c);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.ask-puck[data-who="codex"] { --c: var(--agent-codex); }
+.ask-puck[data-who="terminal"] { --c: var(--text); }
+.ask-puck .tag-icon { width: 18px; height: 18px; stroke-width: 1.6; }
+.ask-puck:hover { border-color: rgba(255, 255, 255, 0.3); transform: translateY(-1px); }
+.ask-puck.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent); }
+.ask-puck:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.ask-puck.missing { filter: grayscale(1); opacity: 0.35; }
+.ask-cursor { fill: var(--brand); stroke: none; }
+.ask-sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.14); }
+.ask-yours {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ask-yours:hover, .ask-yours.on { border-color: rgba(255, 255, 255, 0.3); color: var(--text); }
+.ask-new {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--brand);
+  color: var(--surface-raised-solid);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ask-close { margin-left: auto; }
+/* What you ask: one field in the color of who answers, its icon at the start. */
+.ask-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px 6px 10px;
+  border: 1.5px solid var(--ask-color);
+  border-radius: 12px;
+  background: var(--surface-solid);
+  box-shadow: 0 0 18px -8px var(--ask-color);
+}
+.ask-lead { display: inline-flex; flex: none; padding: 3px; border: none; border-radius: 8px; background: transparent; color: var(--ask-color); }
+button.ask-lead { cursor: pointer; }
+button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08); }
+.ask-lead .tag-icon { width: 18px; height: 18px; stroke-width: 1.6; }
+.ask-text {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.ask-text::placeholder { color: rgba(235, 238, 245, 0.45); }
+.ask-send {
+  flex: none;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 6px;
+  background: var(--ask-color);
+  color: var(--tag-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ask-send:disabled { opacity: 0.5; cursor: default; }
+.ask-error { color: var(--tone-red); font-size: 11.5px; line-height: 1.4; }
+/* Where it runs: the folder and the model, each a click to change; on the right, how it runs. */
+.ask-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; color: var(--text-faint); font-size: 11.5px; }
+.ask-pick {
+  max-width: 60%;
+  overflow: hidden;
+  padding: 1px 3px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: rgba(235, 238, 245, 0.55);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ask-pick b { color: rgba(235, 238, 245, 0.85); font-weight: 600; }
+.ask-pick::after { content: " \25BE"; }
+.ask-pick:hover, .ask-pick.on { background: var(--btn-neutral-bg); color: var(--text); }
+.ask-hint { color: var(--text-faint); font-size: 11px; }
+.ask-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  background: var(--surface-raised-solid);
+}
+.ask-item {
+  overflow: hidden;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ask-item:hover, .ask-item.on { background: var(--btn-neutral-bg); color: var(--text); }
+.ask-choose { color: var(--brand); }
+/* The mode, on the right of the line, and the mode and model menus (#219):
+   each entry its name, what it does, and a check on the one picked. */
+.ask-mode { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.ask-mode-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ask-menu--modes, .ask-menu--models { max-height: none; overflow: visible; }
+/* Open, they need room: the panel grows as for the taller terminal. */
+.panel:has(.ask-menu--modes, .ask-menu--models) { max-height: calc(560px + var(--grow-h, 0px)); }
+.ask-menu-title { padding: 2px 8px 4px; color: var(--text-faint); font-size: 11px; }
+.ask-menu-list { display: flex; flex-direction: column; gap: 2px; max-height: 214px; overflow-y: auto; }
+.ask-rich { display: flex; flex: none; align-items: center; gap: 8px; white-space: normal; }
+.ask-rich .ask-mode-icon { width: 15px; height: 15px; }
+.ask-rich-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.ask-rich-text b { color: var(--text); font-weight: 600; }
+.ask-rich-text small { color: var(--text-faint); font-size: 11px; line-height: 1.35; }
+.ask-check { flex: none; width: 12px; color: var(--brand); }
+.ask-effort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 6px 8px 4px;
+  border-top: 1px solid var(--surface-border);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.ask-dots { display: flex; gap: 2px; }
+.ask-dot {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.ask-dot::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: auto;
+  border: 1.5px solid var(--text-faint);
+  border-radius: 50%;
+}
+.ask-dot.on::before { border-color: var(--brand); background: var(--brand); }
+.ask-dot:hover::before { border-color: var(--text); }
+.ask-ultra { border-top: 1px solid var(--surface-border); border-radius: 0 0 5px 5px; }
+.ask-switch {
+  flex: none;
+  position: relative;
+  width: 26px;
+  height: 15px;
+  border-radius: 8px;
+  background: var(--btn-neutral-bg);
+  transition: background 0.15s;
+}
+.ask-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform 0.15s;
+}
+.ask-switch.on { background: var(--brand); }
+.ask-switch.on::after { background: var(--text); transform: translateX(11px); }
+.ask-trust, .ask-yours-box { display: flex; flex-direction: column; gap: 6px; color: var(--text-dim); font-size: 12px; }
+.ask-trust b, .ask-yours-head b { color: var(--text); font-size: 12.5px; }
+.ask-trust p, .ask-yours-box p { margin: 0; line-height: 1.45; }
+.ask-path {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.ask-yours-box { padding: 8px 10px; border: 1px dashed var(--surface-border); border-radius: 8px; }
+.ask-yours-head { display: flex; align-items: center; gap: 6px; }
+.ask-chip { padding: 0 6px; border-radius: 6px; background: var(--btn-neutral-bg); color: var(--text-dim); font-size: 10.5px; }
+/* The conversation the box goes on with (#225). */
+.ask-chat { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 2px; color: var(--text-faint); font-size: 11.5px; }
+.ask-chat-name { min-width: 0; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ask-chat-edit { flex: none; width: auto; height: auto; margin: 0; padding: 0 3px; color: var(--text-faint); font-size: 12px; }
+.ask-chat-n { flex: none; white-space: nowrap; }
+.ask-chat-new { flex: none; margin-left: auto; padding: 2px 9px; font-size: 11px; }
+.ask-chat .chat-rename { flex: 1; }
+.ask-soon { color: var(--text-dim); font-size: 12px; line-height: 1.45; }
+
+/* The terminal (#86, ADR 0006, 13): your shell in the box. */
+.ask-term-block { display: flex; flex-direction: column; gap: 6px; }
+.ask-term-open { align-self: flex-start; }
+.ask-term-bar { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 11px; }
+.ask-term-state { flex: 1; }
+.ask-term-bar .btn { padding: 2px 10px; font-size: 11px; }
+.ask-term {
+  height: calc(210px + var(--grow-h, 0px));
+  padding: 6px 4px 6px 8px;
+  border-radius: 7px;
+  background: var(--surface-solid);
+  overflow: hidden;
+}
+.ask-term-block.big .ask-term { height: calc(410px + var(--grow-h, 0px)); }
+/* Taller, the panel lets it be: the island's window takes 160 more then (`TALL_EXTRA`). */
+.panel:has(.ask-term-block.big) { max-height: calc(560px + var(--grow-h, 0px)); }
+.ask-term .xterm { height: 100%; }
+
+/* The fan (#86): the icons out of the closed island, in an arc. The window
+   holds the island and the fan; the island keeps its size. */
+.island--fan { position: relative; }
+.ask-fan {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  display: flex;
+  gap: 12px;
+  padding: 10px 6px 16px;
+  transform: translateX(-50%);
+}
+.ask-fan .ask-puck { width: 40px; height: 40px; background: var(--notch); transform: translateY(var(--dy, 0px)); }
+.ask-fan .ask-puck:hover { transform: translateY(calc(var(--dy, 0px) - 1px)); }
+.ask-puck-add { color: var(--text-dim); border-style: dashed; font-size: 17px; }
+/* At the sides, a column beside the island; at the bottom corners, a row over it. */
+.island--fan:is([data-position="left"], [data-position="right"]) .ask-fan { top: 50%; flex-direction: column; padding: 6px 12px; transform: translateY(-50%); }
+.island--fan[data-position="left"] .ask-fan { left: 100%; }
+.island--fan[data-position="right"] .ask-fan { left: auto; right: 100%; }
+.island--fan:is([data-position="left"], [data-position="right"]) .ask-fan .ask-puck { transform: none; }
+.island--fan:is([data-position="bottom-left"], [data-position="bottom-right"]) .ask-fan { top: auto; bottom: 100%; padding: 16px 6px 10px; transform: none; }
+.island--fan[data-position="bottom-left"] .ask-fan { left: 0; }
+.island--fan[data-position="bottom-right"] .ask-fan { left: auto; right: 0; }
+.island--fan:is([data-position="bottom-left"], [data-position="bottom-right"]) .ask-fan .ask-puck { transform: translateY(calc(-1 * var(--dy, 0px))); }
+@media (prefers-reduced-motion: no-preference) {
+  .ask-fan .ask-puck { animation: fan-out 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; animation-delay: calc(var(--i, 0) * 40ms); }
+}
+@keyframes fan-out { from { opacity: 0; transform: translateY(-8px) scale(0.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .ask-puck { transition: none; }
+  .ask-puck:hover { transform: none; }
+  .ask-fan .ask-puck:hover { transform: translateY(var(--dy, 0px)); }
+}
+
+/* A request's card (#86): it waits 9 minutes, and has no terminal. */
+.card-from {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+  color: var(--brand);
+  font-size: 10.5px;
+  white-space: nowrap;
+}

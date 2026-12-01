@@ -27,7 +27,7 @@ permissions and answer questions. Read `docs/SPEC.md` before changing behavior.
 - **Every text the user sees is in English and Portuguese** (#154): add its
   key to both tables in `src/shared/i18n.ts` and draw it with `t()`;
   `npm run check` fails when a table misses a key. Atlantis resource names
-  are in `KINDS` (`src/island/plans.ts`), both languages too. Rust draws only
+  are in `KINDS` (`src/island/atlantis/plans.ts`), both languages too. Rust draws only
   the menu-bar item and the Settings title (`src-tauri/src/language.rs`); a
   fixed message it sends to the UI gets its Portuguese in `FROM_RUST` or
   `FROM_RUST_PATTERNS` (`src/shared/i18n.ts`), shown through `fromRust()`.

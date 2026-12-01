@@ -1,0 +1,145 @@
+/* ---- Unfolded: agent tags around the mascot ---------------------------- */
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--notch-height);
+  overflow: hidden;
+}
+
+.island--cutout {
+  min-width: min(460px, calc(var(--cutout-width) + 128px));
+}
+
+.cutout-row {
+  display: grid;
+  grid-template-columns: 1fr var(--cutout-width) 1fr;
+  gap: 0;
+  height: var(--cutout-height);
+}
+
+.cutout-left,
+.cutout-right {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cutout-left { grid-column: 1; }
+.cutout-right { grid-column: 3; }
+
+.notch.cutout-row {
+  padding: 0;
+}
+
+.notch .cutout-left,
+.notch .cutout-right {
+  justify-content: center;
+}
+
+.bar-center {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.queue,
+.more {
+  color: var(--text);
+  background: var(--btn-neutral-bg);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+}
+
+.tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px 2px 6px;
+  border-radius: 6px;
+  color: var(--tag-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex: none;
+}
+
+/* The agent's glyph (#195), drawn in the tag's dark ink on the agent's color. */
+.tag-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tag-icon.solid { fill: currentColor; }
+/* Drawn in squares, no stroke: a stroke would close its eyes. */
+.tag-icon.pixel { fill: currentColor; fill-rule: evenodd; stroke: none; }
+
+.tag-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--tag-text);
+}
+.tag-dot.tone-gray { background: var(--state-idle); }
+.tag-dot.tone-green,
+.notice-dot.tone-green { background: var(--tone-green); }
+.tag-dot.tone-blue,
+.notice-dot.tone-blue { background: var(--tone-blue); }
+.tag-dot.tone-amber,
+.notice-dot.tone-amber { background: var(--tone-amber); }
+.tag-dot.tone-red,
+.notice-dot.tone-red { background: var(--tone-red); }
+.tag-dot.tone-atlantis,
+.notice-dot.tone-atlantis { background: var(--tone-atlantis); }
+
+.agent-claude-code { background: var(--agent-claude-code); }
+.agent-codex { background: var(--agent-codex); }
+.agent-gemini { background: var(--agent-gemini); }
+.agent-c0 { background: var(--agent-1); }
+.agent-c1 { background: var(--agent-2); }
+.agent-c2 { background: var(--agent-3); }
+.agent-c3 { background: var(--agent-4); }
+.agent-c4 { background: var(--agent-5); }
+.agent-c5 { background: var(--agent-6); }
+
+.btn-pr {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-pr:hover { background: var(--btn-neutral-bg); }
+
+/* Session states, in the cards below. Working is gray, as on the island:
+   blue means a review was requested (#131). */
+.state-idle { background: var(--state-idle); }
+.state-thinking { background: var(--state-thinking); }
+.state-working { background: var(--state-idle); }
+.state-waiting_approval { background: var(--state-waiting); }
+.state-waiting_input { background: var(--state-waiting); }
+.state-finished { background: var(--state-finished); }
+.state-error { background: var(--state-error); }
+
+.state-thinking,
+.state-waiting_approval,
+.state-waiting_input {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}

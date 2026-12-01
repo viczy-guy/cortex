@@ -1,6 +1,6 @@
-import { button, el } from "../shared/dom";
-import { fromRust, t } from "../shared/i18n";
-import { api, type AccountStatus, type GithubSummary, type PullRequest } from "../shared/ipc";
+import { button, el } from "../../shared/dom";
+import { fromRust, t } from "../../shared/i18n";
+import { api, type AccountStatus, type GithubSummary, type PullRequest } from "../../shared/ipc";
 
 type SummarizedAccount = AccountStatus & { summary: GithubSummary };
 

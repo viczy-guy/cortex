@@ -5,9 +5,9 @@
  * shown (#154).
  */
 
-import { el } from "../shared/dom";
-import { language, t } from "../shared/i18n";
-import type { GithubNotice, Plan, PlanOp } from "../shared/ipc";
+import { el } from "../../shared/dom";
+import { language, t } from "../../shared/i18n";
+import type { GithubNotice, Plan, PlanOp } from "../../shared/ipc";
 
 const SIGNS: Record<PlanOp, string> = { destroy: "−", replace: "±", change: "~", add: "+" };
 /** The most dangerous first, as the sentence tells it; the chips read the other way. */
