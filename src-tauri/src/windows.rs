@@ -3,9 +3,9 @@
 
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::{language, prefs, state, updates};
 #[cfg(target_os = "macos")]
-use crate::macos;
-use crate::{language, prefs, server, state, updates};
+use crate::{macos, server};
 
 /// The places Settings can be opened at, besides where it was left: the mini
 /// reviewer's block (#86), from the box's "Adjust…".
