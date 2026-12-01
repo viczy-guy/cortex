@@ -82,12 +82,12 @@ export function approvalCard(approval: PendingApproval): HTMLElement {
 
   const id = approval.request_id;
   const actions = el("div", "actions");
-  actions.append(button("btn-deny", t("card.deny"), () => void api.respond(id, "deny")));
-  actions.append(button("btn-allow", t("card.allow"), () => void api.respond(id, "allow")));
+  actions.append(button("btn-deny", t("card.deny"), settled(id, () => void api.respond(id, "deny"))));
+  actions.append(button("btn-allow", t("card.allow"), settled(id, () => void api.respond(id, "allow"))));
   if (approval.always_rule) {
-    const always = button("btn-neutral", alwaysLabel(approval.always_rule), () =>
+    const always = button("btn-neutral", alwaysLabel(approval.always_rule), settled(id, () =>
       void api.respond(id, "always"),
-    );
+    ));
     always.title = alwaysScope(approval.always_rule);
     actions.append(always);
   }
@@ -95,6 +95,22 @@ export function approvalCard(approval: PendingApproval): HTMLElement {
   card.append(actions);
 
   return card;
+}
+
+/**
+ * When each card was first drawn. The next card takes the place of the one
+ * just answered within milliseconds: a double click's second half would
+ * answer a card nobody read, or make an Always rule from it (#242).
+ */
+const shownAt = new Map<string, number>();
+const SETTLE_MS = 400;
+
+/** `act`, once the card has been in sight a moment; earlier, the click is dropped. */
+function settled(id: string, act: () => void): () => void {
+  if (!shownAt.has(id)) shownAt.set(id, performance.now());
+  return () => {
+    if (performance.now() - (shownAt.get(id) ?? 0) >= SETTLE_MS) act();
+  };
 }
 
 /** Bash rules cover a whole program, so the button names it. */
@@ -111,10 +127,13 @@ function alwaysLabel(rule: AlwaysRule): string {
 type Selection = Map<string, Set<string>>;
 const selections = new Map<string, Selection>();
 
-/** Forget selections of cards that no longer exist. */
+/** Forget selections, and when they were shown, of cards that no longer exist. */
 export function pruneSelections(liveRequestIds: Set<string>): void {
   for (const id of selections.keys()) {
     if (!liveRequestIds.has(id)) selections.delete(id);
+  }
+  for (const id of shownAt.keys()) {
+    if (!liveRequestIds.has(id)) shownAt.delete(id);
   }
 }
 
@@ -131,7 +150,7 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
   head.append(el("span", "meta", approval.session.agent));
   card.append(head);
 
-  const submit = () => void api.answer(id, toAnswers(approval.questions, selection));
+  const submit = settled(id, () => void api.answer(id, toAnswers(approval.questions, selection)));
   // One single-choice question: a click is the whole answer.
   const instant =
     approval.questions.length === 1 && !approval.questions[0]!.multi_select;
@@ -147,7 +166,7 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
     const options = el("div", "options");
     for (const option of question.options) {
       const selected = chosen.has(option.label);
-      const node = button(selected ? "btn-option selected" : "btn-option", option.label, () => {
+      const node = button(selected ? "btn-option selected" : "btn-option", option.label, settled(id, () => {
         if (question.multi_select) {
           if (selected) chosen.delete(option.label);
           else chosen.add(option.label);
@@ -157,7 +176,8 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
         }
         if (instant) submit();
         else rerender();
-      });
+      }));
+      node.setAttribute("aria-pressed", String(selected));
       if (option.description) node.title = option.description;
       options.append(node);
     }
@@ -194,10 +214,13 @@ function toAnswers(questions: Question[], selection: Selection): Answers {
 }
 
 function terminalLink(requestId: string): HTMLElement {
-  const link = el("span", "terminal-link", t("card.terminal"));
+  // A button, not a span: one of the card's answers, it takes the keyboard too.
+  const link = el("button", "terminal-link", t("card.terminal"));
+  link.type = "button";
+  const answer = settled(requestId, () => void api.respond(requestId, "ask"));
   link.addEventListener("click", (event) => {
     event.stopPropagation();
-    void api.respond(requestId, "ask");
+    answer();
   });
   return link;
 }
