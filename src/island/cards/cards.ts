@@ -59,6 +59,7 @@ export function sessionCard(session: SessionView): HTMLElement {
 
 export function approvalCard(approval: PendingApproval): HTMLElement {
   const card = el("div", "card approval");
+  notePresses(card, approval.request_id);
 
   const head = el("div", "card-head");
   head.append(el("span", "state-dot state-waiting_approval"));
@@ -104,12 +105,30 @@ export function approvalCard(approval: PendingApproval): HTMLElement {
  */
 const shownAt = new Map<string, number>();
 const SETTLE_MS = 400;
+/** The last press on a card: a click is timed from it (a slow release is still the early press), and its count tells a double click. */
+let press: { id: string; at: number; count: number } | null = null;
 
-/** `act`, once the card has been in sight a moment; earlier, the click is dropped. */
+/** Every card notes its presses, before its buttons hear the click. */
+function notePresses(card: HTMLElement, id: string): void {
+  card.addEventListener("mousedown", (event) => {
+    if (event.target instanceof Element && event.target.closest("button")) press = { id, at: performance.now(), count: event.detail };
+  }, true);
+}
+
+/**
+ * `act`, for a click pressed once the card has been in sight a moment, and
+ * not the second half of a double click; any other click is dropped. A key
+ * (no press) is timed from the click itself.
+ */
 function settled(id: string, act: () => void): () => void {
   if (!shownAt.has(id)) shownAt.set(id, performance.now());
   return () => {
-    if (performance.now() - (shownAt.get(id) ?? 0) >= SETTLE_MS) act();
+    // A press left without its click (dragged off) does not time a later key.
+    const from = press?.id === id && performance.now() - press.at < 2000 ? press : null;
+    press = null;
+    const at = from?.at ?? performance.now();
+    if (at - (shownAt.get(id) ?? 0) < SETTLE_MS || (from?.count ?? 1) > 1) return;
+    act();
   };
 }
 
@@ -143,6 +162,7 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
   selections.set(id, selection);
 
   const card = el("div", "card approval");
+  notePresses(card, id);
 
   const head = el("div", "card-head");
   head.append(el("span", "state-dot state-waiting_approval"));
