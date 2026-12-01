@@ -63,6 +63,7 @@ const MAX_FILE: u64 = 16 << 20;
 /// A run is told about at most this often while it works; its end, always.
 const EMIT_EVERY: Duration = Duration::from_millis(250);
 /// Stopped, an agent gets this long to end before it is killed.
+#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(5);
 /// The CLI ended: what it started may still hold its output open. Its last
 /// lines get this long, and are never waited on beyond.
@@ -539,6 +540,9 @@ pub fn requests_stop(app: AppHandle, id: String) -> bool {
     kill_tree(pid, false);
     // The whole group, even once its leader is gone: what it started may not
     // have ended. A process group's id is not reused while the group lives.
+    // Windows: the first kill was already forced, with the tree, and a PID
+    // reaped since may be someone else's by now.
+    #[cfg(unix)]
     std::thread::spawn(move || {
         std::thread::sleep(STOP_GRACE);
         kill_tree(pid, true);

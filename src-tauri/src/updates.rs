@@ -18,6 +18,9 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 /// A package that failed to download or verify waits the old pace: a broken
 /// release must not be downloaded every minute (82 MB for the AppImage).
 const CHECK_AFTER_BAD_PACKAGE: Duration = Duration::from_secs(6 * 60 * 60);
+/// A check that hangs (a connection dropped mid-request) would stop every
+/// later check until a restart: the plugin's request has no time limit.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
 /// A download that stalls must not hold the checker (and its buffer) forever.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// The largest package Cortex takes: the Linux AppImage is ~82 MB (#72).
@@ -333,9 +336,9 @@ pub async fn checker(app: AppHandle) {
 /// verified package is saved to disk, and only its path is kept (#72).
 async fn fetch(app: &AppHandle, revision: u64) -> Result<Option<(Update, PathBuf)>, String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
-    let Some(update) = updater
-        .check()
+    let Some(update) = tokio::time::timeout(CHECK_TIMEOUT, updater.check())
         .await
+        .map_err(|_| "Update check took too long".to_string())?
         .map_err(|e| format!("Update check failed: {e}"))?
     else {
         return Ok(None);

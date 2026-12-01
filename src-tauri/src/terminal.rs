@@ -455,10 +455,11 @@ mod tests {
     use super::*;
 
     /// Your login shell, in a real pseudo-terminal: what is written reaches
-    /// it, what it prints comes back, and a hang-up ends it.
+    /// it, what it prints comes back, and "End" ends it (a hang-up, then a
+    /// kill after GRACE: the hang-up alone does not always do, #224).
     #[cfg(unix)]
     #[test]
-    fn the_shell_answers_what_is_typed_and_ends_on_a_hang_up() {
+    fn the_shell_answers_what_is_typed_and_ends_when_ended() {
         // A home of its own: never your profile or your history.
         let home = std::env::temp_dir().join(format!("ferlo-term-test-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
@@ -491,16 +492,21 @@ mod tests {
             .unwrap();
         writer.flush().unwrap();
         assert!(saw.recv_timeout(Duration::from_secs(20)).is_ok());
-        child.clone_killer().kill().unwrap();
+        let pid = child.process_id().unwrap();
+        // The app's own path ("End"): a hang-up, then a kill once GRACE has
+        // passed. A hang-up alone does not always end it (#224).
+        hang_up(pid);
         let (done, ended) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = done.send(child.wait());
         });
-        // A loaded runner took more than 10 s once (#216's CI): the hang-up still ends it.
-        let status = ended.recv_timeout(Duration::from_secs(30));
+        let status = ended.recv_timeout(GRACE).or_else(|_| {
+            crate::requests::kill_tree(pid, true);
+            ended.recv_timeout(Duration::from_secs(30))
+        });
         assert!(
             matches!(status, Ok(Ok(_))),
-            "the shell did not end on its hang-up: {status:?}"
+            "the shell did not end: {status:?}"
         );
         let _ = std::fs::remove_dir_all(&home);
     }
