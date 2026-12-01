@@ -51,6 +51,8 @@ let current: Reviewer | null = null;
 let typing: number | undefined;
 /** The last save: an older one's reply arrives late and is not shown. */
 let saving = 0;
+/** Saves go one after the other: Rust runs them on any thread, and an older one applied last would undo a newer click. */
+let saved: Promise<unknown> = Promise.resolve();
 
 /** The mini reviewer's settings: experimental, off by default, only reads. */
 export function renderReviewer(block: HTMLElement, reviewer: Reviewer | null): void {
@@ -72,7 +74,8 @@ function save(change: Partial<Reviewer>): void {
   current = next;
   if (controls) show(controls, next);
   // The switch has its own call: an older copy here never turns it back on.
-  const call = "on" in change ? api.requestsReviewerOn(next.on) : api.requestsSetReviewer(next);
+  const call = saved.then(() => ("on" in change ? api.requestsReviewerOn(next.on) : api.requestsSetReviewer(next)));
+  saved = call.catch(() => undefined);
   const mine = ++saving;
   call.then((kept) => {
     if (mine !== saving) return;

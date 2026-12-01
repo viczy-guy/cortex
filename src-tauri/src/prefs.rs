@@ -249,17 +249,77 @@ pub fn load_valid() -> Option<Prefs> {
 pub fn update(change: impl FnOnce(&mut Prefs)) -> Result<Prefs, String> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    // Never over a file that could not be read (as at launch): the defaults
-    // saved over it would lose every setting.
-    let mut prefs = load_valid().ok_or("Preferences could not be read; nothing saved.")?;
+    update_at(&crate::hooks::data_dir()?.join("prefs.json"), change)
+}
+
+/// A file that is not ours to read (damaged, too large, a newer version's)
+/// is set aside as `prefs.json.bad`, never written over, and the change goes
+/// on from the defaults. One that cannot be read now (a disk error, its
+/// permissions) refuses the change: nothing is saved over it.
+fn update_at(path: &std::path::Path, change: impl FnOnce(&mut Prefs)) -> Result<Prefs, String> {
+    let read = match crate::files::read_bounded(path, 4096) {
+        Ok(Some(text)) => checked_prefs_from_json(&text),
+        Ok(None) if !path.exists() => Some(Prefs::default()),
+        Ok(None) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => None,
+        Err(e) => {
+            eprintln!("cortex: cannot read preferences: {e}");
+            return Err("Preferences could not be read; nothing saved.".into());
+        }
+    };
+    let mut prefs = match read {
+        Some(prefs) => prefs,
+        None => {
+            let aside = path.with_extension("json.bad");
+            std::fs::rename(path, &aside).map_err(|e| {
+                eprintln!("cortex: cannot set the preferences aside: {e}");
+                "Preferences could not be read; nothing saved.".to_string()
+            })?;
+            eprintln!("cortex: unreadable preferences kept in {}", aside.display());
+            Prefs::default()
+        }
+    };
     change(&mut prefs);
-    save(&prefs)?;
+    crate::files::write_private(path, prefs_to_json(&prefs).as_bytes())
+        .map_err(|e| format!("cannot save preferences: {e}"))?;
     Ok(prefs)
 }
-fn save(prefs: &Prefs) -> Result<(), String> {
-    crate::files::write_private(
-        &crate::hooks::data_dir()?.join("prefs.json"),
-        prefs_to_json(prefs).as_bytes(),
-    )
-    .map_err(|e| format!("cannot save preferences: {e}"))
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("ferlo-prefs-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("prefs.json")
+    }
+
+    #[test]
+    fn a_change_keeps_the_other_settings_and_a_first_one_makes_the_file() {
+        let p = path("keep");
+        update_at(&p, |prefs| prefs.sound = Some(false)).unwrap();
+        let prefs = update_at(&p, |prefs| prefs.lively = Some(false)).unwrap();
+        assert_eq!((prefs.sound, prefs.lively), (Some(false), Some(false)));
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_is_not_ours_to_read_is_set_aside_never_written_over() {
+        let p = path("aside");
+        std::fs::write(&p, b"{\"version\": 99}").unwrap();
+        let prefs = update_at(&p, |prefs| prefs.sound = Some(false)).unwrap();
+        assert_eq!(prefs.sound, Some(false));
+        let aside = p.with_extension("json.bad");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"{\"version\": 99}");
+        // Too large, or not text: the same.
+        std::fs::write(&p, vec![b' '; 5000]).unwrap();
+        assert!(update_at(&p, |_| {}).is_ok());
+        assert_eq!(std::fs::read(&aside).unwrap().len(), 5000);
+        std::fs::write(&p, [255]).unwrap();
+        assert!(update_at(&p, |_| {}).is_ok());
+        assert_eq!(std::fs::read(&aside).unwrap(), [255]);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
 }

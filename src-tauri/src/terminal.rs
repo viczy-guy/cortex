@@ -455,10 +455,11 @@ mod tests {
     use super::*;
 
     /// Your login shell, in a real pseudo-terminal: what is written reaches
-    /// it, what it prints comes back, and a hang-up ends it.
+    /// it, what it prints comes back, and "End" ends it (a hang-up, then a
+    /// kill after GRACE: the hang-up alone does not always do, #224).
     #[cfg(unix)]
     #[test]
-    fn the_shell_answers_what_is_typed_and_ends_on_a_hang_up() {
+    fn the_shell_answers_what_is_typed_and_ends_when_ended() {
         // A home of its own: never your profile or your history.
         let home = std::env::temp_dir().join(format!("ferlo-term-test-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();

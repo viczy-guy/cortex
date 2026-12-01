@@ -206,6 +206,8 @@ let soundsError: string | null = null;
 let islandBusy = false;
 /** The block a failed change came from: its error shows there, in sight, not above the mascots. */
 let islandErrorAt: HTMLElement | null = null;
+/** Counts the hooks' events: a read begun before one is older than it. */
+let hooksRevision = 0;
 /** One node, moved to that block: some blocks are not drawn again. */
 const islandErrorNote = el("div", "note note-error");
 let screens: IslandScreen[] | null = null;
@@ -584,8 +586,10 @@ function colorControl(which: LookColor): ColorControl {
   const pick = (): void => {
     window.clearTimeout(pickTimer);
     pickTimer = window.setTimeout(() => {
-      islandErrorAt = lookColorsBlock;
-      api.lookSetColor(which, picker.value).then(() => { islandError = null; }).catch((error: unknown) => { islandError = String(error); }).finally(renderIsland);
+      api.lookSetColor(which, picker.value).then(() => { islandError = null; }).catch((error: unknown) => {
+        islandError = String(error);
+        islandErrorAt = lookColorsBlock;
+      }).finally(renderIsland);
     }, 250);
   };
   picker.addEventListener("input", pick);
@@ -834,12 +838,13 @@ async function changeIsland(change: () => Promise<void>, at: HTMLElement): Promi
   if (islandBusy) return;
   islandBusy = true;
   islandError = null;
-  islandErrorAt = at;
   renderIsland();
   try {
     await change();
   } catch (error) {
+    // The message and its block together: another change may run meanwhile.
     islandError = String(error);
+    islandErrorAt = at;
   } finally {
     islandBusy = false;
     renderIsland();
@@ -864,16 +869,16 @@ async function changeToggle(set: () => Promise<void>, sounds = false, at: HTMLEl
   if (toggleBusy) return;
   toggleBusy = true;
   if (sounds) soundsError = null;
-  else {
-    islandError = null;
-    islandErrorAt = at;
-  }
+  else islandError = null;
   renderIsland();
   try {
     await set();
   } catch (error) {
     if (sounds) soundsError = String(error);
-    else islandError = String(error);
+    else {
+      islandError = String(error);
+      islandErrorAt = at;
+    }
   } finally {
     toggleBusy = false;
     renderIsland();
@@ -1005,12 +1010,14 @@ async function start(): Promise<void> {
   window.addEventListener("focus", () => {
     void refreshScreens();
     // A settings file that could not be read may be fixed by now: nothing else asks again.
-    if (!status && !busy) void loadHooksStatus();
+    const revision = hooksRevision;
+    if (!status && !busy) void loadHooksStatus(() => hooksRevision !== revision);
   });
   let hooksChanged = false;
   let rulesChanged = false;
   await listen<HooksStatus>(HOOKS_EVENT, (event) => {
     hooksChanged = true;
+    hooksRevision++;
     status = event.payload;
     renderHooks();
   });
@@ -1023,7 +1030,7 @@ async function start(): Promise<void> {
   await Promise.all([
     refreshScreens(),
     api.autostartStatus().then((value) => { startup = value; }).catch((error: unknown) => { startupError = String(error); }).finally(renderStartup),
-    api.islandPrefs().then((value) => { if (!islandChanged) island = value; }).catch((error: unknown) => { islandError = String(error); }).finally(() => { renderIsland(); renderLanguage(); }),
+    api.islandPrefs().then((value) => { if (!islandChanged) island = value; }).catch((error: unknown) => { islandError = String(error); islandErrorAt = null; }).finally(() => { renderIsland(); renderLanguage(); }),
     api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch((error: unknown) => { updatesError = String(error); }).finally(renderUpdates),
     api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch((error: unknown) => { githubError = String(error); }).finally(renderGithub),
     loadHooksStatus(() => hooksChanged),

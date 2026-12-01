@@ -720,8 +720,8 @@ fn section(comments: &[Comment], start: &str, continued: &str) -> Option<Section
             let trimmed = line.trim();
             // A fence is indented 3 spaces at most (CommonMark): one deeper is
             // plan output (a heredoc), and must not end the block.
-            let indent = line.len() - line.trim_start_matches(' ').len();
-            if indent <= 3 && trimmed.starts_with("```") {
+            let after_spaces = line.trim_start_matches(' ');
+            if line.len() - after_spaces.len() <= 3 && after_spaces.starts_with("```") {
                 fenced = !fenced;
                 if !fenced {
                     error_block = false;
@@ -2205,7 +2205,7 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
     #[test]
     fn a_fence_inside_the_plan_output_does_not_end_its_block() {
         // A heredoc in the plan holds a fence of its own, indented with the output.
-        let text = "Ran Plan for dir: `a` workspace: `default`\n```diff\n  # aws_ssm_document.doc will be updated in-place\n      content = <<-EOT\n          ```bash\n      EOT\n  # aws_db_instance.main will be destroyed\n```\n";
+        let text = "Ran Plan for dir: `a` workspace: `default`\n```diff\n  # aws_ssm_document.doc will be updated in-place\n      content = <<-EOT\n          ```bash\n\t```\n      EOT\n  # aws_db_instance.main will be destroyed\n```\n";
         let detail = read_comments(&[comment(text, "https://github.com/a/b/pull/5#c")]);
         let project = &detail.plan.as_ref().unwrap().projects[0];
         assert_eq!(project.ops[Op::Destroy as usize], 1);

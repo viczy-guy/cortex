@@ -1784,9 +1784,7 @@ async function start(): Promise<void> {
     expanded = false;
     autoExpanded = false;
   });
-  let requestsChanged = false;
   await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
-    requestsChanged = true;
     setRequestsView(payload);
     render();
   });
@@ -1814,8 +1812,6 @@ async function start(): Promise<void> {
     render();
   });
   void api.requestsView().then((view) => {
-    // An event may have come first, and is newer.
-    if (requestsChanged) return;
     setRequestsView(view);
     render();
   }).catch(() => { /* The tab comes with the first request. */ });
