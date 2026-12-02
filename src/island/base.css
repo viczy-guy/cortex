@@ -53,10 +53,6 @@ body {
   border-radius: 0 0 var(--radius-notch) var(--radius-notch);
   --tone: var(--mascot);
   --mascot-hole: var(--notch);
-  /* Drawn in a layer of its own (#251): painted on the page, an island
-     easing smaller left the area it gave up undrawn in WebKit on macOS, its
-     bottom edge staying there until the window shrank. */
-  will-change: transform;
 }
 
 .island[data-position="left"] {
@@ -94,6 +90,10 @@ body {
 /* Easing between sizes: the content keeps its final width and the shape
    reveals it from the edge the island hangs on. */
 .island--morphing {
+  /* In a layer of its own while it eases (#251): painted on the page, an
+     island easing smaller left the area it gave up undrawn in WebKit on
+     macOS, its bottom edge staying there until the window shrank. */
+  will-change: transform;
   overflow: hidden;
   align-items: center;
   /* It eases from the size it had, a standing pill narrower than this included. */
