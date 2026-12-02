@@ -14,6 +14,12 @@ follows [Semantic Versioning](https://semver.org).
   when the comments read miss a project, the plan's numbers, marked "By the
   plan". The "Applied" notice says the three too (#248).
 
+### Fixed
+
+- The island no longer leaves its bottom edge drawn for a moment as it
+  folds: on macOS one or more lines stayed behind until the end of the
+  animation (#251).
+
 ## [0.11.5] - 2026-12-01
 
 ### Fixed
