@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.11.6] - 2026-12-02
+
 ### Added
 
 - **Atlantis:** once an apply ends, its card shows what it did in three
