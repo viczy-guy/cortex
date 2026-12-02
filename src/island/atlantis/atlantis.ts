@@ -10,7 +10,7 @@ import { t } from "../../shared/i18n";
 import type { AtlantisRun, Plan, Watched } from "../../shared/ipc";
 import { atlantisIcon } from "../notch";
 import { explainButton, explanation } from "./explain";
-import { planChips, planSummary } from "./plans";
+import { appliedLine, planChips, planSummary } from "./plans";
 
 /** A plan or an apply going now. */
 export const running = (plan: Plan | null): boolean => plan?.stage === "planning" || plan?.stage === "applying";
@@ -268,6 +268,7 @@ export function atlantisCard(w: Watched, opened: boolean, actions: CardActions):
   card.append(head, stepList(steps(w, plan)));
   if (!opened) return card;
   card.append(nowLine(w, plan, actions.open));
+  if (plan.stage === "applied") card.append(appliedLine(plan));
   if (plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied") card.append(...planSummary(plan));
   const explained = explanation(w.pull.url, plan);
   if (explained) card.append(explained);

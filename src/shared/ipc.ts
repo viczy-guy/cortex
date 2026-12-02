@@ -552,6 +552,8 @@ export interface Plan {
   /** Of the run shown, the projects done and those it runs, counted before `runs` is cut. */
   runs_done: number;
   runs_total: number;
+  /** Once applied: what its applies did, by Terraform's own lines; null until every project's was read (#248). */
+  applied: { add: number; change: number; destroy: number } | null;
 }
 export interface PullRequest {
   repo: string;

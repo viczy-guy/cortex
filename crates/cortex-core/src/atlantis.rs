@@ -146,6 +146,26 @@ pub struct Env {
     pub production: bool,
 }
 
+/// What an apply did, as Terraform tells it at the end of each project
+/// ("Apply complete! Resources: 2 added, 1 changed, 0 destroyed."): a
+/// replacement counts once added and once destroyed (#248).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Applied {
+    pub add: u32,
+    pub change: u32,
+    pub destroy: u32,
+}
+
+impl Applied {
+    fn plus(self, other: Self) -> Self {
+        Self {
+            add: self.add.saturating_add(other.add),
+            change: self.change.saturating_add(other.change),
+            destroy: self.destroy.saturating_add(other.destroy),
+        }
+    }
+}
+
 /// What runs now in a plan or an apply (#173).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Live {
@@ -196,6 +216,9 @@ pub struct Plan {
     /// skips the ones without changes), counted before `runs` is cut.
     pub runs_done: u32,
     pub runs_total: u32,
+    /// Once applied: what the applies of this plan did, by their comments;
+    /// `None` until every project's end was read (#248).
+    pub applied: Option<Applied>,
     /// Projects whose plan failed, by their statuses.
     #[serde(skip)]
     pub failed: u32,
@@ -340,6 +363,7 @@ pub fn from_statuses(contexts: &Value) -> Option<Plan> {
         runs_hidden,
         runs_done,
         runs_total,
+        applied: None,
         failed,
         checks_failed,
         drift: false,
@@ -666,11 +690,23 @@ pub struct Section {
     pub data: std::collections::BTreeSet<String>,
 }
 
+/// One apply comment's "Apply complete!" lines: when it was posted, what
+/// they add up to, and the projects they end (a run-all prints several).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Completed {
+    pub created_at: String,
+    pub applied: Applied,
+    pub projects: u32,
+}
+
 /// The pull request's latest plan and apply comments, as far as they were read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Detail {
     pub plan: Option<Section>,
     pub apply: Option<Section>,
+    /// Every comment read that tells an apply's end, oldest first: an apply
+    /// in parts (`-p`) posts one per part (#248).
+    pub completed: Vec<Completed>,
 }
 
 /// Read Atlantis's comments of a pull request, oldest first.
@@ -678,7 +714,88 @@ pub fn read_comments(comments: &[Comment]) -> Detail {
     Detail {
         plan: section(comments, "Ran Plan for", "Continued plan output"),
         apply: section(comments, "Ran Apply for", "Continued apply output"),
+        completed: apply_ends(comments),
     }
+}
+
+/// The ends told by apply comments only ("Ran Apply for…" and its continued
+/// parts), never a plan's or another command's.
+fn apply_ends(comments: &[Comment]) -> Vec<Completed> {
+    let mut out = Vec::new();
+    let mut in_apply = false;
+    // The project the lines belong to has an end counted already: a
+    // continued comment carries on the previous one's project.
+    let mut counted = false;
+    for comment in comments {
+        let body = comment.body.trim_start();
+        let begins = body.starts_with("Ran Apply for");
+        in_apply = begins
+            || body.starts_with("Continued apply output")
+            || (in_apply && body.starts_with("Continued from previous comment"));
+        if !in_apply {
+            continue;
+        }
+        counted &= !begins;
+        let mut done = Completed {
+            created_at: comment.created_at.chars().take(25).collect(),
+            ..Completed::default()
+        };
+        let mut ends = false;
+        for line in comment.body.lines() {
+            if header(line.trim()).is_some() {
+                counted = false;
+            } else if let Some(end) = apply_complete(line) {
+                done.applied = done.applied.plus(end);
+                done.projects += u32::from(!counted);
+                (counted, ends) = (true, true);
+            }
+        }
+        if ends {
+            out.push(done);
+        }
+    }
+    out
+}
+
+/// "Apply complete! Resources: 1 imported, 2 added, 0 changed, 1 destroyed."
+/// → its counts, behind any log prefix; the three always printed must all be
+/// there, an import or a forget is left out.
+fn apply_complete(line: &str) -> Option<Applied> {
+    const START: &str = "Apply complete! Resources: ";
+    let rest = &line[line.find(START)? + START.len()..];
+    let (mut add, mut change, mut destroy) = (None, None, None);
+    for part in rest.trim().split(", ") {
+        let (n, what) = part.split_once(' ')?;
+        let n: u32 = n.parse().ok()?;
+        // "destroyed." ends the line, perhaps with a color code after it.
+        match what.split(|c: char| !c.is_ascii_alphabetic()).next() {
+            Some("added") => add = Some(n),
+            Some("changed") => change = Some(n),
+            Some("destroyed") => destroy = Some(n),
+            _ => {}
+        }
+    }
+    Some(Applied {
+        add: add?,
+        change: change?,
+        destroy: destroy?,
+    })
+}
+
+/// What the applies of the plan that ran at `planned_at` did, summed; `None`
+/// when fewer projects' ends were read than projects applied (a part out of
+/// the comments read): the plan's counts then stand in.
+fn applied(completed: &[Completed], planned_at: &str, projects: u32) -> Option<Applied> {
+    let planned = epoch_secs(planned_at)?;
+    let mine: Vec<&Completed> = completed
+        .iter()
+        .filter(|c| epoch_secs(&c.created_at).is_some_and(|at| at >= planned))
+        .collect();
+    let ended = mine.iter().fold(0u32, |n, c| n.saturating_add(c.projects));
+    (ended > 0 && ended >= projects).then(|| {
+        mine.iter()
+            .fold(Applied::default(), |sum, c| sum.plus(c.applied))
+    })
 }
 
 fn section(comments: &[Comment], start: &str, continued: &str) -> Option<Section> {
@@ -1015,6 +1132,9 @@ pub fn with_detail(mut plan: Plan, detail: Option<&Detail>) -> Plan {
             .filter(|s| same_run(&s.created_at, &plan.at))
             .and_then(|s| s.projects.iter().find_map(|p| p.error.clone()));
     }
+    if plan.stage == Stage::Applied {
+        plan.applied = detail.and_then(|d| applied(&d.completed, &plan.planned_at, plan.runs_done));
+    }
     let section = detail
         .and_then(|d| d.plan.as_ref())
         .filter(|s| same_run(&s.created_at, &plan.planned_at));
@@ -1048,6 +1168,9 @@ fn merge(plan: &mut Plan, section: &Section) {
             (clamp(add), clamp(change), clamp(replace), clamp(destroy));
         plan.partial = section.capped;
     } else if more_going {
+        // The statuses' adds count a replacement's creation, as many as their
+        // destroys at most: told apart now.
+        plan.add = plan.add.saturating_sub(clamp(replace).min(plan.destroy));
         (plan.replace, plan.destroy) = (clamp(replace), clamp(destroy));
     }
     let changed: Vec<&Project> = section
@@ -1736,6 +1859,7 @@ mod tests {
         let detail = Detail {
             plan: Some(section),
             apply: None,
+            completed: vec![],
         };
         let plan = with_detail(plan, Some(&detail));
         assert_eq!(names(&plan.envs), ["production", "staging"]);
@@ -1786,6 +1910,7 @@ mod tests {
                 ..Section::default()
             }),
             apply: None,
+            completed: vec![],
         };
         let total = plan.runs_total;
         let plan = with_detail(plan, Some(&detail));
@@ -2354,5 +2479,177 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
             created_at: POSTED,
         };
         assert!(read_comments(&[fake]).plan.is_none());
+    }
+
+    #[test]
+    fn an_applied_plan_says_what_terraform_did_in_every_part() {
+        const PLANNED: &str = "2026-11-25T10:05:00Z";
+        let plan = from_statuses(&json!([
+            status(
+                "atlantis/plan",
+                "SUCCESS",
+                "2/2 projects planned successfully.",
+                PLANNED
+            ),
+            job(
+                "atlantis/plan: a",
+                "SUCCESS",
+                "Plan: 1 to add, 0 to change, 0 to destroy.",
+                "2026-11-25T10:04:00Z"
+            ),
+            job(
+                "atlantis/plan: b",
+                "SUCCESS",
+                "Plan: 1 to add, 2 to change, 1 to destroy.",
+                "2026-11-25T10:04:30Z"
+            ),
+            // `atlantis apply -p a`, then `-p b`.
+            job(
+                "atlantis/apply: a",
+                "SUCCESS",
+                "Apply succeeded.",
+                "2026-11-25T10:20:30Z"
+            ),
+            job(
+                "atlantis/apply: b",
+                "SUCCESS",
+                "Apply succeeded.",
+                "2026-11-25T10:32:40Z"
+            ),
+            status(
+                "atlantis/apply",
+                "SUCCESS",
+                "2/2 projects applied successfully.",
+                "2026-11-25T10:33:00Z"
+            ),
+        ]))
+        .unwrap();
+        assert_eq!((plan.stage, plan.runs_done), (Stage::Applied, 2));
+        let url = "https://github.com/o/r/pull/1#issuecomment-1";
+        let at = |body, created_at| Comment {
+            body,
+            url,
+            created_at,
+        };
+        // An earlier plan's apply, then this plan's two parts: the second
+        // behind Terragrunt's log prefix, with an import Ferlo leaves out.
+        let older = at(
+            "Ran Apply for dir: `a` workspace: `default`\n\n```\nApply complete! Resources: 9 added, 0 changed, 0 destroyed.\n```",
+            "2026-11-24T18:00:00Z",
+        );
+        let part_a = at(
+            "Ran Apply for dir: `a` workspace: `default`\n\n```\naws_sqs_queue.jobs: Creating...\n\nApply complete! Resources: 1 added, 0 changed, 0 destroyed.\n```",
+            "2026-11-25T10:20:28Z",
+        );
+        let part_b = at(
+            "Ran Apply for dir: `b` workspace: `default`\n\n```\n10:32:39.511 STDOUT terraform: Apply complete! Resources: 1 imported, 1 added, 2 changed, 1 destroyed.\n```",
+            "2026-11-25T10:32:38Z",
+        );
+        // A plan comment posted after it that quotes an end is no apply's.
+        let quoted = at(
+            "Ran Plan for dir: `a` workspace: `default`\n\n```\n+ note = \"Apply complete! Resources: 7 added, 0 changed, 0 destroyed.\"\n```",
+            "2026-11-25T10:25:00Z",
+        );
+        let detail = read_comments(&[older, part_a, quoted, part_b]);
+        let applied = with_detail(plan.clone(), Some(&detail)).applied;
+        assert_eq!(
+            applied,
+            Some(Applied {
+                add: 2,
+                change: 2,
+                destroy: 1
+            })
+        );
+        // One part out of the comments read: the plan's counts stand in,
+        // even when the other prints an end per unit (a run-all).
+        let detail = read_comments(&[part_b]);
+        assert_eq!(with_detail(plan.clone(), Some(&detail)).applied, None);
+        let run_all = at(
+            "Ran Apply for dir: `b` workspace: `default`\n\n```\nApply complete! Resources: 1 added, 0 changed, 0 destroyed.\nApply complete! Resources: 0 added, 2 changed, 0 destroyed.\n```",
+            "2026-11-25T10:32:38Z",
+        );
+        let detail = read_comments(&[run_all]);
+        assert_eq!(detail.completed[0].projects, 1);
+        assert_eq!(with_detail(plan.clone(), Some(&detail)).applied, None);
+        // Its units' ends in two comments: still one project.
+        let split = at(
+            "Ran Apply for dir: `b` workspace: `default`\n\n```\nApply complete! Resources: 1 added, 0 changed, 0 destroyed.\n```",
+            "2026-11-25T10:32:30Z",
+        );
+        let rest = at(
+            "Continued apply output from previous comment.\n```\nApply complete! Resources: 0 added, 2 changed, 0 destroyed.\n```",
+            "2026-11-25T10:32:38Z",
+        );
+        let detail = read_comments(&[split, rest]);
+        assert_eq!(detail.completed.len(), 2);
+        assert_eq!(with_detail(plan, Some(&detail)).applied, None);
+    }
+
+    #[test]
+    fn an_apply_end_is_read_with_a_color_code_after_it_and_never_guessed() {
+        assert_eq!(
+            apply_complete("Apply complete! Resources: 2 added, 1 changed, 0 destroyed.\u{1b}[0m"),
+            Some(Applied {
+                add: 2,
+                change: 1,
+                destroy: 0
+            })
+        );
+        assert_eq!(
+            apply_complete(
+                "Apply complete! Resources: 0 added, 0 changed, 3 destroyed, 1 forgotten."
+            ),
+            Some(Applied {
+                add: 0,
+                change: 0,
+                destroy: 3
+            })
+        );
+        assert_eq!(
+            apply_complete("Apply complete! Resources: many added."),
+            None
+        );
+        assert_eq!(apply_complete("Apply complete! Resources: 2 added"), None);
+        assert_eq!(
+            apply_complete("Plan: 1 to add, 0 to change, 0 to destroy."),
+            None
+        );
+    }
+
+    #[test]
+    fn a_cut_comment_that_shows_more_replaced_tells_the_adds_apart() {
+        let plan = from_statuses(&json!([
+            status(
+                "atlantis/plan",
+                "SUCCESS",
+                "1/1 projects planned successfully.",
+                AT
+            ),
+            job(
+                "atlantis/plan: web",
+                "SUCCESS",
+                "Plan: 3 to add, 0 to change, 3 to destroy.",
+                AT
+            ),
+        ]))
+        .unwrap();
+        let detail = Detail {
+            plan: Some(Section {
+                url: "https://github.com/o/r/pull/1#c1".into(),
+                created_at: POSTED.into(),
+                projects: vec![Project {
+                    ops: [1, 3, 0, 0],
+                    ..Project::default()
+                }],
+                cut: true,
+                ..Section::default()
+            }),
+            ..Detail::default()
+        };
+        let plan = with_detail(plan, Some(&detail));
+        assert_eq!(
+            (plan.add, plan.replace, plan.destroy, plan.partial),
+            (0, 3, 1, true)
+        );
     }
 }

@@ -764,6 +764,7 @@ mod tests {
             runs_hidden: 0,
             runs_done: 0,
             runs_total: 0,
+            applied: None,
             failed: 0,
             checks_failed: false,
             drift: false,
