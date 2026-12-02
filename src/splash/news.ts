@@ -41,8 +41,8 @@ export const RELEASES: Release[] = [
         image: applied,
         title: { en: "What an apply did, in three numbers", pt: "O que o apply fez, em três números" },
         text: {
-          en: "When an Atlantis apply ends, its card says what Terraform did: added, changed and destroyed, summed from Terraform's own last line of each project in the apply's comments. When the comments read miss a project, it shows the plan's numbers, marked By the plan. The Applied notice says the three too.",
-          pt: "Quando um apply do Atlantis termina, o cartão diz o que o Terraform fez: criados, mudados e destruídos, somados da última linha de cada projeto nos comentários do apply. Quando falta algum projeto nos comentários lidos, ele mostra os números do plan, marcados Pelo plan. O aviso Aplicado diz os três também.",
+          en: "When an Atlantis apply ends, its card says what Terraform did: added, changed and destroyed, added up from every \"Apply complete!\" line Terraform writes in the apply's comments. When the comments read miss a project, it shows the plan's numbers, marked By the plan. The Applied notice says the three too.",
+          pt: "Quando um apply do Atlantis termina, o cartão diz o que o Terraform fez: criados, mudados e destruídos, somados de cada linha \"Apply complete!\" que o Terraform escreve nos comentários do apply. Quando falta algum projeto nos comentários lidos, ele mostra os números do plan, marcados Pelo plan. O aviso Aplicado diz os três também.",
         },
       },
     ],

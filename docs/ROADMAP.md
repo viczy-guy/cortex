@@ -60,8 +60,8 @@ picture, with drawings, is in [docs/visao](visao/README.md) (in Portuguese).
       row per setting with a switch, previews for the choices that change the
       look, a sidebar with the brand and a search, the mascot only at the right
       moments; a light theme that follows the system (the island stays black);
-      ready-made pieces, so a new setting is one line of code; and sending a
-      suggestion from the app straight to the project (#244, #250).
+      ready-made pieces, so a new setting is built like every other one; and
+      sending a suggestion from the app straight to the project (#244, #250).
 - [ ] **A5 · v0.13.0 — More agents.** Codex CLI and Gemini CLI started anywhere
       (their own hooks, not only from the island's box); showing when one
       agent calls another; Always rules per agent and per folder; a red card
