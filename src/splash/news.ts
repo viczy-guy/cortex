@@ -11,10 +11,6 @@
  */
 
 import type { Language } from "../shared/i18n";
-import box from "./news/v0.11.0-box.jpg";
-import explain from "./news/v0.11.0-explain.jpg";
-import reviewer from "./news/v0.11.0-reviewer.jpg";
-import terminal from "./news/v0.11.0-terminal.jpg";
 import planned from "./news/v0.11.2-box.jpg";
 import fan from "./news/v0.11.2-fan.jpg";
 import grip from "./news/v0.11.3-grip.jpg";
@@ -23,6 +19,7 @@ import plan from "./news/v0.11.3-plan.jpg";
 import conversations from "./news/v0.11.4-chat.jpg";
 import ring from "./news/v0.11.4-ring.jpg";
 import skillsPage from "./news/v0.11.4-skills.jpg";
+import applied from "./news/v0.11.6-apply.jpg";
 
 type Text = Record<Language, string>;
 
@@ -36,6 +33,26 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.11.6",
+    date: "2026-12-02",
+    items: [
+      {
+        image: applied,
+        title: { en: "What an apply did, in three numbers", pt: "O que o apply fez, em três números" },
+        text: {
+          en: "When an Atlantis apply ends, its card says what Terraform did: added, changed and destroyed, added up from every \"Apply complete!\" line Terraform writes in the apply's comments. When the comments read miss a project, it shows the plan's numbers, marked By the plan. The Applied notice says the three too.",
+          pt: "Quando um apply do Atlantis termina, o cartão diz o que o Terraform fez: criados, mudados e destruídos, somados de cada linha \"Apply complete!\" que o Terraform escreve nos comentários do apply. Quando falta algum projeto nos comentários lidos, ele mostra os números do plan, marcados Pelo plan. O aviso Aplicado diz os três também.",
+        },
+      },
+    ],
+    fixes: [
+      {
+        en: "macOS: as the island folded, its bottom edge could stay drawn below it for a moment.",
+        pt: "macOS: ao recolher, a ilha podia deixar a borda de baixo desenhada embaixo dela por um instante.",
+      },
+    ],
+  },
   {
     version: "0.11.4",
     date: "2026-11-30",
@@ -131,44 +148,5 @@ export const RELEASES: Release[] = [
         pt: "macOS: com o estilo de ícones escuro, os olhos do mascote sumiam do ícone do Ferlo no Dock. Agora eles têm um tom diferente do fundo, que o sistema escurece.",
       },
     ],
-  },
-  {
-    version: "0.11.0",
-    date: "2026-11-30",
-    items: [
-      {
-        image: box,
-        title: { en: "Ask from the island", pt: "Peça pela ilha" },
-        text: {
-          en: "A click on the mascot opens a box: pick Claude Code or Codex, the folder and the model, write what you need and press Enter. It runs with your own CLI and account; Claude Code's permissions come as cards; a notice says when it ends, and the whole answer is in the new Requests tab.",
-          pt: "Um clique no mascote abre uma caixa: escolha o Claude Code ou o Codex, a pasta e o modelo, escreva o que precisa e aperte Enter. Roda com o seu próprio CLI e a sua conta; as permissões do Claude Code chegam como cartões; um aviso diz quando termina, e a resposta inteira fica na nova aba Pedidos.",
-        },
-      },
-      {
-        image: terminal,
-        title: { en: "A terminal in the island", pt: "Um terminal na ilha" },
-        text: {
-          en: "The terminal icon in the box opens your own shell, inside the island; ⤢ makes it taller. It keeps running while the island folds; End closes it.",
-          pt: "O ícone do terminal na caixa abre o seu próprio shell, dentro da ilha; ⤢ deixa ele mais alto. Ele continua rodando com a ilha recolhida; Encerrar fecha.",
-        },
-      },
-      {
-        image: explain,
-        title: { en: "Explain a plan", pt: "Explicar um plan" },
-        text: {
-          en: "Explain on an Atlantis plan's card asks Claude Code, with no tools, what changes, what is risky and whether it can be undone.",
-          pt: "Explicar no cartão de um plan do Atlantis pergunta ao Claude Code, sem ferramentas, o que muda, o que é arriscado e se dá para voltar atrás.",
-        },
-      },
-      {
-        image: reviewer,
-        title: { en: "A mini reviewer (experimental)", pt: "Um mini revisor (experimental)" },
-        text: {
-          en: "Switched on in the box, it reads what a Claude Code request changed and lists what it found; Ask to fix puts its points in the box. It only reads. Its name, color and rules are in Settings → Agents.",
-          pt: "Ligado na caixa, ele lê o que um pedido ao Claude Code mudou e lista o que achou; Pedir para corrigir põe os pontos na caixa. Ele só lê. Nome, cor e regras ficam em Ajustes → Agentes.",
-        },
-      },
-    ],
-    fixes: [],
   },
 ];
