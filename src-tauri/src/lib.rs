@@ -251,6 +251,8 @@ pub fn run() {
             transcripts::conversations_all,
             transcripts::conversation_history,
             transcripts::conversation_folder,
+            transcripts::tidy::conversations_hide,
+            transcripts::tidy::conversations_trash,
             prefs::language_set,
             gaze::island_gaze_origin,
             windows::splash_done,

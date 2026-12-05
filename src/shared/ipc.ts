@@ -40,6 +40,15 @@ export interface ConversationListed {
   pull: { repo: string; number: number; url: string } | null;
   /** Its first message: for the search only. */
   first: string;
+  /** Hidden from Ferlo's list: its file stays as it is. */
+  hidden: boolean;
+}
+
+/** What became of a conversation sent to the Trash (#262): Rust moves only a stopped one. */
+export interface TrashedOne {
+  agent: ConversationListed["agent"];
+  id: string;
+  result: "moved" | "running" | "gone" | "failed";
 }
 
 /** A command it ran or a file it touched, on one line (#262). */
@@ -586,6 +595,10 @@ export const api = {
     invoke<ConversationHistory>("conversation_history", { agent, id, messages }),
   /** Its folder, in the system's file manager; refused with `gone` or `no-folder`. */
   conversationFolder: (agent: ConversationListed["agent"], id: string) => invoke<void>("conversation_folder", { agent, id }),
+  /** Hidden from Ferlo's list, or shown in it again (#262): their files stay as they are. */
+  conversationsHide: (items: Pick<ConversationListed, "agent" | "id">[], hidden: boolean) => invoke<void>("conversations_hide", { items, hidden }),
+  /** To the system's Trash, each only when stopped (#262): Rust finds them by their ids. */
+  conversationsTrash: (items: Pick<ConversationListed, "agent" | "id">[]) => invoke<TrashedOne[]>("conversations_trash", { items }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),

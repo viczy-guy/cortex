@@ -69,7 +69,7 @@ import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLo
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
 import { closeHistory, historyDrawn, historyItems, historyOpen } from "./history/history";
-import { allItems, agentsView, showNow, viewSwitch } from "./history/list";
+import { allEscape, allItems, agentsView, showNow, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
 import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
@@ -2107,6 +2107,11 @@ async function start(): Promise<void> {
       render();
       return;
     }
+    // In All, a question, a "…" open or "Select" goes first.
+    if (view?.tab === "agents" && agentsView() === "all" && allEscape()) {
+      render();
+      return;
+    }
     setPinned(false);
     hovered = false;
     render();
@@ -2116,7 +2121,7 @@ async function start(): Promise<void> {
   // something (an answer, a link, the mascot's box) leaves it as it was, and the keyboard where it is.
   root.addEventListener("click", (event) => {
     const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button], .mascot, .brand-dot") : null;
-    const took = !control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier, .conv-title, .hist-back, .hist-earlier") ? pinByClick() : false;
+    const took = !control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier, .conv-title, .hist-back, .hist-earlier, .convs-act") ? pinByClick() : false;
     // A click that took the keys gives ↵ and esc to the card it went to (#256); any other takes them away.
     armCard(took ? event : null);
   }, { capture: true });

@@ -50,6 +50,8 @@ let open: Open | null = null;
 let away = false;
 /** Where the keys go once drawn (a `data-focus` key): the history's "‹ All", or back to the conversation's title in the list. */
 let focusNext: string | null = null;
+/** And brought into view as it takes them: a row's actions or question, just opened under it. */
+let scrollNext = false;
 
 /**
  * A button the island draws anew on every redraw: when the one it replaces
@@ -65,6 +67,12 @@ export function keepFocus<T extends HTMLElement>(node: T, key: string): T {
     });
   }
   return node;
+}
+
+/** Once drawn, the keys go to the button `key` (a `data-focus` key), in view when `scroll`. */
+export function focusOnDraw(key: string, scroll = false): void {
+  focusNext = key;
+  scrollNext = scroll;
 }
 
 export const historyOpen = (): boolean => open !== null;
@@ -138,9 +146,11 @@ export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toN
 export function historyDrawn(): void {
   if (focusNext) {
     const key = focusNext;
+    const scroll = scrollNext;
     focusNext = null;
+    scrollNext = false;
     // Queued after the focus a redrawn tab or button gives back while drawn, so this one wins.
-    queueMicrotask(() => [...document.querySelectorAll<HTMLElement>("[data-focus]")].find((node) => node.dataset.focus === key)?.focus({ preventScroll: true }));
+    queueMicrotask(() => [...document.querySelectorAll<HTMLElement>("[data-focus]")].find((node) => node.dataset.focus === key)?.focus({ preventScroll: !scroll }));
   }
   const log = document.querySelector<HTMLElement>(".hist-log");
   if (!log) {

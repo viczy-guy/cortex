@@ -37,7 +37,9 @@ permissions and answer questions. Read `docs/SPEC.md` before changing behavior.
   with `textContent` only (use `el()` from `src/shared/dom.ts`), never innerHTML
   (ESLint rejects it).
 - **Never write to the user's files** (e.g. `~/.claude/settings.json`) outside
-  the reviewed installer flow in `src-tauri/src/hooks.rs`.
+  the reviewed installer flow in `src-tauri/src/hooks.rs`. The one other
+  change: a stopped conversation the user deletes is moved to the system's
+  Trash (`src-tauri/src/transcripts/tidy.rs`, #262).
 - Platform code is `cfg`-gated and must compile on macOS, Linux and Windows.
 - Don't restyle or restructure what you were not asked to touch. Keep diffs small.
 - Comments state constraints the code can't show — not what the next line does.

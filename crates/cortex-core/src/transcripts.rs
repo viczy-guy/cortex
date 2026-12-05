@@ -7,6 +7,7 @@
 //! odd line is skipped, nothing fails.
 
 pub mod history;
+pub mod tidy;
 
 use crate::github::is_github_url;
 use serde::de::{self, Deserializer, IgnoredAny, SeqAccess, Visitor};
