@@ -71,34 +71,39 @@ pub fn replies_path(repo: &str, number: u64, top: u64) -> String {
     format!("repos/{repo}/pulls/{number}/comments/{top}/replies")
 }
 
-/// Whether GitHub's answer is a reply in that line's conversation.
+/// Whether GitHub's answer is a reply made, in that line's conversation.
 pub fn replied(response: &str, top: u64) -> bool {
-    serde_json::from_str::<Value>(response).is_ok_and(|answer| answer["in_reply_to_id"] == top)
+    serde_json::from_str::<Value>(response)
+        .is_ok_and(|answer| answer["in_reply_to_id"] == top && answer["id"].is_u64())
 }
 
 /// What a comment on a pull request or an issue is on, asked through
-/// `gh api graphql` with `id` as its variable: a pull request's comment
-/// answers the pull request.
+/// `gh api graphql` with `id` as its variable.
 pub const SUBJECT: &str =
-    "query($id: ID!) { node(id: $id) { ... on IssueComment { issue { id } } } }";
+    "query($id: ID!) { node(id: $id) { ... on IssueComment { pullRequest { id } issue { id } } } }";
 
-/// GitHub's id for it, from the answer to [`SUBJECT`]; none for a comment gone.
+/// GitHub's id for it, from the answer to [`SUBJECT`]: the pull request
+/// (whose comment's `issue` GitHub answers with it too), else the issue;
+/// none for a comment gone.
 pub fn subject(response: &str) -> Option<String> {
     let answer: Value = serde_json::from_str(response).ok()?;
-    answer["data"]["node"]["issue"]["id"]
+    let on = &answer["data"]["node"];
+    let id = on["pullRequest"]["id"]
         .as_str()
-        .filter(|id| is_node_id(id))
-        .map(str::to_owned)
+        .or_else(|| on["issue"]["id"].as_str());
+    id.filter(|id| is_node_id(id)).map(str::to_owned)
 }
 
 /// The reply in a conversation, with `id` (from [`subject`]) and `body` as
 /// its variables.
-pub const COMMENT: &str = "mutation($id: ID!, $body: String!) { addComment(input: {subjectId: $id, body: $body}) { subject { id } } }";
+pub const COMMENT: &str = "mutation($id: ID!, $body: String!) { addComment(input: {subjectId: $id, body: $body}) { subject { id } commentEdge { node { id } } } }";
 
-/// Whether GitHub's answer is a comment made on that pull request or issue.
+/// Whether GitHub's answer is a comment made, on that pull request or issue.
 pub fn commented(response: &str, subject: &str) -> bool {
-    serde_json::from_str::<Value>(response)
-        .is_ok_and(|answer| answer["data"]["addComment"]["subject"]["id"] == subject)
+    serde_json::from_str::<Value>(response).is_ok_and(|answer| {
+        let made = &answer["data"]["addComment"];
+        made["subject"]["id"] == subject && made["commentEdge"]["node"]["id"].is_string()
+    })
 }
 
 #[cfg(test)]
@@ -238,8 +243,16 @@ mod tests {
         assert!(replied(r#"{"id": 80, "in_reply_to_id": 70}"#, 70));
         assert!(!replied(r#"{"id": 80, "in_reply_to_id": 71}"#, 70));
         assert!(!replied(r#"{"id": 80}"#, 70) && !replied("not json", 70));
-        let asked = r#"{"data": {"node": {"issue": {"id": "PR_kwDOA1b2c35Rja3q"}}}}"#;
+        // No comment made, though the place is right.
+        assert!(!replied(r#"{"in_reply_to_id": 70}"#, 70));
+        // A pull request's comment: GitHub answers both with the pull request.
+        let asked = r#"{"data": {"node": {"pullRequest": {"id": "PR_kwDOA1b2c35Rja3q"}, "issue": {"id": "PR_kwDOA1b2c35Rja3q"}}}}"#;
         assert_eq!(subject(asked).as_deref(), Some("PR_kwDOA1b2c35Rja3q"));
+        let pull_first =
+            r#"{"data": {"node": {"pullRequest": {"id": "PR_x"}, "issue": {"id": "I_x"}}}}"#;
+        assert_eq!(subject(pull_first).as_deref(), Some("PR_x"));
+        let issue = r#"{"data": {"node": {"pullRequest": null, "issue": {"id": "I_kwDOA1b2c3"}}}}"#;
+        assert_eq!(subject(issue).as_deref(), Some("I_kwDOA1b2c3"));
         // A comment gone, or anything but one on a pull request or an issue.
         for gone in [
             r#"{"data": {"node": null}}"#,
@@ -249,9 +262,12 @@ mod tests {
         ] {
             assert_eq!(subject(gone), None, "{gone}");
         }
-        let made = r#"{"data": {"addComment": {"subject": {"id": "PR_kwDOA1b2c35Rja3q"}}}}"#;
+        let made = r#"{"data": {"addComment": {"subject": {"id": "PR_kwDOA1b2c35Rja3q"}, "commentEdge": {"node": {"id": "IC_kwDOnew"}}}}}"#;
         assert!(commented(made, "PR_kwDOA1b2c35Rja3q"));
         assert!(!commented(made, "PR_kwDOOther"));
+        // No comment made, though the place is right.
+        let none = r#"{"data": {"addComment": {"subject": {"id": "PR_kwDOA1b2c35Rja3q"}, "commentEdge": null}}}"#;
+        assert!(!commented(none, "PR_kwDOA1b2c35Rja3q"));
         assert!(!commented(
             r#"{"errors": [{"message": "x"}]}"#,
             "PR_kwDOA1b2c35Rja3q"

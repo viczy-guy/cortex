@@ -45,13 +45,14 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    the ones that turn text around, which could disguise a title). The title
    is made from it there. GitHub's answer counts only when the issue's
    page is in the same repository, when the review it made is the one
-   sent, on that pull request's id, or when the reply is in that line's
-   conversation or on what the comment is on. A review's and a reply's words
+   sent, on that pull request's id, or when the reply is a comment made in
+   that line's conversation or on what the comment is on. A review's and a reply's words
    get the same check; a review's last line says Ferlo sent it, in the app's
    language; a reply carries only the words written.
 4. **As the account the page names, through `gh`.** It must be an account
    Ferlo reads now (for a review, one the pull request asks; for a reply, the
-   one the comment came to), checked again once its token is read (turned off, hidden or answered meanwhile, or
+   one the comment came to), checked again once its token is read, and for a
+   reply in a conversation again just before it is written (turned off, hidden or answered meanwhile, or
    another pull request at that address, nothing goes). Its token goes only into the environment
    of that one `gh api` call, as for reads (ADR 0005); Ferlo stores none.
    The values go as `-f` fields: `gh` reads no file and fills in no
@@ -59,7 +60,8 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    the query.
 5. **One at a time.** A second click while one is on its way is refused:
    one suggestion, and one write from the island (replies wait their 5
-   seconds side by side; their writes, one at a time).
+   seconds side by side, 16 at most; each then waits its turn to write
+   rather than fail, as it was told sent).
 6. **Without an account,** the browser opens GitHub's own form, filled in,
    and the user sends it there; or the text is copied, to send another way.
 7. **What Ferlo cannot set, a workflow sets.** People outside the project
@@ -79,7 +81,8 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
 - A write that fails says so on the page, without GitHub's own words (a call
   with a token never shows what `gh` printed), and the text stays there.
 - A write may have reached GitHub when its answer is lost (a timeout): the
-  page says it failed, and sending again makes a second issue (or review).
+  page says it failed, and sending again makes a second issue (or review,
+  or reply: its box keeps **Open on GitHub** beside **Send**, to look first).
 - A review approves the pull request as it stands when it reaches GitHub,
   as GitHub's own button does: the question names the pull request, never a
   commit. It goes as the first shown account the request asks; another
@@ -87,4 +90,6 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
 - A reply goes 5 seconds after its click unless undone, even if the island
   folded meanwhile or a newer comment came: where was fixed at the click. A
   newer comment while it is still being written takes the field and its
-  words with the old one.
+  words with the old one. Once sent, its box stays as it was, where it
+  stood, when GitHub's next answer moves the notice on: Undo, the words of a
+  send that failed, and "Replied ✓" are never lost with it.

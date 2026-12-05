@@ -58,6 +58,7 @@ const FROM_RUST: Record<string, string> = {
   "That comment is no longer in sight.": "Esse comentário não está mais à vista.",
   "The reply was undone.": "A resposta foi desfeita.",
   "unexpected reply ticket": "pedido de resposta inesperado",
+  "Too many replies are waiting.": "Respostas demais esperando.",
   "Unknown tab order.": "Ordem de abas desconhecida.",
   "too many hidden GitHub accounts": "contas do GitHub ocultas demais",
   "Unknown notice.": "Aviso desconhecido.",

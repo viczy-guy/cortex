@@ -13,6 +13,7 @@ use cortex_core::{
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager};
 
@@ -28,6 +29,18 @@ impl Writing {
             Err(BUSY.into())
         } else {
             Ok(Self)
+        }
+    }
+
+    /// Its turn, once the write before it is done: for a reply already told
+    /// "sent" (#261). At most `max`; each `gh` call has its own timeout.
+    pub(crate) fn wait(max: Duration) -> Result<Self, String> {
+        let start = Instant::now();
+        loop {
+            match Self::start() {
+                Err(_) if start.elapsed() < max => std::thread::sleep(Duration::from_millis(100)),
+                turn => return turn,
+            }
         }
     }
 }
@@ -240,7 +253,17 @@ mod tests {
     fn a_second_write_waits_for_the_first() {
         let first = Writing::start().unwrap();
         assert_eq!(Writing::start().err().as_deref(), Some(BUSY));
-        drop(first);
+        // A reply waits its turn, for a while.
+        assert_eq!(
+            Writing::wait(Duration::from_millis(150)).err().as_deref(),
+            Some(BUSY)
+        );
+        let done = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(first);
+        });
+        assert!(Writing::wait(Duration::from_secs(5)).is_ok());
+        done.join().unwrap();
         assert!(Writing::start().is_ok());
     }
 

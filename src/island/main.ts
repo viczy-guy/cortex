@@ -58,7 +58,7 @@ import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { keepReviews, setReviewHooks } from "./github/approve";
-import { keepReplies, setReplyHooks } from "./github/reply";
+import { heldBy, heldReplies, keepReplies, setReplyHooks } from "./github/reply";
 import { photoKey, setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -249,7 +249,7 @@ setWorkHooks({
   mascot: () => mascot,
 });
 
-/** Every GitHub notice of the shown accounts, once each, clicked away or not. */
+/** Every GitHub notice of the shown accounts, once each, clicked away or not; and the boxes kept for replies sent (#261). */
 function allGithubNotices(): ViewNotice[] {
   if (!github?.enabled) return [];
   const byKey = new Map<string, ViewNotice>();
@@ -259,7 +259,20 @@ function allGithubNotices(): ViewNotice[] {
       if (!byKey.has(view.key)) byKey.set(view.key, view);
     }
   }
-  return [...byKey.values()];
+  const views = [...byKey.values()];
+  for (const notice of heldReplies()) {
+    const view = keptBox(notice);
+    if (byKey.has(view.key)) continue;
+    // Where its box stood (githubNow is still the last list): its Undo stays under the pointer.
+    const at = githubNow.findIndex((n) => n.key === view.key || n.key === `github:${notice.key}`);
+    views.splice(at < 0 ? views.length : Math.min(at, views.length), 0, view);
+  }
+  return views;
+}
+
+/** A reply's box as it was sent, kept while GitHub's answer moved its notice on: a key of its own, beside a newer comment's. */
+function keptBox(notice: GithubNotice): ViewNotice {
+  return { ...githubNotice(notice), key: `github:${notice.key} ${notice.url}`, again: () => keptBox(notice) };
 }
 
 /** Every notice standing, the most urgent first: agents', gone sessions' and GitHub's. */
@@ -1598,7 +1611,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf, replier: replierOf, open: openLink }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf, replier: (notice) => replierOf(notice) ?? heldBy(notice), open: openLink }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);

@@ -951,11 +951,14 @@ goes: a comment on a line of code is answered in that line's conversation,
 one on a pull request or an issue in its conversation. The box then says
 "Sent ✓ · Undo · goes to GitHub in 5 s"; **Undo** in that time brings the
 words back and nothing goes. After it the reply goes, as that account
-through `gh`, with only your words, and the box says "Replied ✓ · Open"
-until GitHub's next answer moves the notice on. A send that fails says so
-(without GitHub's words) and the words stay; a reply also goes while the
-island folds, or when a newer comment came in its 5 s. A newer comment while
-you write takes the field and its words with the old one. The island holds
+through `gh`, with only your words, and the box says "Replied ✓ · Open".
+A send that fails says so (without GitHub's words) and the words stay; a
+reply also goes while the island folds, or when a newer comment came in its
+5 s. Once sent, the box stays as it was, where it stood, even when GitHub's
+next answer moves the notice on (a newer comment gets a box of its own):
+its Undo, the words of a send that failed, and "Replied ✓" for a minute;
+Esc there lets it go, with its words. A newer comment while you write
+takes the field and its words with the old one. The island holds
 the keyboard only while the field has it, from your click (ADR 0006).
 
 ## Updates
