@@ -8,7 +8,7 @@ import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import type { GithubNotice, Plan, SessionView } from "../../shared/ipc";
 import { agentName, sessionKey, type Tone } from "../notch";
-import { planChips, planSay } from "../atlantis/plans";
+import { planSay } from "../atlantis/plans";
 
 export interface ViewNotice {
   key: string;
@@ -24,6 +24,10 @@ export interface ViewNotice {
   plan?: Plan;
   /** Review requests that came together, spoken as one (#179): their notices' keys. */
   batch?: string[];
+  /** What its box shows (#255): the agent it is from, its session, or GitHub's notice. */
+  agent?: string;
+  session?: SessionView;
+  github?: GithubNotice;
   /** The same notice made again, in the language shown now (#154). */
   again: () => ViewNotice;
 }
@@ -46,7 +50,7 @@ const GITHUB: Record<GithubNotice["kind"], { tone: ViewNotice["tone"]; say: (n: 
 
 export function githubNotice(notice: GithubNotice): ViewNotice {
   const { tone, say } = GITHUB[notice.kind];
-  const view: ViewNotice = { key: `github:${notice.key}`, tone, say: say(notice), detail: notice.detail, url: notice.url, plan: notice.plan, again: () => githubNotice(notice) };
+  const view: ViewNotice = { key: `github:${notice.key}`, tone, say: say(notice), detail: notice.detail, url: notice.url, plan: notice.plan, github: notice, again: () => githubNotice(notice) };
   // Rust names a run on several projects without an environment in English.
   const projects = notice.plan && !notice.plan.env ? `${notice.plan.projects} projects` : null;
   if (projects && notice.plan && notice.detail.endsWith(projects)) {
@@ -80,7 +84,7 @@ export function agentNotice(session: SessionView, tone: Tone): ViewNotice | null
   if (!say || tone === "gray") return null;
   const folder = session.cwd?.split(/[\\/]/).filter(Boolean).at(-1);
   const name = agentName(session.key.agent);
-  return { key: sessionKey(session), tone, say: t(say), detail: folder ? `${name} · ${folder}` : name, again: () => agentNotice(session, tone)! };
+  return { key: sessionKey(session), tone, say: t(say), detail: folder ? `${name} · ${folder}` : name, agent: session.key.agent, session, again: () => agentNotice(session, tone)! };
 }
 
 const AWAY_COUNTS: [ViewNotice["tone"], "away.red" | "away.amber" | "away.blue" | "away.atlantis" | "away.green"][] = [
@@ -119,41 +123,4 @@ export function sayLine(notice: ViewNotice, more: number): HTMLElement[] {
   const text = el("span", "say-text");
   text.append(phrase(notice), el("small", undefined, notice.detail));
   return more > 0 ? [text, el("span", "more", `+${more}`)] : [text];
-}
-
-export interface RowActions {
-  /** A click on a plain notice: that one goes, and GitHub's open. */
-  act: (notice: ViewNotice) => void;
-  clearAll: () => void;
-  /** A click on an Atlantis notice: its pull request's card (#173). */
-  plan: (notice: ViewNotice) => void;
-}
-
-/**
- * One row per notice, the most urgent first; a click acts on that one only,
- * or opens its pull request's Atlantis card (#173). With two or more, "Clear
- * all" on top: in sight on a long list, and never sliding under the pointer
- * as rows go. The ones whose phrase was on screen as the island opened are
- * lit (#255).
- */
-export function noticeRows(notices: ViewNotice[], actions: RowActions, lit: ReadonlySet<string> = new Set()): HTMLElement {
-  const list = el("div", "notice-rows");
-  if (notices.length > 1) list.append(button("btn-neutral btn-clear", t("rows.clearAll"), actions.clearAll));
-  for (const notice of notices) {
-    // Ringed in its color, wherever the island is (#179).
-    const row = el("button", `notice-row tone-${notice.tone}${lit.has(notice.key) ? " notice-row--lit" : ""}`);
-    row.type = "button";
-    row.dataset.key = notice.key;
-    const plan = notice.plan;
-    row.title = plan ? t("rows.showSteps", notice.say) : notice.url ? t("rows.open", notice.say) : notice.say;
-    row.append(el("span", `notice-dot tone-${notice.tone}`), phrase(notice), el("small", undefined, notice.detail));
-    if (plan) row.append(planChips(plan));
-    row.addEventListener("click", (event) => {
-      event.stopPropagation();
-      if (plan) actions.plan(notice);
-      else actions.act(notice);
-    });
-    list.append(row);
-  }
-  return list;
 }

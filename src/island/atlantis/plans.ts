@@ -16,6 +16,8 @@ const CHIPS: PlanOp[] = ["add", "change", "replace", "destroy"];
 /** An apply's three numbers, as Terraform says them (#248). */
 const DONE = { add: "plan.done.add", change: "plan.done.change", destroy: "plan.done.destroy" } as const;
 type Done = Record<keyof typeof DONE, number>;
+/** And a plan's, before it applies (#255). */
+const TO = { add: "plan.to.add", change: "plan.to.change", destroy: "plan.to.destroy" } as const;
 
 /**
  * The commonest AWS types by a name people say (Portuguese keeps the words
@@ -176,7 +178,24 @@ const keys = <T extends object>(o: T): (keyof T)[] => Object.keys(o) as (keyof T
  * destroyed, as Terraform counts it.
  */
 function applied(plan: Plan): Done {
-  return plan.applied ?? { add: plan.add + plan.replace, change: plan.change, destroy: plan.destroy + plan.replace };
+  return plan.applied ?? printed(plan);
+}
+
+const printed = (plan: Plan): Done => ({ add: plan.add + plan.replace, change: plan.change, destroy: plan.destroy + plan.replace });
+
+/** A plan's three numbers in its notice's box (#255): "+2 to add ~1 to change −0 to destroy", a zero dimmed. */
+export function planCounts(plan: Plan): HTMLElement {
+  const counts = printed(plan);
+  const chips = el("span", "plan-chips");
+  for (const op of keys(TO)) chips.append(el("span", `plan-chip plan-chip--${op}${counts[op] > 0 ? " on" : ""}`, `${SIGNS[op]}${t(TO[op], counts[op])}`));
+  return chips;
+}
+
+/** One tag per account a plan touches; production in red. */
+export function envTags(plan: Plan): HTMLElement {
+  const envs = el("span", "atl-envs");
+  for (const env of plan.envs) envs.append(el("span", `plan-env${env.production ? " plan-env--prod" : ""}`, env.name));
+  return envs;
 }
 
 /** An applied run's result, in its card: always the three numbers (#248). */

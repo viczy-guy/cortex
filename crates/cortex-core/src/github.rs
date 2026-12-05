@@ -143,6 +143,10 @@ pub fn overall_state(accounts: impl Iterator<Item = &'static str>) -> &'static s
 }
 
 pub const MAX_PULLS: usize = 20;
+/// A pull request's checks shown by name, and its approvers named (#255).
+const MAX_CHECK_RUNS: usize = 8;
+const MAX_CHECK_NAME_CHARS: usize = 60;
+const MAX_APPROVERS: usize = 3;
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_REPO_CHARS: usize = 140;
 const MAX_LOGIN_CHARS: usize = 64;
@@ -151,12 +155,13 @@ pub const QUERY: &str = r#"query {
   viewer { login }
   mine: search(query: "is:open is:pr author:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
     issueCount
-    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt headRefName repository { nameWithOwner } author { login }
-      commits(last: 1) { nodes { commit { statusCheckRollup { state } status { contexts { context state description createdAt targetUrl creator { login } } } checkSuites(first: 10) { nodes { conclusion } } } } } } }
+    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt headRefName repository { nameWithOwner } author { login } additions deletions changedFiles
+      latestReviews(last: 10) { nodes { state submittedAt author { login } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } checkSuites(first: 10) { nodes { conclusion } } } } } } }
   }
   reviews: search(query: "is:open is:pr review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
     issueCount
-    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login }
+    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login } additions deletions changedFiles
       timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 10) { nodes { ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } } } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } status { contexts { context state description createdAt targetUrl creator { login } } } checkSuites(first: 10) { nodes { conclusion } } } } } } }
   }
@@ -207,6 +212,134 @@ pub struct PullRequest {
     pub requested_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_by: Option<String>,
+    /// Its size as GitHub counts it: lines added and removed, files (#255).
+    pub additions: u64,
+    pub deletions: u64,
+    pub files: u64,
+    /// The user's own: its checks by name, the failing first (#255).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub check_runs: Vec<CheckRun>,
+    /// The user's own: who approved it, and when the last of them did (#255).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub approved_by: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<String>,
+}
+
+/// One of a pull request's checks, by its name (#255).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckRun {
+    pub name: String,
+    pub state: Checks,
+}
+
+/// Its checks by name, each once in its most urgent state, the failing first.
+/// None when the rollup failed and its failing check was not among those read:
+/// the rest alone would look green.
+fn check_runs(n: &Value) -> Vec<CheckRun> {
+    let rollup = n.pointer("/commits/nodes/0/commit/statusCheckRollup");
+    let Some(nodes) = rollup
+        .and_then(|r| r.pointer("/contexts/nodes"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let urgency = |c: &Checks| match c {
+        Checks::Failing => 0,
+        Checks::Pending => 1,
+        _ => 2,
+    };
+    // By the whole name: two long names alike in their first characters stay two.
+    let mut runs: Vec<(String, CheckRun)> = Vec::new();
+    for node in nodes {
+        let (name, state) = if node["__typename"] == "CheckRun" {
+            let state = match (node["status"].as_str(), node["conclusion"].as_str()) {
+                (Some("COMPLETED"), Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) => Checks::Passing,
+                (
+                    Some("COMPLETED"),
+                    Some(
+                        "FAILURE" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED"
+                        | "STARTUP_FAILURE",
+                    ),
+                ) => Checks::Failing,
+                (Some("COMPLETED"), _) | (None, _) => continue,
+                _ => Checks::Pending,
+            };
+            (node["name"].as_str(), state)
+        } else {
+            let state = match node["state"].as_str() {
+                Some("SUCCESS") => Checks::Passing,
+                Some("FAILURE" | "ERROR") => Checks::Failing,
+                Some("PENDING" | "EXPECTED") => Checks::Pending,
+                _ => continue,
+            };
+            (node["context"].as_str(), state)
+        };
+        let Some(name) = name.map(clean_line).filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        match runs.iter_mut().find(|(whole, _)| *whole == name) {
+            Some((_, run)) if urgency(&state) < urgency(&run.state) => run.state = state,
+            Some(_) => {}
+            None => {
+                let shown = crate::session::truncate(&name, MAX_CHECK_NAME_CHARS);
+                runs.push((name, CheckRun { name: shown, state }));
+            }
+        }
+    }
+    let failed = matches!(
+        rollup.and_then(|r| r["state"].as_str()),
+        Some("FAILURE" | "ERROR")
+    );
+    if failed && !runs.iter().any(|(_, r)| r.state == Checks::Failing) {
+        return Vec::new();
+    }
+    let mut runs: Vec<CheckRun> = runs.into_iter().map(|(_, run)| run).collect();
+    runs.sort_by_key(|r| urgency(&r.state));
+    runs.truncate(MAX_CHECK_RUNS);
+    runs
+}
+
+/// Who approved it as their latest review, the newest first, and when that
+/// newest did: the first named is the one the time is about.
+fn approvals(n: &Value) -> (Vec<String>, Option<String>) {
+    let mut approved: Vec<(&str, Option<&str>)> = n
+        .pointer("/latestReviews/nodes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|review| review["state"] == "APPROVED")
+        .filter_map(|review| {
+            let login = review["author"]["login"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.chars().count() <= MAX_LOGIN_CHARS)?;
+            Some((
+                login,
+                review["submittedAt"].as_str().filter(|t| t.len() <= 25),
+            ))
+        })
+        .collect();
+    // ISO 8601 sorts as text; one without a time goes last.
+    approved.sort_by(|a, b| b.1.cmp(&a.1));
+    let at = approved
+        .first()
+        .and_then(|(_, when)| when.map(str::to_owned));
+    let mut by: Vec<String> = Vec::new();
+    for (login, _) in approved {
+        if !by.iter().any(|b| b == login) && by.len() < MAX_APPROVERS {
+            by.push(login.to_owned());
+        }
+    }
+    (by, at)
+}
+
+/// A line of text from GitHub: control characters made spaces, trimmed.
+fn clean_line(text: &str) -> String {
+    let clean: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    clean.trim().to_owned()
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GithubSummary {
@@ -338,6 +471,8 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                 .filter(|t| t.len() <= 25)
                 .unwrap_or_default();
             let (requested_at, requested_by) = requested(n, viewer);
+            let (approved_by, approved_at) = approvals(n);
+            let size = |field: &str| n[field].as_u64().unwrap_or(0);
             Some(PullRequest {
                 repo: repo.into(),
                 number,
@@ -374,6 +509,12 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                     .into(),
                 requested_at,
                 requested_by,
+                additions: size("additions"),
+                deletions: size("deletions"),
+                files: size("changedFiles"),
+                check_runs: check_runs(n),
+                approved_by,
+                approved_at,
             })
         })
         .take(MAX_PULLS)
@@ -751,6 +892,88 @@ mod tests {
         let s = parse_summary(&response(vec![n]).to_string(), 0).unwrap();
         assert_eq!(s.mine[0].author, None);
         assert_eq!(s.mine[0].title, "a b c");
+    }
+    #[test]
+    fn size_checks_by_name_and_approvers_are_read_capped_and_failing_first() {
+        let mut n = node();
+        n["additions"] = json!(120);
+        n["deletions"] = json!(30);
+        n["changedFiles"] = json!(4);
+        let mut contexts = vec![
+            json!({"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"}),
+            json!({"__typename": "CheckRun", "name": "build\u{7}", "status": "COMPLETED", "conclusion": "FAILURE"}),
+            json!({"__typename": "CheckRun", "name": "tests", "status": "IN_PROGRESS", "conclusion": null}),
+            json!({"__typename": "StatusContext", "context": "atlantis/plan", "state": "ERROR"}),
+            // The same name twice (two workflows' jobs): once, in its most urgent state.
+            json!({"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "TIMED_OUT"}),
+            // Nothing to tell: left out.
+            json!({"__typename": "CheckRun", "name": "stale", "status": "COMPLETED", "conclusion": "STALE"}),
+            json!({"__typename": "CheckRun", "name": "", "status": "COMPLETED", "conclusion": "FAILURE"}),
+            json!({"__typename": "StatusContext", "context": "ci/other", "state": "WEIRD"}),
+        ];
+        contexts.extend((0..10).map(|i| json!({"__typename": "CheckRun", "name": format!("job {i}"), "status": "COMPLETED", "conclusion": "SUCCESS"})));
+        n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] =
+            json!({"nodes": contexts});
+        n["latestReviews"] = json!({"nodes": [
+            {"state": "APPROVED", "submittedAt": "2026-12-05T10:00:00Z", "author": {"login": "ana"}},
+            {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T12:00:00Z", "author": {"login": "davi"}},
+            {"state": "APPROVED", "submittedAt": "2026-12-05T11:00:00Z", "author": {"login": "bruno"}},
+            {"state": "APPROVED", "submittedAt": "2026-12-05T09:00:00Z", "author": {"login": ""}},
+            {"state": "APPROVED", "submittedAt": "2026-12-05T08:00:00Z", "author": {"login": "carla"}},
+            {"state": "APPROVED", "submittedAt": "2026-12-05T07:00:00Z", "author": {"login": "edu"}},
+        ]});
+        let s = parse_summary(&response(vec![n]).to_string(), 0).unwrap();
+        let p = &s.mine[0];
+        assert_eq!((p.additions, p.deletions, p.files), (120, 30, 4));
+        let runs: Vec<(&str, &Checks)> = p
+            .check_runs
+            .iter()
+            .map(|r| (r.name.as_str(), &r.state))
+            .collect();
+        assert_eq!(runs.len(), MAX_CHECK_RUNS);
+        assert_eq!(
+            runs[..4],
+            [
+                // In GitHub's order, where each name came first.
+                ("lint", &Checks::Failing),
+                ("build", &Checks::Failing),
+                ("atlantis/plan", &Checks::Failing),
+                ("tests", &Checks::Pending),
+            ]
+        );
+        assert!(runs[4..]
+            .iter()
+            .all(|(_, state)| **state == Checks::Passing));
+        // The newest first: the time is the first one's.
+        assert_eq!(p.approved_by, ["bruno", "ana", "carla"]);
+        assert_eq!(p.approved_at.as_deref(), Some("2026-12-05T11:00:00Z"));
+
+        // Without them (a review request, an older answer): zero and empty, left out of the JSON.
+        let plain = parse_summary(&response(vec![node()]).to_string(), 0).unwrap();
+        let p = &plain.mine[0];
+        assert_eq!((p.additions, p.deletions, p.files), (0, 0, 0));
+        assert!(p.check_runs.is_empty() && p.approved_by.is_empty() && p.approved_at.is_none());
+        let json = serde_json::to_value(p).unwrap();
+        assert!(json.get("check_runs").is_none() && json.get("approved_by").is_none());
+        assert_eq!(json["additions"], 0);
+        // Long names are cut when shown, not when told apart.
+        let long = "x".repeat(200);
+        let mut n = node();
+        n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = json!({"nodes": [
+            {"__typename": "StatusContext", "context": format!("{long}a"), "state": "FAILURE"},
+            {"__typename": "StatusContext", "context": format!("{long}b"), "state": "SUCCESS"},
+        ]});
+        let s = parse_summary(&response(vec![n]).to_string(), 0).unwrap();
+        let runs = &s.mine[0].check_runs;
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].name.chars().count(), MAX_CHECK_NAME_CHARS + 1);
+        // Failed, without its failing check among those read: none, rather than all green.
+        let mut n = node();
+        n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = json!({"nodes": [
+            {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ]});
+        let s = parse_summary(&response(vec![n]).to_string(), 0).unwrap();
+        assert!(s.mine[0].check_runs.is_empty());
     }
     #[test]
     fn checks_and_review_decisions_map_all_known_states() {

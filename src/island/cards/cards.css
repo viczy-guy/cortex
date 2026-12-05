@@ -3,7 +3,7 @@
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   max-height: calc(330px + var(--grow-h, 0px));
   overflow-y: auto;
 }
@@ -19,9 +19,9 @@
 .next-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--text-sm);
   min-width: 0;
 }
 .next-row .tag { padding: 2px 4px; }
@@ -37,10 +37,12 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px;
   background: var(--surface-raised);
   border: 1px solid var(--surface-border);
-  border-radius: var(--radius-card);
+  /* As the cards of Settings (D2, #244). */
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
 }
 
 .card-head {
@@ -57,14 +59,51 @@
 
 .card-head .title {
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
 .card-head .meta {
   margin-left: auto;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--text-xs);
+}
+
+/* Done and failed (#255): connected, the mascot smiles; an error has no
+   mascot, only its color, a "!" and what happened. */
+.state-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 16px 0;
+  text-align: center;
+}
+.state-done b { font-size: var(--text-md); }
+.state-done p { max-width: 320px; color: var(--text-dim); font-size: var(--text-sm); }
+.error-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tone-red) 10%, transparent);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.error-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--tone-red);
+  color: var(--accent-ink);
+  font: 800 var(--text-xs) var(--font);
 }
 
 /* ---- Approval card ---------------------------------------------------- */
@@ -75,11 +114,11 @@
 
 .approval .detail {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text);
   background: var(--surface-inset);
   border-radius: 7px;
-  padding: 7px 9px;
+  padding: 8px 8px;
   word-break: break-all;
   max-height: 72px;
   overflow-y: auto;
@@ -92,7 +131,7 @@
   background: none;
   font-family: inherit;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--text-xs);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -104,9 +143,9 @@
 
 .btn-chip {
   margin-left: auto;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: 10px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   background: color-mix(in srgb, var(--brand) 14%, transparent);
   color: var(--brand);
 }
@@ -116,37 +155,37 @@
 .question {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .question-header {
   align-self: flex-start;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 6px;
   background: var(--btn-neutral-bg);
   color: var(--text-dim);
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.03em;
 }
 
 .question-text {
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.35;
 }
 
 .options {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .btn-option {
   background: var(--btn-neutral-bg);
   color: var(--text);
   font-weight: 500;
-  padding: 5px 11px;
+  padding: 4px 12px;
 }
 
 .btn-option.selected {
@@ -164,7 +203,7 @@
   border: none;
   background: transparent;
   color: var(--text-faint);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 400;
   line-height: 1;
 }
@@ -173,23 +212,23 @@
 
 .btn-icon:hover { color: var(--text-dim); }
 
-.github-more { color: var(--text-faint); font-size: 11px; }
+.github-more { color: var(--text-faint); font-size: var(--text-xs); }
 
 .cutout-row .bar-center {
   flex: none;
-  gap: 3px;
+  gap: 4px;
   padding: 0;
 }
 
 /* A glyph and a dot do not shrink as initials did: the tag keeps its size. */
 .cutout-row .tag {
-  gap: 3px;
-  padding-inline: 3px;
+  gap: 4px;
+  padding-inline: 4px;
   flex: none;
 }
 
 .cutout-row .tag-dot { flex: none; }
-.cutout-row .more { padding-inline: 3px; }
+.cutout-row .more { padding-inline: 4px; }
 .cutout-row .btn-pr { padding-inline: 1px; }
 .cutout-row .btn-icon { padding-inline: 2px; }
 

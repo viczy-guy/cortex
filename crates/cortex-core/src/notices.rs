@@ -734,6 +734,12 @@ mod tests {
             head: format!("feat/{number}"),
             requested_at: None,
             requested_by: None,
+            additions: 0,
+            deletions: 0,
+            files: 0,
+            check_runs: Vec::new(),
+            approved_by: Vec::new(),
+            approved_at: None,
         }
     }
 

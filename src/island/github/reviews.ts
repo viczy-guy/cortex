@@ -68,13 +68,15 @@ export interface ReviewRow {
   fresh: boolean;
 }
 
+/** By when each was asked: the one waiting the longest first; one GitHub gave no time for goes last. */
+export function longestFirst(x: string | undefined, y: string | undefined): number {
+  if (!x || !y) return x ? -1 : y ? 1 : 0;
+  return x.localeCompare(y);
+}
+
 /** The new ones on top, the newest first; then the one waiting the longest. */
 export function reviewOrder(rows: ReviewRow[]): ReviewRow[] {
-  const waiting = (a: ReviewRow, b: ReviewRow): number => {
-    const [x, y] = [a.pull.requested_at, b.pull.requested_at];
-    if (!x || !y) return x ? -1 : y ? 1 : 0;
-    return x.localeCompare(y);
-  };
+  const waiting = (a: ReviewRow, b: ReviewRow): number => longestFirst(a.pull.requested_at, b.pull.requested_at);
   return [...rows].sort((a, b) => Number(b.fresh) - Number(a.fresh) || (a.fresh ? newestFirst(a.pull, b.pull) : waiting(a, b)));
 }
 

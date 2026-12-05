@@ -225,7 +225,8 @@ export const en = {
   "hooks.install": "Install hooks",
   "hooks.nothing": "Nothing to change.",
   "hooks.already": "Hooks are already installed. Nothing to change.",
-  "hooks.installed": "Hooks installed. New Claude Code sessions will show up here.",
+  "hooks.installed": "New Claude Code sessions will show up here.",
+  "hooks.connectedTitle": "Claude Code connected",
   "hooks.done": "Done.",
   "hooks.backup": (path: string) => `Backup: ${path}`,
 
@@ -434,6 +435,24 @@ export const en = {
   "rows.open": (say: string) => `${say} · open on GitHub`,
   "rows.showSteps": (say: string) => `${say} · see it in the Atlantis tab`,
 
+  // A box per kind of notice (#255).
+  "box.finished": (who: string) => `${who} finished`,
+  "box.waits": (who: string) => `${who} is waiting for you`,
+  "box.failed": (who: string) => `${who} failed`,
+  "box.review": (who: string) => `${who} asks for your review`,
+  "box.reviews": (n: number) => `${n} pull requests wait for your review`,
+  "box.prFailed": (n: number) => `Your PR #${n} failed`,
+  "box.approved": (who: string, n: number) => `${who} approved your PR #${n}`,
+  "box.approvedPr": (n: number) => `Your PR #${n} was approved`,
+  "box.approvedBy": (names: string) => `approved by ${names}`,
+  "box.took": (minutes: number) => (minutes < 1 ? "under 1 min" : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`),
+  "box.files": (n: number) => many(n, "file", "files"),
+  "box.see": "See",
+  "box.seeError": "See the error",
+  "box.seePlan": "See the plan",
+  "box.open": "Open",
+  "box.reviewFirst": "Review the first",
+
   // Atlantis plans (#161).
   "plan.verb.destroy": "destroys",
   "plan.verb.replace": "replaces",
@@ -441,6 +460,7 @@ export const en = {
   "plan.verb.add": "creates",
   "plan.to.add": (n: number) => `${n} to add`,
   "plan.to.change": (n: number) => `${n} to change`,
+  "plan.to.destroy": (n: number) => `${n} to destroy`,
   "plan.done.add": (n: number) => `${n} added`,
   "plan.done.change": (n: number) => `${n} changed`,
   "plan.done.destroy": (n: number) => `${n} destroyed`,

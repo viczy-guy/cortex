@@ -43,7 +43,7 @@
   align-items: center;
   gap: 4px;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 

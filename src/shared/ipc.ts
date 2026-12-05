@@ -38,14 +38,29 @@ export interface SessionView {
   key: SessionKey;
   state: SessionState;
   prompt: string | null;
+  /** What it runs in this turn; at a failure, the last step before it. */
   current: string | null;
   ticker: Step[];
   changes: FileChange[];
   cwd: string | null;
   started_at_ms: number;
   last_event_ms: number;
+  /** What its last notification said: the question it waits on (#255). */
+  notification: string | null;
+  /** Its last request's, once it stopped. */
+  receipt: Receipt | null;
   /** Asked from the island (ADR 0006): the request it runs for. */
   request: string | null;
+}
+
+/** What a request took, written as its agent stops (#255): "4 min · 3 files · +40 −12". */
+export interface Receipt {
+  /** When it stopped, and how long after its prompt. */
+  at_ms: number;
+  took_ms: number;
+  files: number;
+  added: number;
+  removed: number;
 }
 
 export interface QuestionOption {
@@ -596,6 +611,15 @@ export interface PullRequest {
   requested_at?: string;
   /** And who asked for it. */
   requested_by?: string;
+  /** Its size (#255): lines added and removed, and files changed. */
+  additions: number;
+  deletions: number;
+  files: number;
+  /** Its checks by name, each once, the failing first; left out without any. */
+  check_runs?: { name: string; state: Checks }[];
+  /** Who approved it, and when the last of them did (ISO 8601). */
+  approved_by?: string[];
+  approved_at?: string;
 }
 /** Something on GitHub worth a notice (#131), most urgent first. */
 export interface GithubNotice {
