@@ -1523,7 +1523,6 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
         const ago = waited(new Date(session.last_event_ms).toISOString());
         const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
         if (session.helpers.length === 0) return row;
-        // Its helpers under it (#257).
         const group = el("div", `agent-group tone-${tone}`);
         group.append(row, helperRows(session, sessionKey(session), mascot, render));
         return group;

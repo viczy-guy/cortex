@@ -6,6 +6,7 @@
 //! event names are preserved as [`EventKind::Other`] so a newer agent cannot
 //! crash an older Cortex.
 
+use crate::session::truncate;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -106,10 +107,21 @@ pub struct HookEvent {
     /// subagent with its `agent_id` and `agent_type`; the conversation's own
     /// events carry no `agent_id`.
     pub helper: Option<HelperRef>,
-    /// What a `Stop` leaves at work, by id (#257): Claude Code lists it in
-    /// `background_tasks`, a helper under its `agent_id`. `None` from one
-    /// that does not say.
-    pub at_work: Option<Vec<String>>,
+    /// What a `Stop` leaves at work (#257): Claude Code's `background_tasks`.
+    /// `None` from one that does not say.
+    pub at_work: Option<Vec<AtWork>>,
+}
+
+/// A task a `Stop` leaves at work (#257).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AtWork {
+    /// A helper's is its `agent_id`.
+    pub id: String,
+    /// A helper's kind (a task of `type` "subagent"); `None` for other work,
+    /// a shell or a monitor.
+    pub helper: Option<String>,
+    /// What a helper was asked (its `description`).
+    pub asked: Option<String>,
 }
 
 /// Which helper an event is from (#257).
@@ -125,6 +137,8 @@ pub struct HelperRef {
 const MAX_HELPER_ID: usize = 64;
 /// Longest helper name shown, in characters.
 pub(crate) const MAX_HELPER_NAME: usize = 64;
+/// Longest "what a helper was asked" kept, in characters.
+pub(crate) const MAX_ASKED: usize = 120;
 /// Most tasks at work read from one `Stop`.
 const MAX_AT_WORK: usize = 256;
 
@@ -203,7 +217,7 @@ impl HookEvent {
                 .map(|id| HelperRef {
                     id,
                     name: get_str("agent_type")
-                        .map(|n| crate::session::truncate(&n, MAX_HELPER_NAME))
+                        .map(|n| truncate(&n, MAX_HELPER_NAME))
                         .unwrap_or_default(),
                 }),
             at_work: obj
@@ -213,10 +227,24 @@ impl HookEvent {
                 .map(|tasks| {
                     tasks
                         .iter()
-                        .filter_map(|t| t.get("id").and_then(Value::as_str))
-                        .filter(|id| !id.is_empty() && id.len() <= MAX_HELPER_ID)
+                        .filter_map(|task| {
+                            let field = |key: &str| task.get(key).and_then(Value::as_str);
+                            let id = field("id")
+                                .filter(|id| !id.is_empty() && id.len() <= MAX_HELPER_ID)?;
+                            let helper = (field("type") == Some("subagent")).then(|| {
+                                truncate(field("agent_type").unwrap_or_default(), MAX_HELPER_NAME)
+                            });
+                            let asked = helper
+                                .as_ref()
+                                .and(field("description"))
+                                .map(|d| truncate(d, MAX_ASKED));
+                            Some(AtWork {
+                                id: id.to_owned(),
+                                helper,
+                                asked,
+                            })
+                        })
                         .take(MAX_AT_WORK)
-                        .map(str::to_owned)
                         .collect()
                 }),
         })
@@ -304,10 +332,23 @@ mod tests {
             .at_work
         };
         let tasks = format!(
-            r#","background_tasks":[{{"id":"a1","type":"subagent"}},{{"id":"b2","type":"shell"}},{{"type":"subagent"}},{{"id":""}},{{"id":"{}"}}]"#,
+            r#","background_tasks":[{{"id":"a1","type":"subagent","agent_type":"Plan","description":"Plan the fix"}},{{"id":"b2","type":"shell","description":"npm run dev"}},{{"id":"a3","type":"subagent"}},{{"type":"subagent"}},{{"id":""}},{{"id":"{}"}}]"#,
             "a".repeat(65)
         );
-        assert_eq!(at_work(&tasks), Some(vec!["a1".into(), "b2".into()]));
+        let task = |id: &str, helper: Option<&str>, asked: Option<&str>| AtWork {
+            id: id.into(),
+            helper: helper.map(Into::into),
+            asked: asked.map(Into::into),
+        };
+        assert_eq!(
+            at_work(&tasks),
+            Some(vec![
+                task("a1", Some("Plan"), Some("Plan the fix")),
+                // Work that is not a helper counts by its id alone.
+                task("b2", None, None),
+                task("a3", Some(""), None),
+            ])
+        );
         assert_eq!(at_work(r#","background_tasks":[]"#), Some(vec![]));
         // An older Claude Code does not say; another agent's list is not its.
         assert_eq!(at_work(""), None);

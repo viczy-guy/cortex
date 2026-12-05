@@ -53,13 +53,20 @@ export function helperRows(session: SessionView, key: string, mascot: Mascot, re
   const summary = el("button", "helper-summary");
   summary.type = "button";
   const shown = el("span", "helper-stickers");
-  for (const helper of session.helpers.slice(0, MAX_STICKERS)) shown.append(sticker(helper.name, mascot, helper.finished_ms !== null));
+  // Those at work first, as on the closed island.
+  const order = [...session.helpers].sort((a, b) => Number(a.finished_ms !== null) - Number(b.finished_ms !== null));
+  for (const helper of order.slice(0, MAX_STICKERS)) shown.append(sticker(helper.name, mascot, helper.finished_ms !== null));
+  if (order.length > MAX_STICKERS) shown.append(el("span", "helper-more", `+${order.length - MAX_STICKERS}`));
   const counts = [busy > 0 && t("helpers.working", busy), done > 0 && t("helpers.done", done)].filter(Boolean).join(" · ");
   const isOpen = open.has(key);
   const chevron = el("span", "helper-chevron", isOpen ? "˄" : "˅");
   chevron.setAttribute("aria-hidden", "true");
   summary.append(el("span", "helper-label", t("helpers.title")), shown, el("span", "helper-counts", counts), chevron);
   summary.setAttribute("aria-expanded", String(isOpen));
+  summary.dataset.helpers = key;
+  // A redraw replaces it: the keyboard keeps its place, as on the tabs.
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.dataset.helpers === key) queueMicrotask(() => summary.focus());
   summary.addEventListener("click", (event) => {
     event.stopPropagation();
     if (!open.delete(key)) open.add(key);
@@ -77,6 +84,7 @@ export function helperRows(session: SessionView, key: string, mascot: Mascot, re
     if (helper.asked) who.append(` · ${helper.asked}`);
     const now = finished ? `✓ ${t("helpers.finished")}` : helper.doing ? fromRust(helper.doing) : t("state.thinking");
     // How long it has been at it, as a receipt counts it.
+    // shortcut: worked out when drawn, so it moves with the next event; tick it like Atlantis's clocks if that shows.
     const took = finished ? "" : t("box.took", Math.floor(Math.max(0, Date.now() - helper.started_ms) / 60_000));
     item.append(sticker(helper.name, mascot, finished), who, el("span", "helper-age", took), el("span", "helper-now", now));
     list.append(item);

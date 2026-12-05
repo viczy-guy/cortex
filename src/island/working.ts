@@ -163,7 +163,7 @@ export function signsKey(): string {
   const shown = working === "ring" ? signsNow.slice(0, MAX_SIGNS) : atWork(signsNow);
   const more = working === "ring" ? Math.max(0, signsNow.length - MAX_SIGNS) : 0;
   const reviewer = shown.some((s) => s.state === "reviewing" || s.state === "found") ? `${requestsView()?.reviewer.name}${requestsView()?.reviewer.color}` : "";
-  const drawn = working === "ring" ? shown.map((s) => `${s.key}=${s.state}${s.count ?? ""}:${(s.helpers ?? []).map((h) => h.id).join("|")}`) : shown.map(signColor);
+  const drawn = working === "ring" ? shown.map((s) => `${s.key}=${s.state}${s.count ?? ""}:${JSON.stringify((s.helpers ?? []).map((h) => h.id))}`) : shown.map(signColor);
   return `${working}:${drawn.join()}+${more}${reviewer}`;
 }
 

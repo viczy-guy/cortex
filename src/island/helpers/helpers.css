@@ -52,7 +52,8 @@
 }
 .helper-summary:hover { background: var(--bg-pressed); color: var(--text); }
 .helper-label, .helper-chevron { color: var(--text-faint); font-weight: 500; }
-.helper-stickers { display: inline-flex; gap: 3px; }
+.helper-stickers { display: inline-flex; align-items: center; gap: 3px; }
+.helper-more { color: var(--text-dim); font-weight: 700; }
 .helper-list { display: grid; gap: 6px; width: 100%; margin: 0; padding: 0; list-style: none; }
 .helper-item {
   display: grid;

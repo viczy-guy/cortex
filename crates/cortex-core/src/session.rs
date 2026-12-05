@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::diff::{self, DiffStat};
-use crate::event::{AgentId, EventKind, HelperRef, HookEvent};
+use crate::event::{AgentId, AtWork, EventKind, HelperRef, HookEvent, MAX_ASKED, MAX_HELPER_NAME};
 
 /// Sessions with no events for this long are garbage-collected.
 pub const STALE_AFTER_MS: u64 = 30 * 60 * 1000;
@@ -125,6 +125,10 @@ pub struct Session {
     /// given to the next of its kind that starts.
     #[serde(skip)]
     called: VecDeque<(String, String)>,
+    /// Woken by its helpers alone: what the conversation itself does is not
+    /// known, so it is not done when they are, only idle again.
+    #[serde(skip)]
+    woken: bool,
 }
 
 impl Session {
@@ -146,6 +150,7 @@ impl Session {
             helpers: Vec::new(),
             stopped: false,
             called: VecDeque::new(),
+            woken: false,
         }
     }
 
@@ -191,10 +196,10 @@ impl Session {
         if let Some(i) = self.helpers.iter().position(|h| h.id == of.id) {
             return self.helpers.get_mut(i);
         }
-        if self.helpers.len() == MAX_HELPERS {
-            // The oldest that finished makes room; with all at work, a new one is not kept.
-            let done = self.helpers.iter().position(|h| h.finished_ms.is_some())?;
-            self.helpers.remove(done);
+        // Past its stop, Claude Code named every helper still at work: the
+        // late event of one it swept does not bring it back.
+        if self.stopped && !start {
+            return None;
         }
         let asked = if start {
             let i = self.called.iter().position(|(kind, _)| *kind == of.name);
@@ -203,6 +208,20 @@ impl Session {
         } else {
             None
         };
+        self.add_helper(of, asked, now_ms)
+    }
+
+    fn add_helper(
+        &mut self,
+        of: &HelperRef,
+        asked: Option<String>,
+        now_ms: u64,
+    ) -> Option<&mut Helper> {
+        if self.helpers.len() == MAX_HELPERS {
+            // The oldest that finished makes room; with all at work, a new one is not kept.
+            let done = self.helpers.iter().position(|h| h.finished_ms.is_some())?;
+            self.helpers.remove(done);
+        }
         self.helpers.push(Helper {
             id: of.id.clone(),
             name: of.name.clone(),
@@ -218,8 +237,17 @@ impl Session {
     /// What waits on the user (a card, a question, a notification) is the
     /// conversation's all the same: `None`, for the caller to apply it.
     fn apply_helper(&mut self, ev: &HookEvent, of: &HelperRef, now_ms: u64) -> Option<bool> {
-        if self.state == SessionState::Idle {
-            self.state = SessionState::Working;
+        match self.state {
+            SessionState::Idle => {
+                self.state = SessionState::Working;
+                self.woken = true;
+            }
+            // Past a notification, or a question answered in the terminal, its
+            // work is the conversation's again; the caller holds a card still waiting.
+            SessionState::WaitingInput | SessionState::WaitingApproval => {
+                self.state = SessionState::Working;
+            }
+            _ => {}
         }
         match &ev.kind {
             EventKind::PreToolUse if ev.is_question() => None,
@@ -252,14 +280,38 @@ impl Session {
                     h.finished_ms.get_or_insert(now_ms);
                     h.doing = None;
                 }
-                // The last one done, a conversation that stopped is done: it alone tells.
-                if self.stopped && self.working_helpers() == 0 {
-                    self.done(now_ms);
+                if self.working_helpers() == 0 {
+                    // The last one done, a conversation that stopped is done: it alone tells.
+                    if self.stopped {
+                        self.done(now_ms);
+                    } else if self.woken {
+                        self.woken = false;
+                        self.state = SessionState::Idle;
+                    }
                 }
                 Some(true)
             }
             // Anything else of its own only bumps liveness.
             _ => Some(false),
+        }
+    }
+
+    /// What still works as it stops, as Claude Code says (#257): a helper it
+    /// does not name stopped without a word, as at an interrupt, and goes; one
+    /// not seen yet (Ferlo opened since) is added.
+    fn at_stop(&mut self, at_work: &[AtWork], now_ms: u64) {
+        self.helpers
+            .retain(|h| h.finished_ms.is_some() || at_work.iter().any(|task| task.id == h.id));
+        for task in at_work {
+            let Some(name) = &task.helper else { continue };
+            if self.helpers.iter().any(|h| h.id == task.id) {
+                continue;
+            }
+            let of = HelperRef {
+                id: task.id.clone(),
+                name: name.clone(),
+            };
+            self.add_helper(&of, task.asked.clone(), now_ms);
         }
     }
 
@@ -326,7 +378,11 @@ impl SessionBoard {
             .or_insert_with(|| Session::new(key, now_ms));
         session.last_event_ms = now_ms;
         if let Some(cwd) = &ev.cwd {
-            session.cwd = Some(cwd.clone());
+            // A helper may work in a worktree of its own: the conversation's
+            // folder is its own events' (#257).
+            if ev.helper.is_none() || session.cwd.is_none() {
+                session.cwd = Some(cwd.clone());
+            }
         }
         if let Some(request) = &ev.request {
             session.request = Some(request.clone());
@@ -335,6 +391,8 @@ impl SessionBoard {
             if let Some(changed) = session.apply_helper(ev, of, now_ms) {
                 return changed;
             }
+        } else {
+            session.woken = false;
         }
 
         match &ev.kind {
@@ -378,6 +436,14 @@ impl SessionBoard {
                 if let Some((path, stat)) = edit_stat(ev) {
                     session.record_change(path, stat);
                 }
+                // A call that failed before its helper started asked nobody anything.
+                if ev.kind == EventKind::PostToolUseFailure {
+                    if let Some(call) = helper_call(ev) {
+                        if let Some(i) = session.called.iter().position(|c| *c == call) {
+                            session.called.remove(i);
+                        }
+                    }
+                }
             }
             EventKind::PermissionRequest => {
                 session.state = SessionState::WaitingApproval;
@@ -391,15 +457,10 @@ impl SessionBoard {
                 }
             }
             EventKind::Stop => {
-                // Claude Code says which helpers still work (#257): one it does
-                // not name stopped without a word, as at an interrupt, and goes.
                 if let Some(at_work) = &ev.at_work {
-                    session
-                        .helpers
-                        .retain(|h| h.finished_ms.is_some() || at_work.contains(&h.id));
+                    session.at_stop(at_work, now_ms);
                 }
                 if ev.at_work.is_some() && session.working_helpers() > 0 {
-                    // Not done yet: it waits on them.
                     session.state = SessionState::Working;
                     session.stopped = true;
                     session.current = None;
@@ -521,8 +582,7 @@ fn helper_call(ev: &HookEvent) -> Option<(String, String)> {
         .filter(|k| !k.is_empty())
         .unwrap_or(DEFAULT_HELPER);
     // Cut as the helper's own name is, so the two still match.
-    let kind = truncate(kind, crate::event::MAX_HELPER_NAME);
-    Some((kind, truncate(asked, 120)))
+    Some((truncate(kind, MAX_HELPER_NAME), truncate(asked, MAX_ASKED)))
 }
 
 /// Extract (path, diff stat) from an Edit/Write PostToolUse.
@@ -981,6 +1041,154 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_ferlo_has_not_seen_still_holds_the_conversation() {
+        let mut board = SessionBoard::new();
+        let tasks = r#","background_tasks":[{"id":"p1","type":"subagent","agent_type":"Plan","description":"Plan the fix"},{"id":"b1","type":"shell","description":"npm run dev"}]"#;
+        on(&mut board, 1, "Stop", None, tasks);
+        let s = board.snapshot()[0];
+        assert_eq!((s.state, s.stopped), (SessionState::Working, true));
+        let added = Helper {
+            id: "p1".into(),
+            name: "Plan".into(),
+            asked: Some("Plan the fix".into()),
+            doing: None,
+            started_ms: 1,
+            finished_ms: None,
+        };
+        // A shell at work is not a helper: nothing waits on it.
+        assert_eq!(s.helpers, vec![added]);
+        on(&mut board, 2, "SubagentStop", Some(("p1", "Plan")), "");
+        assert_eq!(board.snapshot()[0].state, SessionState::Finished);
+    }
+
+    #[test]
+    fn a_conversation_woken_by_its_helpers_alone_is_idle_again_after_them() {
+        let mut board = SessionBoard::new();
+        on(&mut board, 1, "SubagentStart", Some(("h1", "Explore")), "");
+        assert_eq!(board.snapshot()[0].state, SessionState::Working);
+        // Not seen to stop: not done, and no receipt.
+        on(&mut board, 2, "SubagentStop", Some(("h1", "Explore")), "");
+        let s = board.snapshot()[0];
+        assert_eq!((s.state, s.receipt.is_none()), (SessionState::Idle, true));
+        // Once the conversation itself shows, its own events say how it is.
+        on(&mut board, 3, "SubagentStart", Some(("h2", "Explore")), "");
+        on(&mut board, 4, "PostToolUse", None, r#","tool_name":"Read""#);
+        on(&mut board, 5, "SubagentStop", Some(("h2", "Explore")), "");
+        assert_eq!(board.snapshot()[0].state, SessionState::Working);
+    }
+
+    #[test]
+    fn a_helper_at_work_again_takes_the_conversation_past_its_wait() {
+        let mut board = SessionBoard::new();
+        on(&mut board, 1, "UserPromptSubmit", None, r#","prompt":"go""#);
+        let explore = Some(("e1", "Explore"));
+        on(&mut board, 2, "SubagentStart", explore, "");
+        let note = r#","message":"Claude needs your permission to use Bash""#;
+        on(&mut board, 3, "Notification", explore, note);
+        assert_eq!(board.snapshot()[0].state, SessionState::WaitingInput);
+        // Answered in the terminal: it runs on.
+        on(
+            &mut board,
+            4,
+            "PostToolUse",
+            explore,
+            r#","tool_name":"Bash""#,
+        );
+        assert_eq!(board.snapshot()[0].state, SessionState::Working);
+        on(
+            &mut board,
+            5,
+            "PreToolUse",
+            explore,
+            r#","tool_name":"AskUserQuestion""#,
+        );
+        on(
+            &mut board,
+            6,
+            "PreToolUse",
+            explore,
+            r#","tool_name":"Read""#,
+        );
+        assert_eq!(board.snapshot()[0].state, SessionState::Working);
+    }
+
+    #[test]
+    fn a_late_event_of_a_helper_swept_at_a_stop_does_not_bring_it_back() {
+        let mut board = SessionBoard::new();
+        on(&mut board, 1, "SubagentStart", Some(("h1", "Explore")), "");
+        on(&mut board, 2, "SubagentStart", Some(("h2", "Plan")), "");
+        on(
+            &mut board,
+            3,
+            "Stop",
+            None,
+            r#","background_tasks":[{"id":"h2","type":"subagent"}]"#,
+        );
+        on(
+            &mut board,
+            4,
+            "PostToolUse",
+            Some(("h1", "Explore")),
+            r#","tool_name":"Read""#,
+        );
+        let ids: Vec<_> = board.snapshot()[0]
+            .helpers
+            .iter()
+            .map(|h| h.id.clone())
+            .collect();
+        assert_eq!(ids, ["h2"]);
+        on(&mut board, 5, "SubagentStop", Some(("h2", "Plan")), "");
+        assert_eq!(board.snapshot()[0].state, SessionState::Finished);
+    }
+
+    #[test]
+    fn a_call_that_failed_gives_what_it_asked_to_nobody() {
+        let mut board = SessionBoard::new();
+        let failed = r#","tool_name":"Agent","tool_input":{"description":"Delete the logs","subagent_type":"Explore"}"#;
+        call(
+            &mut board,
+            1,
+            r#"{"description":"Delete the logs","subagent_type":"Explore"}"#,
+        );
+        on(&mut board, 2, "PostToolUseFailure", None, failed);
+        call(
+            &mut board,
+            3,
+            r#"{"description":"Find the tests","subagent_type":"Explore"}"#,
+        );
+        on(&mut board, 4, "SubagentStart", Some(("e1", "Explore")), "");
+        let asked = board.snapshot()[0].helpers[0].asked.clone();
+        assert_eq!(asked.as_deref(), Some("Find the tests"));
+    }
+
+    #[test]
+    fn the_conversations_folder_is_its_own_not_its_helpers() {
+        let mut board = SessionBoard::new();
+        let worktree = r#","cwd":"/worktrees/explore""#;
+        // Seen first through a helper, it takes that folder until its own events come.
+        on(
+            &mut board,
+            1,
+            "SubagentStart",
+            Some(("e1", "Explore")),
+            worktree,
+        );
+        assert_eq!(
+            board.snapshot()[0].cwd.as_deref(),
+            Some("/worktrees/explore")
+        );
+        on(&mut board, 2, "PostToolUse", None, r#","cwd":"/repo/api""#);
+        on(
+            &mut board,
+            3,
+            "PreToolUse",
+            Some(("e1", "Explore")),
+            worktree,
+        );
+        assert_eq!(board.snapshot()[0].cwd.as_deref(), Some("/repo/api"));
+    }
+
+    #[test]
     fn what_a_helper_asks_of_the_user_is_the_conversations() {
         let mut board = SessionBoard::new();
         on(&mut board, 1, "SessionStart", None, "");
@@ -1001,7 +1209,7 @@ mod tests {
             r#","tool_name":"AskUserQuestion""#,
         );
         assert_eq!(board.snapshot()[0].state, SessionState::WaitingApproval);
-        // Another helper at work leaves the card where it is.
+        // Another helper at work: the app holds the card that still waits.
         on(
             &mut board,
             5,
@@ -1009,6 +1217,8 @@ mod tests {
             Some(("p2", "Plan")),
             r#","tool_name":"Grep""#,
         );
+        let key = board.snapshot()[0].key.clone();
+        assert!(board.hold_waiting(&key));
         assert_eq!(board.snapshot()[0].state, SessionState::WaitingApproval);
     }
 

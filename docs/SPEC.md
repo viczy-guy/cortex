@@ -365,19 +365,25 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
 - A helper's events are its own line, never the conversation's steps or its
   current tool: it starts, runs a tool (its "doing"), stops. What it changes
   counts in the request's receipt; a card, a question or a notification it
-  raises is the conversation's, as before. Its work wakes an idle
-  conversation.
+  raises is the conversation's, as before, and its work past one answered in
+  the terminal is the conversation's work again. Its work wakes an idle
+  conversation; woken by its helpers alone, the conversation is idle again
+  once they are done (whether it is done itself is not known). The
+  conversation's folder is its own events' (a helper may work in a worktree
+  of its own).
 - What it was asked is the `description` of the `Agent` call (`Task` before
   2.1) that started it: each goes to the next helper of its kind
   (`subagent_type`, else `general-purpose`) to start. A helper first seen
-  after it started (Ferlo opened since) has none. A new prompt drops the
-  calls that never started.
+  after it started (Ferlo opened since) has none. A call that fails, and a
+  new prompt, drop the calls that never started.
 - A `Stop` while helpers work does not finish the conversation: it waits on
   them ("waiting on 2 helpers"), and is done, with one notice, as the last
   one stops. The `Stop` names what still works (`background_tasks`, by id): a
   helper it does not name stopped without a word, as at an interrupt, and
-  goes. A Claude Code that does not send `background_tasks` is done at its
-  `Stop`, as before.
+  goes, and a late event of it does not bring it back; a helper it names
+  that Ferlo has not seen (opened since) is added, with its kind and what it
+  was asked. Other work at it (a shell, a monitor) is not waited on. A Claude Code that does not send `background_tasks` is
+  done at its `Stop`, as before.
 - A helper that stopped shows ✓ for 1 min, then goes. 24 helpers per
   conversation at most: the oldest done makes room; with all at work, a new
   one is not kept.
