@@ -19,6 +19,8 @@ interface Step {
   login: string;
   url: string;
   id: string;
+  /** Closed with Cancel or Esc, its words wait for the next question; they leave with the request. */
+  open: boolean;
   sending: boolean;
   done: boolean;
   error: string | null;
@@ -26,7 +28,7 @@ interface Step {
   focus: boolean;
 }
 
-/** By account and pull request (`stepKey`): the question open, on its way, or what came of it. */
+/** By account and pull request (`stepKey`): the question open or closed, on its way, or what came of it. */
 const steps = new Map<string, Step>();
 /** The deck's line opened in place, as its own box (#91). */
 let openRow: string | null = null;
@@ -43,10 +45,11 @@ export function setReviewHooks(rerender: () => void, pin: () => void): void {
 
 /**
  * GitHub's answer came, by account: the review requests each shown one
- * read, by address, with GitHub's id for each. A question, or a review
- * sent, leaves with its words once its account's answer no longer has that
- * pull request (answered here or on GitHub, or another one at its address);
- * while that account has no answer (it failed, it is hidden), it waits.
+ * read, by address, with GitHub's id for each. A question, open or closed,
+ * or a review sent, leaves with its words once its account's answer no
+ * longer has that pull request (answered here or on GitHub, or another one
+ * at its address); while that account has no answer (it failed, it is
+ * hidden), it waits.
  */
 export function keepReviews(asked: ReadonlyMap<string, ReadonlyMap<string, string>>): void {
   for (const [key, step] of steps) {
@@ -58,8 +61,8 @@ export function keepReviews(asked: ReadonlyMap<string, ReadonlyMap<string, strin
   if (openRow !== null && ![...asked.values()].some((urls) => urls.has(openRow ?? ""))) openRow = null;
 }
 
-/** Another account shown for the same request never takes over a question, nor its words. */
-const stepKey = (login: string, url: string): string => `${login.toLowerCase()} ${url}`;
+/** Another account shown for the same request, or another pull request at its address, never takes over a question, nor its words. */
+const stepKey = (login: string, url: string, id: string): string => `${login.toLowerCase()} ${url} ${id}`;
 const fieldKey = (key: string): string => `changes:${key}`;
 
 /** The deck's line for `url`: opened in place, or closed again. */
@@ -73,8 +76,9 @@ export const rowOpen = (url: string): boolean => openRow === url;
 
 /** Approve… and Request changes…, as `login`, for the box's buttons. */
 export function verdictButtons(pull: PullRequest, login: string): HTMLElement[] {
+  const id = pull.node_id ?? "";
   const ask = (verdict: Verdict): void => {
-    steps.set(stepKey(login, pull.url), { verdict, login, url: pull.url, id: pull.node_id ?? "", sending: false, done: false, error: null, focus: verdict === "request_changes" });
+    steps.set(stepKey(login, pull.url, id), { verdict, login, url: pull.url, id, open: true, sending: false, done: false, error: null, focus: verdict === "request_changes" });
     keepOpen();
     redraw();
   };
@@ -87,10 +91,9 @@ export function verdictButtons(pull: PullRequest, login: string): HTMLElement[] 
 
 /** Below the ticket once one was clicked, as `login`: the question, or what came of it; none before. */
 export function verdictPanel(pull: PullRequest, login: string): HTMLElement | null {
-  const key = stepKey(login, pull.url);
+  const key = stepKey(login, pull.url, pull.node_id ?? "");
   const step = steps.get(key);
-  // Another pull request at its address is not the one asked about.
-  if (!step || step.id !== (pull.node_id ?? "")) return null;
+  if (!step?.open) return null;
   const changes = step.verdict === "request_changes";
   if (step.done) return el("p", "box-done", t(changes ? "review.changed" : "review.approved", pull.number));
   const panel = el("div", "box-confirm");
@@ -99,7 +102,7 @@ export function verdictPanel(pull: PullRequest, login: string): HTMLElement | nu
   panel.append(el("b", undefined, question));
   if (!changes) for (const care of cares(pull)) panel.append(el("p", care.kind === "destroys" || care.kind === "replaces" ? "box-warn box-warn--hot" : "box-warn", careText(care)));
   const cancel = (): void => {
-    steps.delete(key);
+    step.open = false;
     redraw();
   };
   const go = button(changes ? "btn-neutral" : "btn-allow", t(step.sending ? "review.sending" : changes ? "review.doChanges" : "review.doApprove"), () => void send(key));
@@ -151,7 +154,7 @@ function careText(care: Care): string {
 
 async function send(key: string): Promise<void> {
   const step = steps.get(key);
-  if (!step || step.sending || step.done) return;
+  if (!step?.open || step.sending || step.done) return;
   const changes = step.verdict === "request_changes";
   const text = changes ? fieldText(fieldKey(key)) : "";
   if (changes && text.trim() === "") return;
