@@ -10,6 +10,8 @@ import { button, el } from "../shared/dom";
 import {
   api,
   AWAY_EVENT,
+  REPLY_EVENT,
+  type ReplyTurn,
   HOOKS_EVENT,
   GAZE_EVENT,
   type Gaze,
@@ -58,7 +60,7 @@ import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { keepReviews, setReviewHooks } from "./github/approve";
-import { heldReplies, keepReplies, setReplyHooks } from "./github/reply";
+import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./github/reply";
 import { photoKey, setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -268,8 +270,6 @@ function allGithubNotices(): ViewNotice[] {
     // Where its box stood (githubNow is still the last list): its Undo stays under the pointer.
     const was = githubNow.findIndex((n) => n.key === view.key);
     const at = was >= 0 ? was : githubNow.findIndex((n) => n.key === `github:${notice.key}`);
-    // A box cleared while its reply waited stays cleared, once kept.
-    if (was < 0 && seenNotices.has(`github:${notice.key}`)) seenNotices.add(view.key);
     views.splice(at < 0 ? views.length : Math.min(at, views.length), 0, view);
   }
   return views;
@@ -569,7 +569,10 @@ function acknowledge(): void {
   for (const session of snapshot.sessions) seen.set(sessionKey(session), session.last_event_ms);
   unseen.clear();
   requestNotices.clear();
-  for (const notice of githubNow) seenNotices.add(notice.key);
+  for (const notice of githubNow) {
+    seenNotices.add(notice.key);
+    if (notice.github?.reply) letGo(notice.github);
+  }
   // A click closes the groups too (#258).
   quiet();
   unlooked.clear();
@@ -673,6 +676,7 @@ function actOn(notice: ViewNotice): void {
   }
   if (notice.url) {
     seenNotices.add(notice.key);
+    if (notice.github?.reply) letGo(notice.github);
     arrived.delete(notice.key);
     void api.openUrl(notice.url).catch(() => { /* The notice is cleared either way. */ });
     render();
@@ -1885,6 +1889,7 @@ async function start(): Promise<void> {
   listenForDrags();
   listenForResizes();
   let awayChanged = false;
+  await listen<ReplyTurn>(REPLY_EVENT, ({ payload }) => replyTurn(payload));
   await listen<boolean>(AWAY_EVENT, ({ payload }) => {
     awayChanged = true;
     away = payload;

@@ -9,7 +9,7 @@
 
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
-import { api, type GithubNotice } from "../../shared/ipc";
+import { api, type GithubNotice, type ReplyTurn } from "../../shared/ipc";
 import { dropField, fieldText, textField } from "../notices/field";
 
 interface Step {
@@ -21,9 +21,10 @@ interface Step {
   open: boolean;
   /** Written; in its 5 s to undo; on its way; sent. */
   phase: "edit" | "waiting" | "sending" | "done";
-  /** While waiting or sending: what Rust knows it by, and when it goes. */
+  /** While waiting or sending: what Rust knows it by, when it goes, and whether Rust holds it (Undo). */
   ticket: number;
   until: number;
+  undoable: boolean;
   error: string | null;
   /** Its field takes the keys once drawn: your click opened it. */
   focus: boolean;
@@ -42,7 +43,7 @@ let keepOpen = (): void => undefined;
 let nextTicket = Date.now();
 let countdown: number | undefined;
 
-/** As Rust checks the words (`cortex_core::suggestion::MAX_TEXT`), its time to undo (`UNDO_MS`), and says it was undone. */
+/** As Rust checks the words (`cortex_core::suggestion::MAX_TEXT`), its time to undo (`UNDO_MS`, until Rust tells), and says it was undone. */
 const MAX_WORDS = 2000;
 const UNDO_MS = 5000;
 const UNDONE = "The reply was undone.";
@@ -79,6 +80,30 @@ export function keepReplies(read: ReadonlyMap<string, ReadonlyMap<string, string
   }
 }
 
+/**
+ * Rust holds a reply (Undo is open, for `left_ms`), or it is past its time
+ * (Undo is too late): only Rust's word moves a box on, never its countdown.
+ */
+export function replyTurn(told: ReplyTurn): void {
+  const step = [...steps.values()].find((s) => s.ticket === told.ticket && s.phase === "waiting");
+  if (!step) return;
+  if (told.phase === "held") Object.assign(step, { undoable: true, until: Date.now() + told.left_ms });
+  else Object.assign(step, { phase: "sending", undoable: false });
+  redraw();
+}
+
+/** Its box went (Open, Clear all, a click on the island): a reply in its 5 s still goes; a box kept for it goes, with its words. */
+export function letGo(notice: GithubNotice): void {
+  for (const [key, step] of steps) {
+    if (step.key !== notice.key || step.url !== notice.url) continue;
+    step.open = false;
+    if (step.held) {
+      steps.delete(key);
+      dropField(fieldKey(key));
+    }
+  }
+}
+
 /** The boxes of replies sent whose notice GitHub's answer moved on, drawn as they were sent, with the account each goes as. */
 export function heldReplies(): { login: string; notice: GithubNotice }[] {
   const now = Date.now();
@@ -93,7 +118,7 @@ export function replyButton(notice: GithubNotice, login: string): HTMLElement {
     const key = stepKey(login, notice.key, notice.url);
     const step = steps.get(key);
     if (step) Object.assign(step, { open: true, focus: true });
-    else steps.set(key, { login, key: notice.key, url: notice.url, open: true, phase: "edit", ticket: 0, until: 0, error: null, focus: true, sent: null, held: false, doneAt: 0 });
+    else steps.set(key, { login, key: notice.key, url: notice.url, open: true, phase: "edit", ticket: 0, until: 0, undoable: false, error: null, focus: true, sent: null, held: false, doneAt: 0 });
     keepOpen();
     redraw();
   });
@@ -125,7 +150,10 @@ export function replyPanel(notice: GithubNotice, login: string, open: (url: stri
     const left = el("span", "box-left", goesIn(step.until));
     left.dataset.until = String(step.until);
     left.setAttribute("aria-hidden", "true");
-    line.append(named(button("btn-text box-inline", t("reply.undo"), () => undo(key))), left);
+    const undoButton = button("btn-text box-inline", t("reply.undo"), () => undo(key));
+    // Offered once Rust holds it: an undo before then would find nothing.
+    undoButton.disabled = !step.undoable;
+    line.append(named(undoButton), left);
     tick();
     return line;
   }
@@ -208,32 +236,28 @@ async function sendReply(key: string, notice: GithubNotice): Promise<void> {
   const text = fieldText(fieldKey(key));
   if (text.trim() === "") return;
   const ticket = ++nextTicket;
-  Object.assign(step, { phase: "waiting", ticket, until: Date.now() + UNDO_MS, error: null, sent: notice });
-  // Then it is on its way: Undo is too late.
-  window.setTimeout(() => {
-    if (step.ticket !== ticket || step.phase !== "waiting") return;
-    step.phase = "sending";
-    redraw();
-  }, UNDO_MS);
+  Object.assign(step, { phase: "waiting", ticket, until: Date.now() + UNDO_MS, undoable: false, error: null, sent: notice });
   redraw();
   try {
     await api.githubReply(step.login, step.key, step.url, text, ticket);
     Object.assign(step, { phase: "done", doneAt: Date.now() });
     if (steps.get(key) === step) dropField(fieldKey(key));
+    // A box kept for it says "Replied ✓" a while, even with no redraw meanwhile.
+    window.setTimeout(redraw, KEPT_MS);
   } catch (error) {
     // The words stay in their field, to send again or copy. Undone: without
     // an error, and with the keys, which Undo's click asked for.
     const undone = String(error) === UNDONE;
     Object.assign(step, { phase: "edit", error: undone ? null : String(error), focus: undone });
   }
-  step.ticket = 0;
+  Object.assign(step, { ticket: 0, undoable: false });
   redraw();
   // That draw only: a later opening of the island never takes the keys (ADR 0006).
   step.focus = false;
 }
 
-/** Undo, in its 5 s: Rust keeps the reply from going, and its own answer brings the words back. Too late, it says what came of it. */
+/** Undo, while Rust holds it: the reply never goes, and its own answer brings the words back. Too late, it says what came of it. */
 function undo(key: string): void {
   const step = steps.get(key);
-  if (step?.phase === "waiting") void api.githubReplyUndo(step.ticket).catch(() => false);
+  if (step?.phase === "waiting" && step.undoable) void api.githubReplyUndo(step.ticket).catch(() => false);
 }

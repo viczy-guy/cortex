@@ -23,8 +23,9 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    with `textContent` (the island already answers the agents' permission
    cards). A reply is held 5 seconds after its click, to be undone, in place
    of a question (the maintainer's choice, #261): the click's own command
-   holds it in Rust, and a second command only undoes it, even one that
-   reaches Rust before the reply (the two calls can cross): it then never goes.
+   holds it in Rust and tells the island when Undo opens and when it is too
+   late (the island's countdown only shows it); a second command only undoes
+   it, while held.
 2. **The place is fixed in Rust.** A suggestion goes only to
    `viczy-guy/cortex` (`cortex_core::suggestion::REPO`). The page sends what
    it is (one of three kinds), the text and the account; never a repository
@@ -61,9 +62,9 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    the query.
 5. **One at a time.** A second click while one is on its way is refused:
    one suggestion, and one write from the island (replies wait their 5
-   seconds side by side, 16 at most until written; then they write in the
-   order they went, and wait for a review's write rather than fail, as they
-   were told sent).
+   seconds side by side, 16 at most until written; then they write one at a
+   time, and wait for a review's write rather than fail, as they were told
+   sent).
 6. **Without an account,** the browser opens GitHub's own form, filled in,
    and the user sends it there; or the text is copied, to send another way.
 7. **What Ferlo cannot set, a workflow sets.** People outside the project
@@ -95,6 +96,6 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
   words with the old one. Once sent, its box stays as it was, where it
   stood, when GitHub's next answer moves the notice on: Undo, the words of a
   send that failed, and "Replied ✓" are never lost with it, and it still
-  opens its comment (Rust remembers the last 32 replied to). An account
-  hidden meanwhile takes its boxes away, kept ones too, and a reply not
-  yet on its way is not written.
+  opens its comment (Rust remembers the 32 replied to last). A reply is
+  written only while its account is shown: hidden by then, it fails, and its
+  box comes back with the account.

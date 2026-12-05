@@ -10,20 +10,21 @@ use cortex_core::{
     reply::{self, Place},
     suggestion::clean_text,
 };
+use serde::Serialize;
 use std::{
     collections::{BTreeMap, VecDeque},
     path::Path,
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// The time to undo a reply, from its click (#261): the maintainer's
 /// choice over a question, which for a short text is in the way.
 const UNDO_MS: u64 = 5_000;
 
-/// Replies Rust heard of, by the island's ticket, from the click until they
-/// went or failed; and undos that came before their reply.
+/// Replies Rust holds, by the island's ticket, from their check until they
+/// went or failed.
 static TICKETS: Mutex<BTreeMap<u64, Turn>> = Mutex::new(BTreeMap::new());
 
 /// Where a reply is.
@@ -31,25 +32,36 @@ static TICKETS: Mutex<BTreeMap<u64, Turn>> = Mutex::new(BTreeMap::new());
 enum Turn {
     /// In its time to undo.
     Held,
-    /// Undone in it, or before Rust heard of it: it never goes.
+    /// Undone in it: it never goes.
     Undone,
-    /// Past it: in the queue, or on its way.
+    /// Past it: waiting its turn, or on its way.
     Going,
 }
 
-/// Replies told "sent" write one at a time, in the order they went.
+/// Replies past their time to undo write one at a time.
 static QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Tells the island where a reply is: Undo is open from `held` (for
+/// `left_ms`), and too late from `sending`. Its own clock only counts down.
+pub const REPLY_EVENT: &str = "cortex://reply";
+
+#[derive(Clone, Serialize)]
+struct Told {
+    ticket: u64,
+    phase: &'static str,
+    left_ms: u64,
+}
 
 /// How long the reply at the head of the queue waits for a review's write
 /// before it: three `gh` calls at most, each with its timeout.
 const TURN: Duration = Duration::from_secs(90);
 
-/// Replies at once, at most, from the click until written: each is a click
-/// with words. Undos kept for replies yet to come, at most `4 *` it.
+/// Replies at once, at most, from their check until written: each is a
+/// click with words.
 const MAX_HELD: usize = 16;
 
-/// The comments replied to, newest last: their boxes open them even once
-/// GitHub's answer has them no more (`open_url`).
+/// The comments replied to lately, the latest last: their boxes open them
+/// even once GitHub's answer has them no more (`open_url`).
 static REPLIED: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 const MAX_REPLIED: usize = 32;
 
@@ -69,8 +81,6 @@ pub async fn github_reply(
     text: String,
     ticket: u64,
 ) -> Result<(), String> {
-    // Heard of first, before anything else: an undo from now on counts.
-    let held = Held::start(ticket)?;
     let body = clean_text(&text).map_err(|e| e.to_string())?;
     // Only beside a comment Ferlo read for this account, the one the box
     // showed: never a place the page made up. Fixed at the click, so a newer
@@ -79,31 +89,45 @@ pub async fn github_reply(
         .state::<GithubState>()
         .reply_place(&login, &key, &url)
         .ok_or(GONE)?;
+    let held = Held::start(ticket)?;
     remember(&url);
+    tell(&app, ticket, "held", UNDO_MS);
     if !held.wait(UNDO_MS).await {
         return Err(UNDONE.into());
     }
-    let _turn = QUEUE.lock().await;
-    tauri::async_runtime::spawn_blocking(move || write(&app, &login, &body, &place))
-        .await
-        .map_err(|e| e.to_string())?
+    tell(&app, ticket, "sending", 0);
+    let turn = QUEUE.lock().await;
+    // The write keeps its turn and its place in `MAX_HELD` until it ends.
+    tauri::async_runtime::spawn_blocking(move || {
+        let _held = held;
+        let _turn = turn;
+        write(&app, &login, &body, &place)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-/// Undoes the reply with this ticket, even one Rust has not heard of yet:
-/// whether it was in time. The reply's own answer says what came of it.
+fn tell(app: &AppHandle, ticket: u64, phase: &'static str, left_ms: u64) {
+    let told = Told {
+        ticket,
+        phase,
+        left_ms,
+    };
+    let _ = app.emit_to("island", REPLY_EVENT, told);
+}
+
+/// Undoes the reply with this ticket, held: whether it was in time. The
+/// island offers it only once told the reply is held.
 #[tauri::command]
 pub fn github_reply_undo(ticket: u64) -> bool {
     let mut tickets = tickets();
-    let in_time = match tickets.get(&ticket) {
-        Some(Turn::Going) => false,
-        Some(_) => true,
-        // Its reply, still on its way to Rust, finds it undone.
-        None => tickets.len() < 4 * MAX_HELD,
-    };
-    if in_time {
-        tickets.insert(ticket, Turn::Undone);
+    match tickets.get(&ticket) {
+        Some(Turn::Held | Turn::Undone) => {
+            tickets.insert(ticket, Turn::Undone);
+            true
+        }
+        _ => false,
     }
-    in_time
 }
 
 /// Whether a box sent a reply beside the comment at `url` (`open_url`).
@@ -118,12 +142,11 @@ pub(crate) fn replied_to(url: &str) -> bool {
 /// `url` came from Ferlo's read of the account: its box may open it later.
 fn remember(url: &str) {
     let mut replied = REPLIED.lock().unwrap_or_else(|e| e.into_inner());
-    if replied.iter().all(|known| known != url) {
-        if replied.len() >= MAX_REPLIED {
-            replied.pop_front();
-        }
-        replied.push_back(url.to_owned());
+    replied.retain(|known| known != url);
+    if replied.len() >= MAX_REPLIED {
+        replied.pop_front();
     }
+    replied.push_back(url.to_owned());
 }
 
 fn write(app: &AppHandle, login: &str, body: &str, place: &Place) -> Result<(), String> {
@@ -138,28 +161,18 @@ fn tickets() -> std::sync::MutexGuard<'static, BTreeMap<u64, Turn>> {
     TICKETS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A reply, by its ticket, from the moment Rust hears of it until it went
-/// or failed: it counts against `MAX_HELD` all that time.
+/// A reply, by its ticket, from its check until it went or failed: it
+/// counts against `MAX_HELD` all that time.
 struct Held(u64);
 
 impl Held {
     fn start(ticket: u64) -> Result<Self, String> {
         let mut tickets = tickets();
-        match tickets.get(&ticket) {
-            Some(Turn::Undone) => {
-                tickets.remove(&ticket);
-                return Err(UNDONE.into());
-            }
-            // The island never sends one twice.
-            Some(_) => return Err("unexpected reply ticket".into()),
-            None => {}
+        // The island never sends one twice.
+        if tickets.contains_key(&ticket) {
+            return Err("unexpected reply ticket".into());
         }
-        if tickets
-            .values()
-            .filter(|turn| **turn != Turn::Undone)
-            .count()
-            >= MAX_HELD
-        {
+        if tickets.len() >= MAX_HELD {
             return Err("Too many replies are waiting.".into());
         }
         tickets.insert(ticket, Turn::Held);
@@ -407,19 +420,19 @@ mod tests {
         });
         assert!(!goes && undone);
         drop(held);
-        // Undone before Rust heard of it: it never starts.
-        assert!(github_reply_undo(9_003));
-        assert_eq!(Held::start(9_003).err().as_deref(), Some(UNDONE));
+        // Undoing one Rust does not hold: nothing, and nothing kept for later.
+        assert!(!github_reply_undo(9_003));
+        drop(Held::start(9_003).unwrap());
         // A ticket in use is refused, even once past its time to undo.
         let held = Held::start(9_004).unwrap();
         assert!(run(&held, 0));
         assert!(Held::start(9_004).is_err());
         drop(held);
-        // So many at once, held or on their way, another is refused until one ends.
+        // So many at once, held, undone or on their way, another is refused until one ends.
         let many: Vec<Held> = (0..MAX_HELD as u64)
             .map(|n| Held::start(9_100 + n).unwrap())
             .collect();
-        assert!(run(&many[0], 0));
+        assert!(run(&many[0], 0) && github_reply_undo(9_101));
         assert!(Held::start(9_200).is_err());
         drop(many);
         assert!(Held::start(9_200).is_ok());
@@ -433,7 +446,10 @@ mod tests {
         for n in 0..=MAX_REPLIED {
             remember(&url(n));
         }
-        remember(&url(MAX_REPLIED));
-        assert!(!replied_to(&url(0)) && replied_to(&url(1)) && replied_to(&url(MAX_REPLIED)));
+        assert!(!replied_to(&url(0)) && replied_to(&url(1)));
+        // Replied to again, it is the latest: the oldest other goes first.
+        remember(&url(1));
+        remember(&url(MAX_REPLIED + 1));
+        assert!(replied_to(&url(1)) && !replied_to(&url(2)));
     }
 }
