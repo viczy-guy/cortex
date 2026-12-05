@@ -11,6 +11,7 @@ const COMMANDS: &[&str] = &[
     "github_sign_in",
     "github_install",
     "github_cancel_task",
+    "github_photos",
     "open_url",
     "snapshot",
     "island_fit",

@@ -17,6 +17,7 @@ pub mod github;
 pub mod hooks;
 pub mod look;
 pub mod notices;
+pub mod photos;
 pub mod placement;
 pub mod prefs;
 pub mod protocol;

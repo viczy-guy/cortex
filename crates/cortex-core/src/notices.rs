@@ -120,7 +120,8 @@ pub struct Notice {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<Plan>,
     /// Who did it, as GitHub names them: who mentioned or commented, asks
-    /// for changes, merged (#260).
+    /// for changes, merged (#260); who asks for a review (or opened the pull
+    /// request), the newest approver (#90).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
     /// Their words, on one line, cut.
@@ -300,6 +301,8 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
     for pull in &summary.review_requests {
         let who = pull.author.as_deref().unwrap_or("review");
         let mut notice = pr(NoticeKind::Review, "review", pull, who.into());
+        // Whose photo leads it (#90): who asks, or who opened it.
+        notice.by = pull.requested_by.clone().or_else(|| pull.author.clone());
         // A plan that destroys has its own notice; any other rides along.
         notice.plan = pull
             .plan
@@ -320,7 +323,8 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
                 number: pull.number,
                 title: short_title(&pull.title),
                 plan: None,
-                by: None,
+                // The newest approver, named and in the photo (#90).
+                by: pull.approved_by.first().cloned(),
                 quote: None,
                 at: None,
                 file: None,
@@ -1558,6 +1562,35 @@ mod tests {
         ] {
             assert!(!is_repo_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_review_and_an_approval_name_their_person_for_the_photo() {
+        let mut s = summary();
+        let mut asked = pull("o/r", 1);
+        asked.requested_by = Some("ana".into());
+        let by_a_team = pull("o/r", 2);
+        let mut approved = pull("o/r", 3);
+        approved.review = Review::Approved;
+        approved.approved_by = vec!["bruno".into(), "carla".into()];
+        let mut nameless = pull("o/r", 4);
+        nameless.review = Review::Approved;
+        s.review_requests = vec![asked, by_a_team];
+        s.mine = vec![approved, nameless];
+        let by: Vec<(NoticeKind, u64, Option<String>)> = notices(&s)
+            .into_iter()
+            .map(|n| (n.kind, n.number, n.by))
+            .collect();
+        assert_eq!(
+            by,
+            [
+                (NoticeKind::Review, 1, Some("ana".into())),
+                // Nobody named asking (a team's request): who opened it.
+                (NoticeKind::Review, 2, Some("pessoa-b".into())),
+                (NoticeKind::Approved, 3, Some("bruno".into())),
+                (NoticeKind::Approved, 4, None),
+            ]
+        );
     }
 
     fn keyed(key: &str) -> Notice {

@@ -10,6 +10,7 @@ import { fromRust, t } from "../../shared/i18n";
 import type { Checks, GithubNotice, PullRequest, Receipt, SessionView } from "../../shared/ipc";
 import { agentIcon, atlantisIcon, mergeIcon, prIcon } from "../notch";
 import { appliedLine, envTags, planChips, planCounts, sentence } from "../atlantis/plans";
+import { face } from "../github/faces";
 import { isReview, longestFirst, waited } from "../github/reviews";
 import { pullWhere, type ViewNotice } from "./notices";
 
@@ -121,7 +122,13 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       // Your words (#135), whole: in a box there is room for a second line.
       const words = el("div");
       words.append(el("p", "box-words", notice.say));
-      if (by.length > 0) words.append(el("div", "box-by", t("box.approvedBy", by.join(", "))));
+      if (by.length > 0) {
+        const line = el("div", "box-by");
+        const faces = el("span", "box-faces");
+        faces.append(...by.map((login) => face(login, "box-face box-face--small")));
+        line.append(faces, t("box.approvedBy", by.join(", ")));
+        words.append(line);
+      }
       const cel = el("div", "box-cel");
       cel.append(el("span", "box-disc", "✓"), words);
       const top = head(prIcon(), say, notice.detail, waited(pull?.approved_at));
@@ -157,6 +164,7 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
     case "merged_unapplied": {
       const merged = actions.pull(github.url, false);
       const top = head(prIcon(), notice.say, notice.detail, waited(github.at));
+      if (github.by) top.append(face(github.by, "box-face box-face--small"));
       const what = el("div");
       what.append(el("p", "box-words", merged?.title ?? github.title));
       const into = el("div", "box-by", merged?.base ? t("box.mergedInto", merged.base) : t("box.merged"));
@@ -176,14 +184,11 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
   }
 }
 
-/** Someone's words in a balloon, by their initial. */
+/** Someone's words in a balloon, by their photo (#90). */
 function bubble(by: string | undefined, words: string): HTMLElement {
   const node = el("div", "box-said");
   if (by) {
-    // shortcut: the initial stands for the person's photo until #90 brings it.
-    const face = el("span", "box-face", by.slice(0, 1));
-    face.title = by;
-    node.append(face);
+    node.append(face(by, "box-face"));
   }
   const balloon = el("div", "box-quote");
   balloon.append(el("q", undefined, words));
@@ -197,10 +202,7 @@ function ticket(github: GithubNotice, pull: PullRequest | undefined, notice: Vie
   const who = pull?.requested_by ?? pull?.author;
   const stub = el("span", "box-stub");
   if (who) {
-    // shortcut: the initial stands for the person's photo until #90 brings it.
-    const face = el("span", "box-face", who.slice(0, 1));
-    face.title = who;
-    stub.append(face);
+    stub.append(face(who, "box-face"));
   } else stub.append(prIcon());
   const body = el("div", "box-ticket-body");
   body.append(el("b", "box-title", pull?.title ?? github.title));

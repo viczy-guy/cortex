@@ -10,6 +10,7 @@ import { t } from "../../shared/i18n";
 import type { GithubNotice, Plan, PullRequest, SessionView } from "../../shared/ipc";
 import { agentIcon, agentName, atlantisIcon, prIcon, sessionKey, type Tone } from "../notch";
 import { planSay } from "../atlantis/plans";
+import { face } from "../github/faces";
 import { listed, words } from "../github/reviews";
 
 export interface ViewNotice {
@@ -197,11 +198,38 @@ export function sayLine(phrase: Phrase, pull: PullLookup): HTMLElement[] {
     const where = kind === "done" ? words([...new Set(phrase.notices.map((n) => n.detail).filter(Boolean))]) : listed(phrase.notices.map((n) => n.github?.number ?? 0));
     return [signs(phrase.notices), text(el("b", undefined, t(GROUPS[kind] ?? "group.done", phrase.notices.length)), where), go];
   }
-  // A review says who asks, a failure which pull request: GitHub's own facts.
+  // A review says who asks, an approval who gave it, a failure which pull
+  // request: GitHub's own facts.
   const github = first.github;
   const found = github && (github.kind === "review" || github.kind === "failed") ? pull(github.url, github.kind === "review") : undefined;
-  const say = github?.kind === "review" && found?.requested_by ? el("b", undefined, t("box.review", found.requested_by)) : bold(first);
-  return [signs([first]), text(say, found ? pullWhere(found) : first.detail), go];
+  const asks = github?.kind === "review" ? found?.requested_by : undefined;
+  const say = asks ? el("b", undefined, t("box.review", asks)) : github?.kind === "approved" && github.by ? el("b", undefined, t("box.approved", github.by, github.number)) : bold(first);
+  // A team's request names nobody who asks: the notice's own place names who opened it, whose photo leads.
+  const where = found && (github?.kind !== "review" || asks) ? pullWhere(found) : first.detail;
+  const who = facedBy(first, pull);
+  return [who ? photo(who) : signs([first]), text(say, where), go];
+}
+
+/** The kinds whose notice names a person (#90), who Rust says; Atlantis and the agents keep their signs. */
+const BY: ReadonlySet<GithubNotice["kind"]> = new Set(["review", "approved", "mention", "comment", "changes_requested", "merged", "merged_unapplied"]);
+
+/**
+ * Whose photo a one-notice line shows (#90): for a review, the person the
+ * line names from the pull request it found (of whichever account): who
+ * asks, or, for a team, who opened it; else who Rust says.
+ */
+export function facedBy(notice: ViewNotice, pull: PullLookup): string | undefined {
+  const github = notice.github;
+  if (!github || !BY.has(github.kind)) return undefined;
+  const found = github.kind === "review" ? pull(github.url, true) : undefined;
+  return (found ? (found.requested_by ?? found.author) : undefined) ?? github.by ?? undefined;
+}
+
+/** Their photo where the line's icon goes (#90): 14 pt, before the name. */
+function photo(login: string): HTMLElement {
+  const node = el("span", "say-sign");
+  node.append(face(login, "say-face"));
+  return node;
 }
 
 function text(say: HTMLElement, where: string): HTMLElement {

@@ -460,6 +460,8 @@ export const api = {
   /** The update screen only: install and restart; rejects with why it failed. */
   updatesInstall: () => invoke<void>("updates_install"),
   githubStatus: () => invoke<GithubStatus>("github_status"),
+  /** The people's photos as `data:` URLs, by login in lower case (#90). */
+  githubPhotos: () => invoke<Record<string, string>>("github_photos"),
   githubSetEnabled: (enabled: boolean) => invoke<void>("github_set_enabled", { enabled }),
   githubSetAccountShown: (login: string, shown: boolean) => invoke<void>("github_set_account_shown", { login, shown }),
   githubSignIn: () => invoke<void>("github_sign_in"),
@@ -773,6 +775,8 @@ export const GITHUB_CLI_URL = "https://cli.github.com/";
 /** Must match `release_notes_url` in cortex-core: `open_url` accepts only that page. */
 export const releaseNotesUrl = (version: string): string => `https://github.com/viczy-guy/cortex/releases/tag/v${version}`;
 export const GITHUB_EVENT = "cortex://github";
+/** Every photo, whenever one arrives (#90). */
+export const GITHUB_PHOTOS_EVENT = "cortex://github-photos";
 /** A status as drawn: `fetched_at_ms` changes on every check (5 s) but is never shown. */
 export const githubShown = (status: GithubStatus | null): string =>
   JSON.stringify(status, (key, value: unknown) => (key === "fetched_at_ms" ? undefined : value));
