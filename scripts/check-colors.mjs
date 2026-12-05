@@ -5,7 +5,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const TOKENS = join("src", "theme", "tokens.css");
-const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/g;
+// shortcut: named colors (`red`) pass; add them if one ever slips in.
+const LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi;
 
 const files = readdirSync("src", { recursive: true })
   .map((f) => join("src", f))
