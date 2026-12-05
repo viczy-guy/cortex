@@ -367,9 +367,10 @@ function updateTone(): void {
     let review = false;
     if (soundReady) {
       const now = Date.now();
+      const there = new Set(activeNotices().map((n) => n.key));
       for (const view of came) {
         unlooked.add(view.key);
-        const { state, joined } = arrive(arrivals, { key: view.key, tone: view.tone, kind: joinNotices ? joinKind(view) : null }, now);
+        const { state, joined } = arrive(arrivals, { key: view.key, tone: view.tone, kind: joinNotices ? joinKind(view) : null }, now, (key) => there.has(key));
         arrivals = state;
         // Joined, a new review still makes the count hop (#179), without a sound.
         if (isReview(view)) hopReviews = true;

@@ -233,4 +233,16 @@ const saying = (state) => state.saying?.entry.id ?? null;
   assert.deepEqual(t.saying.entry.many, ["r", "p", "x"]);
 }
 
+// What went meanwhile is not counted when the line starts again: a review
+// that went, a plan and an agent done are two phrases, not "2 new notices".
+{
+  let s = drawn(come(EMPTY, "x", "red", 0).state, 0);
+  s = come(s, "r", "blue", 100, "review").state;
+  s = come(s, "p", "atlantis", 200, "plan").state;
+  s = arrive(s, { key: "x", tone: "green", kind: "done" }, 300, (key) => key !== "r").state;
+  assert.equal(s.saying.entry.many, undefined);
+  assert.deepEqual(members(s, s.saying.entry), ["p"]);
+  assert.deepEqual(s.waiting.flatMap((e) => members(s, e)), ["x"]);
+}
+
 console.log("check-notices: ok");

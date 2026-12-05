@@ -80,8 +80,9 @@ export const members = (state: Arrivals, entry: Entry): string[] =>
  * kind (`joined`: it does not ring): the group's phrase, on screen, stays
  * for the new count to be read while nothing else waits; else the group
  * speaks again. Red and amber never join. Anything else waits its turn.
+ * `standing` tells the notices still there, as for `next`.
  */
-export function arrive(state: Arrivals, notice: Arrival, now: number): { state: Arrivals; joined: boolean } {
+export function arrive(state: Arrivals, notice: Arrival, now: number, standing: (key: string) => boolean = () => true): { state: Arrivals; joined: boolean } {
   const queued = (id: string): boolean => state.saying?.entry.id === id || state.waiting.some((entry) => entry.id === id);
   const kind = notice.kind !== null && !urgent(notice.tone) ? notice.kind : null;
   // A closed group goes once nothing waits to say it.
@@ -89,13 +90,14 @@ export function arrive(state: Arrivals, notice: Arrival, now: number): { state: 
   const open = kind === null ? undefined : kept.find((group) => group.kind === kind && now - group.at < GROUP_MS);
   // A notice that comes again (an agent that finished, then failed) is said
   // where it goes now: it leaves any other group and "4 new notices", and,
-  // going into a group, its own place; what is left with nothing to say goes.
+  // going into a group, its own place; what is left with nothing to say goes,
+  // as what went meanwhile.
   const others = (keys: string[]): string[] => keys.filter((key) => key !== notice.key);
   const groups = kept.map((group) => (group === open || !group.keys.includes(notice.key) ? group : { ...group, keys: others(group.keys) }));
   const rest = (entry: Entry): Entry[] => {
     if (kind !== null && entry.id === notice.key) return [];
     const left = entry.many ? { ...entry, many: others(entry.many) } : entry;
-    return members({ ...state, groups }, left).length > 0 ? [left] : [];
+    return members({ ...state, groups }, left).some(standing) ? [left] : [];
   };
   const [said] = state.saying ? rest(state.saying.entry) : [];
   const left: Arrivals = { saying: state.saying && said ? { ...state.saying, entry: said } : null, waiting: state.waiting.flatMap(rest), groups };
