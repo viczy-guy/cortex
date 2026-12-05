@@ -344,9 +344,9 @@ One pill per (`cortex_agent`, `session_id`). State machine:
 | `PermissionRequest` | `waiting_approval` while its card waits; `working` when an Always rule allows it |
 | `PostToolUse`, `PostToolUseFailure` | `working`; file edits record name and +N/−M |
 | `Notification` | `waiting_input` (message in ticker) |
-| `Stop` | `finished`; the pill is removed 5 s later unless another event comes |
+| `Stop` | `finished`; the pill is removed 5 s later unless another event comes. With helpers still at work, `working`, waiting on them (below) |
 | `StopFailure` | `error` |
-| `SubagentStart`, `SubagentStop` | a step in the ticker; state unchanged |
+| `SubagentStart`, `SubagentStop` | a helper starts and stops (below); without an `agent_id`, a step in the ticker; state unchanged |
 | `SessionEnd` | pill removed |
 | any other event | keeps the session alive; state unchanged |
 
@@ -355,13 +355,58 @@ the terminal (no card shown) does not change the pill.
 
 Sessions stale for 30 min with no events are garbage-collected.
 
+### Helpers (#257)
+
+Claude Code marks every event of a helper (a subagent: one of its own, like
+`Explore`, or one of the user's agents) with its `agent_id` and `agent_type`.
+Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
+`claude-code`):
+
+- A helper's events are its own line, never the conversation's steps or its
+  current tool: it starts, runs a tool (its "doing"), stops. What it changes
+  counts in the request's receipt; a card, a question or a notification it
+  raises is the conversation's, as before, and its own work past one
+  answered in the terminal is the conversation's work again; another
+  helper's work does not end that wait, nor the conversation's own. Its work wakes an idle
+  conversation; woken by its helpers alone, the conversation is idle again
+  once they are done, one first seen asking included (whether it is done
+  itself is not known). The
+  conversation's folder is its own events' (a helper may work in a worktree
+  of its own).
+- What it was asked is the `description` of the `Agent` call (`Task` before
+  2.1) that started it: each goes to the next helper of its kind
+  (`subagent_type`, else `general-purpose`) to start. A helper first seen
+  after it started (Ferlo opened since) has none. A call that fails, and a
+  new prompt, drop the calls that never started.
+- A `Stop` while helpers work does not finish the conversation: it waits on
+  them ("waiting on 2 helpers"), and is done, with one notice, as the last
+  one stops. The `Stop` names what still works (`background_tasks`, by id): a
+  helper it does not name stopped without a word, as at an interrupt, and
+  goes, and a late event of it, a notification too, is ignored (no helper
+  joins a conversation that stopped: the list is Claude Code's); a helper it names
+  that Ferlo has not seen (opened since) is added, with its kind and what it
+  was asked. Other work at it (a shell, a monitor) is not waited on. A Claude Code that does not send `background_tasks` is
+  done at its `Stop`, as before.
+- A helper that stopped shows ✓ for 1 min, then goes. 24 helpers per
+  conversation at most: the oldest done makes room; with all at work, a new
+  one is not kept.
+- The island: on the closed island (the ring look), the stickers of the
+  helpers at work stick to their agent's icon, three at most, then "+N". In
+  the Agents tab, under the conversation's row, "helpers", three stickers and
+  "2 working · 1 done"; a click opens the list: name, what it was asked, what
+  it runs now ("thinking…" between tools), and for how long. A sticker is the
+  mascot picked in Settings (its initial with none), small, in a color fixed
+  by the helper's name, never amber or red. No notice or sound per helper.
+
 ## Approvals
 
 - A `PermissionRequest` shows a card: who asks and for what, in words
   ("Claude Code wants to run a command", the tool's name beside it), the
   folder ("in the folder api" · "Answer in terminal"), the detail (command /
   file path / notebook path / URL), and **Always** on the left, **Deny** and
-  **Allow** on the right, Allow the only filled button.
+  **Allow** on the right, Allow the only filled button. A helper's (#257)
+  says which, with its sticker ("Explore (helper) wants to run a command",
+  "for the conversation in api").
 - A risk shows only as a fact, never a guess from the command's text: "outside
   the project folder" when the path of a file tool (Read, Edit, MultiEdit,
   Write, NotebookEdit; Grep and Glob's folder), as written (a relative one
@@ -414,6 +459,7 @@ or multi-select, up to 4 questions, 8 options each). A lone single-choice
 question is answered by one click; otherwise "Send answer" enables once every
 question has a choice. Answers are validated in Rust against the card's own
 options before anything is sent. "Answer in terminal" returns no decision.
+A helper's question (#257) names it beside the title ("Explore (helper)").
 
 The question texts and option labels are the keys of the answer, so a card
 appears only when it can show every question whole: at most 1000 characters

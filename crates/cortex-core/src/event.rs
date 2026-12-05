@@ -6,6 +6,7 @@
 //! event names are preserved as [`EventKind::Other`] so a newer agent cannot
 //! crash an older Cortex.
 
+use crate::session::truncate;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -102,7 +103,44 @@ pub struct HookEvent {
     /// as the relay of a run Ferlo started marks it. Only a well-formed id is
     /// kept; the app then honors only the ids it started itself.
     pub request: Option<String>,
+    /// The helper that did it (#257): Claude Code marks each event of a
+    /// subagent with its `agent_id` and `agent_type`; the conversation's own
+    /// events carry no `agent_id`.
+    pub helper: Option<HelperRef>,
+    /// What a `Stop` leaves at work (#257): Claude Code's `background_tasks`.
+    /// `None` from one that does not say.
+    pub at_work: Option<Vec<AtWork>>,
 }
+
+/// A task a `Stop` leaves at work (#257).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AtWork {
+    /// A helper's is its `agent_id`.
+    pub id: String,
+    /// A helper's kind (a task of `type` "subagent"); `None` for other work,
+    /// a shell or a monitor.
+    pub helper: Option<String>,
+    /// What a helper was asked (its `description`).
+    pub asked: Option<String>,
+}
+
+/// Which helper an event is from (#257).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HelperRef {
+    /// Claude Code's `agent_id`, the same on all of its events.
+    pub id: String,
+    /// Its kind (`agent_type`): "Explore", "aws-security-auditor"; empty when not given.
+    pub name: String,
+}
+
+/// Longest helper id kept: Claude Code's are short; a longer one is not its.
+const MAX_HELPER_ID: usize = 64;
+/// Longest helper name shown, in characters.
+pub(crate) const MAX_HELPER_NAME: usize = 64;
+/// Longest "what a helper was asked" kept, in characters.
+pub(crate) const MAX_ASKED: usize = 120;
+/// Most tasks at work read from one `Stop`.
+const MAX_AT_WORK: usize = 256;
 
 /// Why an event line was rejected.
 #[derive(Debug, PartialEq, Eq)]
@@ -174,6 +212,41 @@ impl HookEvent {
             project: get_str("cortex_project").filter(|p| claude_code && !p.is_empty()),
             claude_code,
             request: get_str("cortex_request").filter(|id| crate::requests::is_request_id(id)),
+            helper: get_str("agent_id")
+                .filter(|id| claude_code && !id.is_empty() && id.len() <= MAX_HELPER_ID)
+                .map(|id| HelperRef {
+                    id,
+                    name: get_str("agent_type")
+                        .map(|n| truncate(&n, MAX_HELPER_NAME))
+                        .unwrap_or_default(),
+                }),
+            at_work: obj
+                .get("background_tasks")
+                .and_then(Value::as_array)
+                .filter(|_| claude_code)
+                .map(|tasks| {
+                    tasks
+                        .iter()
+                        .filter_map(|task| {
+                            let field = |key: &str| task.get(key).and_then(Value::as_str);
+                            let id = field("id")
+                                .filter(|id| !id.is_empty() && id.len() <= MAX_HELPER_ID)?;
+                            let helper = (field("type") == Some("subagent")).then(|| {
+                                truncate(field("agent_type").unwrap_or_default(), MAX_HELPER_NAME)
+                            });
+                            let asked = helper
+                                .as_ref()
+                                .and(field("description"))
+                                .map(|d| truncate(d, MAX_ASKED));
+                            Some(AtWork {
+                                id: id.to_owned(),
+                                helper,
+                                asked,
+                            })
+                        })
+                        .take(MAX_AT_WORK)
+                        .collect()
+                }),
         })
     }
 
@@ -215,6 +288,74 @@ mod tests {
                 format!(r#"{{"hook_event_name":"Stop","session_id":"s","cortex_request":{bad}}}"#);
             assert_eq!(HookEvent::parse(&line).unwrap().request, None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_helpers_event_says_which_helper_did_it() {
+        let helper = |extra: &str| {
+            HookEvent::parse(&format!(
+                r#"{{"hook_event_name":"PreToolUse","session_id":"s"{extra}}}"#
+            ))
+            .unwrap()
+            .helper
+        };
+        assert_eq!(
+            helper(r#","agent_id":"a1","agent_type":"Explore""#),
+            Some(HelperRef {
+                id: "a1".into(),
+                name: "Explore".into()
+            })
+        );
+        // The conversation's own: no `agent_id`, whatever its `agent_type`.
+        assert_eq!(helper(r#","agent_type":"my-main-agent""#), None);
+        assert_eq!(helper(r#","agent_id":"""#), None);
+        assert_eq!(
+            helper(&format!(r#","agent_id":"{}""#, "a".repeat(65))),
+            None
+        );
+        // Another agent's events are not Claude Code's schema.
+        assert_eq!(helper(r#","agent_id":"a1","cortex_agent":"codex""#), None);
+        let long = helper(&format!(
+            r#","agent_id":"a1","agent_type":"{}""#,
+            "x".repeat(80)
+        ));
+        assert_eq!(long.unwrap().name.chars().count(), 65);
+    }
+
+    #[test]
+    fn a_stop_says_what_it_leaves_at_work() {
+        let at_work = |extra: &str| {
+            HookEvent::parse(&format!(
+                r#"{{"hook_event_name":"Stop","session_id":"s"{extra}}}"#
+            ))
+            .unwrap()
+            .at_work
+        };
+        let tasks = format!(
+            r#","background_tasks":[{{"id":"a1","type":"subagent","agent_type":"Plan","description":"Plan the fix"}},{{"id":"b2","type":"shell","description":"npm run dev"}},{{"id":"a3","type":"subagent"}},{{"type":"subagent"}},{{"id":""}},{{"id":"{}"}}]"#,
+            "a".repeat(65)
+        );
+        let task = |id: &str, helper: Option<&str>, asked: Option<&str>| AtWork {
+            id: id.into(),
+            helper: helper.map(Into::into),
+            asked: asked.map(Into::into),
+        };
+        assert_eq!(
+            at_work(&tasks),
+            Some(vec![
+                task("a1", Some("Plan"), Some("Plan the fix")),
+                // Work that is not a helper counts by its id alone.
+                task("b2", None, None),
+                task("a3", Some(""), None),
+            ])
+        );
+        assert_eq!(at_work(r#","background_tasks":[]"#), Some(vec![]));
+        // An older Claude Code does not say; another agent's list is not its.
+        assert_eq!(at_work(""), None);
+        assert_eq!(
+            at_work(r#","background_tasks":[{"id":"a1"}],"cortex_agent":"codex""#),
+            None
+        );
     }
 
     #[test]

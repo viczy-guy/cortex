@@ -1,0 +1,96 @@
+/* A conversation's helpers (#257): the mascot, small, in a color per name. */
+.helper-sticker {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--helper);
+  /* This small, colored eyes alone do not read: the outline and the body take the color too. */
+  --mascot-white: var(--helper);
+  --mascot-body: color-mix(in oklab, var(--helper) 30%, var(--mascot-ink));
+}
+.helper-c0 { --helper: var(--helper-1); }
+.helper-c1 { --helper: var(--helper-2); }
+.helper-c2 { --helper: var(--helper-3); }
+.helper-c3 { --helper: var(--helper-4); }
+.helper-c4 { --helper: var(--helper-5); }
+.helper-c5 { --helper: var(--helper-6); }
+.helper-mascot { width: 100%; height: auto; overflow: visible; }
+.helper-initial { width: 14px; height: 14px; border-radius: 50%; background: var(--helper); color: var(--mascot-ink); font: 800 9px / 14px var(--font); text-align: center; }
+.helper-done::after {
+  content: "✓";
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone-green);
+  color: var(--mascot-ink);
+  font: 800 8px / 10px var(--font);
+  text-align: center;
+}
+
+/* In the Agents tab: the row and its helpers, one card (the ring is in tabs.css). */
+.agent-group { border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-card); }
+.agent-group > .rev-row { background: transparent; box-shadow: none; }
+.agent-group > .rev-row:hover { background: var(--btn-neutral-bg); }
+.agent-helpers { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0 12px 8px 38px; }
+.helper-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--btn-neutral-bg);
+  color: var(--text-dim);
+  font: 600 var(--text-xs) / 18px var(--font);
+  cursor: pointer;
+}
+.helper-summary:hover { background: var(--bg-pressed); color: var(--text); }
+.helper-label, .helper-chevron { color: var(--text-faint); font-weight: 500; }
+.helper-stickers { display: inline-flex; align-items: center; gap: 3px; }
+.helper-more { color: var(--text-dim); font-weight: 700; }
+.helper-list { display: grid; gap: 6px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.helper-item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  font-size: var(--text-xs);
+}
+.helper-item .helper-sticker { grid-row: span 2; }
+.helper-who { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
+.helper-who b { color: var(--text); font-weight: 600; }
+.helper-age { color: var(--text-faint); white-space: nowrap; }
+.helper-now { grid-column: 2 / 4; overflow: hidden; color: var(--text-dim); font: var(--text-xs) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.helper-item--done .helper-now { color: var(--tone-green); }
+
+/* On the approval card: the helper that asks. */
+.card-who .helper-sticker { margin-right: 4px; vertical-align: middle; }
+
+/* On the closed island, stuck to its agent's icon, over the ring's edge: one
+   per helper at work, three at most, then "+N". */
+.work-helpers { position: absolute; top: 50%; left: 15px; display: inline-flex; translate: 0 -50%; pointer-events: none; }
+.work-helpers > * {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--surface-raised-solid);
+  box-shadow: 0 0 0 1.5px var(--notch);
+}
+.work-helpers > :first-child { margin-left: 0; }
+.work-helpers .helper-mascot { width: 13px; }
+.work-helpers .helper-initial { width: 10px; height: 10px; font-size: 7px; line-height: 10px; }
+.work-helpers > .work-helpers-more { width: auto; margin-left: 2px; background: none; box-shadow: none; color: var(--text); font: 700 8px / 16px var(--font); font-variant-numeric: tabular-nums; }
+/* Room for the stickers past the icon. */
+.work-sign--helpers { margin-right: calc(var(--helpers, 1) * 11px + 2px); }

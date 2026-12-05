@@ -57,6 +57,9 @@ pub struct PendingApproval {
     /// says so, waits [`CARD_WAIT_MS`](crate::requests::CARD_WAIT_MS) and,
     /// unanswered, is a "no" (there is no terminal to ask in).
     pub request: Option<String>,
+    /// The helper that asks (#257), by its kind: "Explore". `None` for the
+    /// conversation itself, or a helper with no name.
+    pub helper: Option<String>,
 }
 
 impl PendingApproval {
@@ -317,6 +320,11 @@ impl ApprovalQueue {
             outside_sandbox,
             created_ms: now_ms,
             request: ev.request.clone(),
+            helper: ev
+                .helper
+                .as_ref()
+                .map(|h| h.name.clone())
+                .filter(|n| !n.is_empty()),
         };
         self.pending.insert(request_id, approval.clone());
         Registered::Card(Box::new(approval))
@@ -934,6 +942,26 @@ mod tests {
             q.register(&bash_event("cargo build"), "r4".into(), 3),
             Registered::AutoAllow
         ));
+    }
+
+    #[test]
+    fn a_helpers_card_says_which_helper_asks() {
+        let card = |helper: &str| {
+            let line = format!(
+                r#"{{"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"Bash","tool_input":{{"command":"ls"}}{helper}}}"#
+            );
+            let mut q = ApprovalQueue::new();
+            match q.register(&HookEvent::parse(&line).unwrap(), "r1".into(), 0) {
+                Registered::Card(card) => card.helper,
+                _ => panic!("must show a card"),
+            }
+        };
+        assert_eq!(
+            card(r#","agent_id":"a1","agent_type":"Explore""#).as_deref(),
+            Some("Explore")
+        );
+        assert_eq!(card(r#","agent_id":"a1""#), None);
+        assert_eq!(card(""), None);
     }
 
     /// An absolute path on this system: Windows' need a drive.

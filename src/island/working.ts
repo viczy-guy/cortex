@@ -8,8 +8,10 @@
 
 import { el } from "../shared/dom";
 import { t } from "../shared/i18n";
-import type { SessionView, WorkingLook } from "../shared/ipc";
+import type { HelperView, SessionView, WorkingLook } from "../shared/ipc";
+import type { Mascot } from "../shared/mascots";
 import { requestsView } from "./conversations/conversations";
+import { busyHelpers, MAX_STICKERS, sticker } from "./helpers/helpers";
 import { agentColorClass, agentGlyph, agentName, sessionKey, type Tone } from "./notch";
 
 interface WorkHooks {
@@ -18,9 +20,11 @@ interface WorkHooks {
   /** The reviewer's notice on this request still stands. */
   reviewStands: (request: string) => boolean;
   redraw: () => void;
+  /** The mascot picked: its helpers' stickers are drawn with it (#257). */
+  mascot: () => Mascot;
 }
 
-let hooks: WorkHooks = { sessions: () => [], tone: () => "gray", reviewStands: () => false, redraw: () => {} };
+let hooks: WorkHooks = { sessions: () => [], tone: () => "gray", reviewStands: () => false, redraw: () => {}, mascot: () => "none" };
 
 export function setWorkHooks(next: WorkHooks): void {
   hooks = next;
@@ -43,6 +47,8 @@ interface Sign {
   state: SignState;
   /** The reviewer's points, once it found some. */
   count?: number;
+  /** Its helpers at work, stuck to its icon (#257). */
+  helpers?: HelperView[];
 }
 const SIGN_ORDER: Record<SignState, number> = { failed: 0, waiting: 1, found: 2, done: 3, reviewing: 4, working: 5 };
 /** The signs as last drawn, and each one's state: a sign jumps or shakes once, not on every redraw. */
@@ -58,11 +64,12 @@ function workSigns(now: number): Sign[] {
     const key = sessionKey(session);
     const agent = session.key.agent;
     const shade = hooks.tone(session);
-    if (session.state === "working" || session.state === "thinking") signs.push({ key, agent, state: "working" });
-    else if (shade === "amber") signs.push({ key, agent, state: "waiting" });
-    else if (shade === "red") signs.push({ key, agent, state: "failed" });
+    const helpers = busyHelpers(session);
+    if (session.state === "working" || session.state === "thinking") signs.push({ key, agent, state: "working", helpers });
+    else if (shade === "amber") signs.push({ key, agent, state: "waiting", helpers });
+    else if (shade === "red") signs.push({ key, agent, state: "failed", helpers });
     else if (shade === "green" && now - session.last_event_ms < DONE_SHOWN_MS) {
-      signs.push({ key, agent, state: "done" });
+      signs.push({ key, agent, state: "done", helpers });
       doneUntil = Math.min(doneUntil, session.last_event_ms + DONE_SHOWN_MS);
     }
   }
@@ -121,9 +128,11 @@ function signNode(sign: Sign): HTMLElement {
   node.style.setProperty("--ring", signColor(sign));
   const reviewer = requestsView()?.reviewer.name ?? "";
   const name = agentName(sign.agent);
+  const helpers = sign.helpers ?? [];
   const label =
     sign.state === "reviewing" ? t("req.review.reading", reviewer)
     : sign.state === "found" ? t("req.review.found", reviewer, sign.count ?? 0)
+    : sign.state === "working" && helpers.length > 0 ? t("work.helpers", name, helpers.length)
     : t(`work.${sign.state}`, name);
   node.title = label;
   node.setAttribute("role", "img");
@@ -131,6 +140,14 @@ function signNode(sign: Sign): HTMLElement {
   node.append(el("span", "work-ring"), agentGlyph(sign.agent));
   const badge = sign.state === "done" ? "✓" : sign.state === "waiting" ? "!" : sign.state === "failed" ? "×" : sign.state === "found" ? String(sign.count ?? "") : sign.state === "reviewing" ? "⌕" : "";
   if (badge) node.append(el("span", "work-badge", badge));
+  if (helpers.length > 0) {
+    const stack = el("span", "work-helpers");
+    for (const helper of helpers.slice(0, MAX_STICKERS)) stack.append(sticker(helper.name, hooks.mascot()));
+    if (helpers.length > MAX_STICKERS) stack.append(el("span", "work-helpers-more", `+${helpers.length - MAX_STICKERS}`));
+    node.append(stack);
+    node.classList.add("work-sign--helpers");
+    node.style.setProperty("--helpers", String(stack.childElementCount));
+  }
   return node;
 }
 
@@ -146,7 +163,7 @@ export function signsKey(): string {
   const shown = working === "ring" ? signsNow.slice(0, MAX_SIGNS) : atWork(signsNow);
   const more = working === "ring" ? Math.max(0, signsNow.length - MAX_SIGNS) : 0;
   const reviewer = shown.some((s) => s.state === "reviewing" || s.state === "found") ? `${requestsView()?.reviewer.name}${requestsView()?.reviewer.color}` : "";
-  const drawn = working === "ring" ? shown.map((s) => `${s.key}=${s.state}${s.count ?? ""}`) : shown.map(signColor);
+  const drawn = working === "ring" ? shown.map((s) => `${s.key}=${s.state}${s.count ?? ""}:${JSON.stringify((s.helpers ?? []).map((h) => h.id))}`) : shown.map(signColor);
   return `${working}:${drawn.join()}+${more}${reviewer}`;
 }
 
