@@ -1,12 +1,16 @@
 //! Versioned, opt-in application preferences.
 use crate::github::{is_valid_login, MAX_ACCOUNTS};
 use crate::look::is_color;
+use crate::notices::is_notice_switch;
 use crate::placement::{is_offset, is_position, open_size, CENTER};
 use serde_json::Value;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Prefs {
     pub github: bool,
     pub github_hidden: Vec<String>,
+    /// GitHub's notices turned off in Settings (#260), each of
+    /// [`crate::notices::NOTICE_SWITCHES`] once at most; empty: all on.
+    pub github_notices_off: Vec<String>,
     /// Signed update checks (ADR 0004); `None` until the user answers the first-run question.
     pub updates: Option<bool>,
     /// The island's mascot, one of [`MASCOTS`]; `None` is the default.
@@ -230,9 +234,19 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .filter(|c| is_color(c))
             .map(str::to_ascii_lowercase)
     };
+    // A notice, not a permission: an unknown name is left out.
+    let mut github_notices_off: Vec<String> = Vec::new();
+    for name in v["github_notices_off"].as_array().into_iter().flatten() {
+        if let Some(name) = name.as_str().filter(|n| is_notice_switch(n)) {
+            if !github_notices_off.iter().any(|n| n == name) {
+                github_notices_off.push(name.to_owned());
+            }
+        }
+    }
     Some(Prefs {
         github: v["github"].as_bool()?,
         github_hidden,
+        github_notices_off,
         updates,
         mascot,
         sound: v.get("sound").and_then(Value::as_bool),
@@ -306,7 +320,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours})
         .to_string()
 }
 #[cfg(test)]
@@ -479,6 +493,17 @@ mod tests {
             island_screen: Some("é".repeat(128)),
             last_version: Some("10.10.10-beta.10".into()),
             language: Some("pt".into()),
+            github_notices_off: crate::notices::NOTICE_SWITCHES.map(String::from).to_vec(),
+            box_layout: Some("field".into()),
+            island_size: Some([1234.5, 678.25]),
+            working: Some("mascot".into()),
+            mascot_size: Some("large".into()),
+            island_tabs: kept_tab_order(&["prs", "notices", "agents", "chats", "atlantis"]),
+            join_notices: Some(false),
+            sound_family: Some("glass".into()),
+            sound_volume: Some(100),
+            sound_for: Some("needs".into()),
+            quiet_hours: Some(true),
             ..p
         };
         assert!(prefs_to_json(&full).len() < 4096);
@@ -575,6 +600,24 @@ mod tests {
         }
         assert!(!is_sound_family("Glass"));
         assert!(!is_sound_scope("All"));
+    }
+
+    #[test]
+    fn github_notices_turned_off_round_trip_and_unknown_ones_are_left_out() {
+        let p = Prefs {
+            github: true,
+            github_notices_off: vec!["merged".into(), "mention".into()],
+            ..Prefs::default()
+        };
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        let odd = prefs_from_json(
+            r#"{"version":1,"github":true,"github_notices_off":["merged","review",7,"merged","Comment","assigned"]}"#,
+        );
+        assert!(odd.github);
+        assert_eq!(odd.github_notices_off, ["merged", "assigned"]);
+        let broken = prefs_from_json(r#"{"version":1,"github":true,"github_notices_off":"all"}"#);
+        assert!(broken.github && broken.github_notices_off.is_empty());
+        assert_eq!(crate::notices::NOTICE_SWITCHES.len(), 5);
     }
 
     #[test]

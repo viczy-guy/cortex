@@ -9,6 +9,11 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod marks;
+pub use marks::{
+    parse_marks, parse_quote, review_path, Mark, Quote, QuoteCache, MAX_MARKS, MAX_QUOTE_FETCH,
+};
+
 /// Pull requests whose comments are read per poll; the others wait for the
 /// next. Two keeps the answer (8 comments of up to 64 KiB each, JSON-escaped)
 /// under the 2 MiB the shell reads.
@@ -23,6 +28,9 @@ const MAX_READ_FAILURES: u8 = 3;
 /// An apply stays news for an hour: Atlantis merges its pull request at once,
 /// which leaves the open lists (#161).
 const APPLIED_WINDOW_MS: u64 = 60 * 60 * 1000;
+/// A pull request you approved is news for an hour after its merge (#260):
+/// no flood of old ones at the first check.
+const MERGED_WINDOW_MS: u64 = 60 * 60 * 1000;
 pub const MAX_RUNS: usize = 10;
 /// Failed actions older than this are not news.
 const RUNS_WINDOW_MS: u64 = 24 * 60 * 60 * 1000;
@@ -54,6 +62,45 @@ pub enum NoticeKind {
     ApplyFailed,
     /// An action you started failed.
     Action,
+    /// Somebody mentioned you, or your team (#260).
+    Mention,
+    /// Somebody commented on your pull request.
+    Comment,
+    /// You were assigned a pull request.
+    Assigned,
+    /// Somebody asks for changes on your pull request.
+    ChangesRequested,
+    /// A pull request you approved was merged…
+    Merged,
+    /// …though its Atlantis plan was never applied.
+    MergedUnapplied,
+}
+
+impl NoticeKind {
+    /// Its switch in Settings → GitHub, "Also notify" (#260); `None`: always on.
+    pub fn switch(self) -> Option<&'static str> {
+        match self {
+            Self::Mention => Some("mention"),
+            Self::Comment => Some("comment"),
+            Self::ChangesRequested => Some("changes_requested"),
+            Self::Assigned => Some("assigned"),
+            Self::Merged | Self::MergedUnapplied => Some("merged"),
+            _ => None,
+        }
+    }
+}
+
+/// The notices Settings → GitHub can turn off, by name, all on by default.
+pub const NOTICE_SWITCHES: [&str; 5] = [
+    "mention",
+    "comment",
+    "changes_requested",
+    "assigned",
+    "merged",
+];
+
+pub fn is_notice_switch(name: &str) -> bool {
+    NOTICE_SWITCHES.contains(&name)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -72,6 +119,21 @@ pub struct Notice {
     /// that destroys nothing (#161).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<Plan>,
+    /// Who did it, as GitHub names them: who mentioned or commented, asks
+    /// for changes, merged (#260).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// Their words, on one line, cut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    /// When it happened, as GitHub writes it (ISO 8601).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// A comment on a line of code: the file, and the line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
 }
 
 /// A failed workflow run the user started, from GitHub's own notice of it.
@@ -101,6 +163,11 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
         number: pull.number,
         title: short_title(&pull.title),
         plan: None,
+        by: None,
+        quote: None,
+        at: None,
+        file: None,
+        line: None,
     };
     let mut out = Vec::new();
     let recent = iso_utc(summary.fetched_at_ms.saturating_sub(APPLIED_WINDOW_MS));
@@ -173,7 +240,57 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
             number: 0,
             title: String::new(),
             plan: None,
+            by: None,
+            quote: None,
+            at: None,
+            file: None,
+            line: None,
         });
+    }
+    // Your own pull requests someone asks changes on (#260): amber, they wait for you.
+    for pull in &summary.mine {
+        let Some(by) = pull.changes_by.first() else {
+            continue;
+        };
+        let words = review_path(pull).and_then(|path| summary.quotes.get(&path).cloned().flatten());
+        let mut notice = pr(NoticeKind::ChangesRequested, "changes", pull, String::new());
+        notice.key.push_str(&format!(
+            ":{}",
+            pull.changes_at.as_deref().unwrap_or_default()
+        ));
+        notice.detail = where_(pull);
+        notice.by = Some(by.clone());
+        notice.at = pull.changes_at.clone();
+        if let Some(words) = words {
+            notice.url = words.url;
+            notice.quote = Some(words.text).filter(|text| !text.is_empty());
+        }
+        out.push(notice);
+    }
+    // A pull request you approved merged in the last hour (#260); amber when
+    // its Atlantis plan was never applied: the cloud is not what the code says.
+    let recent_merge = iso_utc(summary.fetched_at_ms.saturating_sub(MERGED_WINDOW_MS));
+    for pull in &summary.approved_merged {
+        let Some(at) = pull.merged_at.as_ref().filter(|at| **at >= recent_merge) else {
+            continue;
+        };
+        let unapplied = pull.plan.as_ref().is_some_and(|plan| match plan.stage {
+            Stage::Planned => plan.add + plan.change + plan.replace + plan.destroy > 0,
+            Stage::ApplyFailed => true,
+            _ => false,
+        });
+        let kind = if unapplied {
+            NoticeKind::MergedUnapplied
+        } else {
+            NoticeKind::Merged
+        };
+        let mut notice = pr(kind, "merged", pull, String::new());
+        // The phrase names the number already.
+        notice.detail = bounded(short(&pull.repo));
+        notice.plan = pull.plan.clone();
+        notice.by = pull.merged_by.clone();
+        notice.at = Some(at.clone());
+        out.push(notice);
     }
     for pull in &summary.review_requests {
         let who = pull.author.as_deref().unwrap_or("review");
@@ -198,10 +315,80 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
                 number: pull.number,
                 title: short_title(&pull.title),
                 plan: None,
+                by: None,
+                quote: None,
+                at: None,
+                file: None,
+                line: None,
             });
         }
     }
+    // What GitHub's notifications mark (#260). A comment shows once its
+    // words are read, so Atlantis's and a bot's are never told; a mention
+    // waits for them too, to say who. Words that are not read stay out.
+    for mark in &summary.marks {
+        let words = match mark.comment.as_deref().map(|path| summary.quotes.get(path)) {
+            Some(None) => continue,
+            Some(Some(words)) => words.as_ref(),
+            None => None,
+        };
+        let own = |words: &&Quote| words.by.eq_ignore_ascii_case(&summary.login);
+        let words = match mark.kind {
+            NoticeKind::Comment => match words.filter(|w| !own(w) && !w.bot) {
+                Some(words) if !atlantis_says(summary, &mark.url, &words.by) => Some(words),
+                _ => continue,
+            },
+            NoticeKind::Mention => words.filter(|w| !own(w) && (w.mentions || mark.team)),
+            _ => None,
+        };
+        let id = words
+            .and(mark.comment.as_deref())
+            .and_then(|path| path.rsplit('/').next())
+            .map(|id| format!(":{id}"))
+            .unwrap_or_default();
+        let tag = match mark.kind {
+            NoticeKind::Mention => "mention",
+            NoticeKind::Comment => "comment",
+            _ => "assigned",
+        };
+        out.push(Notice {
+            key: format!("{tag}:{}{id}", mark.thread),
+            kind: mark.kind,
+            detail: bounded(&format!("{} #{}", short(&mark.repo), mark.number)),
+            url: words.map_or_else(|| mark.url.clone(), |w| w.url.clone()),
+            number: mark.number,
+            title: short_title(&mark.title),
+            plan: None,
+            by: words.map(|w| w.by.clone()),
+            quote: words
+                .map(|w| w.text.clone())
+                .filter(|text| !text.is_empty()),
+            at: Some(
+                words
+                    .and_then(|w| w.at.clone())
+                    .unwrap_or_else(|| mark.updated_at.clone()),
+            ),
+            file: words.and_then(|w| w.file.clone()),
+            line: words.and_then(|w| w.line),
+        });
+    }
     out
+}
+
+/// "cortex #128": where a pull request is.
+fn where_(pull: &PullRequest) -> String {
+    bounded(&format!("{} #{}", short(&pull.repo), pull.number))
+}
+
+/// Whether `by` is the account that runs Atlantis on this pull request of
+/// the user's: its plans come as comments, and are told as plans.
+fn atlantis_says(summary: &GithubSummary, url: &str, by: &str) -> bool {
+    summary
+        .mine
+        .iter()
+        .filter(|pull| pull.url.eq_ignore_ascii_case(url))
+        .filter_map(|pull| pull.plan.as_ref())
+        .any(|plan| plan.author.eq_ignore_ascii_case(by))
 }
 
 /// A pull request in the island's Atlantis tab (#173).
@@ -403,27 +590,63 @@ pub fn is_repo_name(name: &str) -> bool {
 const POLL_FLOOR_SECS: u64 = 60;
 const POLL_CEILING_SECS: u64 = 60 * 60;
 
-/// A `gh api --include` answer: the seconds GitHub asks to wait before the
-/// next read (`X-Poll-Interval`, 60 when absent) and the body. `None` without
-/// the blank line that ends the headers.
-pub fn split_poll_interval(text: &str) -> Option<(u64, &str)> {
-    let mut secs = POLL_FLOOR_SECS;
-    let mut rest = text;
+/// A `gh api --include` answer: its status, the seconds GitHub asks to wait
+/// before the next read (`X-Poll-Interval`, 60 when absent), its `ETag`, and
+/// the body.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Answer<'a> {
+    pub status: u16,
+    pub poll_secs: u64,
+    pub etag: Option<String>,
+    pub body: &'a str,
+}
+
+/// `None` without a status line, or without the blank line that ends the headers.
+pub fn read_answer(text: &str) -> Option<Answer<'_>> {
+    let (first, mut rest) = text.split_once('\n')?;
+    // "HTTP/2.0 304 Not Modified"
+    let mut status_line = first.trim_end_matches('\r').split(' ');
+    if !status_line.next()?.starts_with("HTTP/") {
+        return None;
+    }
+    let status = status_line.next()?.parse::<u16>().ok()?;
+    let (mut poll_secs, mut etag) = (POLL_FLOOR_SECS, None);
     loop {
         let (line, next) = rest.split_once('\n')?;
         rest = next;
         let line = line.trim_end_matches('\r');
         if line.is_empty() {
-            return Some((secs, rest));
+            return Some(Answer {
+                status,
+                poll_secs,
+                etag,
+                body: rest,
+            });
         }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.trim().eq_ignore_ascii_case("x-poll-interval") {
-                if let Ok(asked) = value.trim().parse::<u64>() {
-                    secs = asked.clamp(POLL_FLOOR_SECS, POLL_CEILING_SECS);
-                }
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (name, value) = (name.trim(), value.trim());
+        if name.eq_ignore_ascii_case("x-poll-interval") {
+            if let Ok(asked) = value.parse::<u64>() {
+                poll_secs = asked.clamp(POLL_FLOOR_SECS, POLL_CEILING_SECS);
             }
+        } else if name.eq_ignore_ascii_case("etag") && is_etag(value) {
+            etag = Some(value.to_owned());
         }
     }
+}
+
+/// An `ETag` sent back as is in a header: `"…"` or `W/"…"`, visible ASCII.
+fn is_etag(value: &str) -> bool {
+    let quoted = value.strip_prefix("W/").unwrap_or(value);
+    value.len() <= 200
+        && quoted.len() >= 2
+        && quoted.starts_with('"')
+        && quoted.ends_with('"')
+        && quoted[1..quoted.len() - 1]
+            .bytes()
+            .all(|b| (0x21..=0x7e).contains(&b) && b != b'"')
 }
 
 /// The REST path for the unread notices of the last day.
@@ -716,6 +939,7 @@ impl PlanCache {
 
 #[cfg(test)]
 mod tests {
+    use super::marks::tests::{comment, notification};
     use super::*;
     use serde_json::json;
 
@@ -740,6 +964,13 @@ mod tests {
             check_runs: Vec::new(),
             approved_by: Vec::new(),
             approved_at: None,
+            changes_by: Vec::new(),
+            changes_at: None,
+            changes_review: None,
+            merged_at: None,
+            merged_by: None,
+            base: None,
+            you_approved: false,
         }
     }
 
@@ -789,6 +1020,9 @@ mod tests {
             review_requests_total: 0,
             fetched_at_ms: 0,
             merged: vec![],
+            approved_merged: vec![],
+            marks: vec![],
+            quotes: BTreeMap::new(),
             failed_runs: vec![],
             notices: vec![],
             atlantis: vec![],
@@ -1174,32 +1408,41 @@ mod tests {
     }
 
     #[test]
-    fn the_wait_github_asks_for_comes_with_the_body() {
-        let answer = "HTTP/2.0 200 OK\nContent-Type: application/json\r\nx-poll-interval: 120\r\n\r\n[{\"id\":\"1\"}]";
-        assert_eq!(split_poll_interval(answer), Some((120, "[{\"id\":\"1\"}]")));
+    fn the_wait_github_asks_for_comes_with_the_status_the_etag_and_the_body() {
+        let answer = "HTTP/2.0 200 OK\nContent-Type: application/json\r\nx-poll-interval: 120\r\nEtag: W/\"8f73\"\r\n\r\n[{\"id\":\"1\"}]";
+        assert_eq!(
+            read_answer(answer),
+            Some(Answer {
+                status: 200,
+                poll_secs: 120,
+                etag: Some("W/\"8f73\"".into()),
+                body: "[{\"id\":\"1\"}]"
+            })
+        );
+        // Nothing changed: GitHub says so, with no body, at no cost (#260).
+        let same = read_answer("HTTP/2.0 304 Not Modified\r\nEtag: \"8f73\"\r\n\r\n").unwrap();
+        assert_eq!(
+            (same.status, same.etag.as_deref(), same.body),
+            (304, Some("\"8f73\""), "")
+        );
         // Absent, too short, too long or not a number: within the bounds.
-        assert_eq!(
-            split_poll_interval("HTTP/2.0 200 OK\n\n[]"),
-            Some((60, "[]"))
-        );
-        assert_eq!(
-            split_poll_interval("X-Poll-Interval: 5\n\n[]"),
-            Some((60, "[]"))
-        );
-        assert_eq!(
-            split_poll_interval("X-Poll-Interval: 999999\n\n[]"),
-            Some((3600, "[]"))
-        );
-        assert_eq!(
-            split_poll_interval("X-Poll-Interval: soon\n\n[]"),
-            Some((60, "[]"))
-        );
-        // Headers that never end: not an answer.
-        assert_eq!(
-            split_poll_interval("HTTP/2.0 200 OK\nX-Poll-Interval: 60"),
-            None
-        );
-        assert_eq!(split_poll_interval("[]"), None);
+        let wait = |headers: &str| {
+            read_answer(&format!("HTTP/2.0 200 OK\n{headers}\n[]")).map(|a| a.poll_secs)
+        };
+        assert_eq!(wait(""), Some(60));
+        assert_eq!(wait("X-Poll-Interval: 5\n"), Some(60));
+        assert_eq!(wait("X-Poll-Interval: 999999\n"), Some(3600));
+        assert_eq!(wait("X-Poll-Interval: soon\n"), Some(60));
+        // An ETag that could not go back as it came is left out.
+        for bad in ["8f73", "\"8f\n", "\"a b\"", "W/\"\"\"", "\""] {
+            let text = format!("HTTP/2.0 200 OK\nETag: {bad}\n\n[]");
+            assert_eq!(read_answer(&text).unwrap().etag, None, "{bad}");
+        }
+        // Headers that never end, or no status: not an answer.
+        assert_eq!(read_answer("HTTP/2.0 200 OK\nX-Poll-Interval: 60"), None);
+        assert_eq!(read_answer("X-Poll-Interval: 60\n\n[]"), None);
+        assert_eq!(read_answer("HTTP/2.0 OK\n\n[]"), None);
+        assert_eq!(read_answer("[]"), None);
     }
 
     #[test]
@@ -1222,6 +1465,11 @@ mod tests {
             number: 0,
             title: String::new(),
             plan: None,
+            by: None,
+            quote: None,
+            at: None,
+            file: None,
+            line: None,
         }
     }
 
@@ -1234,6 +1482,9 @@ mod tests {
             review_requests_total: 0,
             fetched_at_ms: 0,
             merged: Vec::new(),
+            approved_merged: Vec::new(),
+            marks: Vec::new(),
+            quotes: BTreeMap::new(),
             failed_runs: Vec::new(),
             notices: keys.iter().map(|k| keyed(k)).collect(),
             atlantis: Vec::new(),
@@ -1306,5 +1557,224 @@ mod tests {
         for bad in ["", "[]", "{\"a\": [1]}", "null", "{\"a\": [\"b\"]"] {
             assert_eq!(known_from_json(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn marks_become_notices_once_their_words_are_read() {
+        let mut s = summary();
+        let marks = parse_marks(
+            &json!([
+                notification(
+                    "1",
+                    "mention",
+                    "PullRequest",
+                    "pulls/88",
+                    json!("https://api.github.com/repos/o/loja-web/issues/comments/77")
+                ),
+                notification(
+                    "3",
+                    "author",
+                    "PullRequest",
+                    "pulls/91",
+                    json!("https://api.github.com/repos/o/loja-web/pulls/comments/78")
+                ),
+                notification("5", "assign", "PullRequest", "pulls/93", Value::Null),
+            ])
+            .to_string(),
+        );
+        s.marks = marks;
+        // Words not read yet: only the assignment, which has none to wait for.
+        let kinds = |s: &GithubSummary| notices(s).iter().map(|n| n.kind).collect::<Vec<_>>();
+        assert_eq!(kinds(&s), [NoticeKind::Assigned]);
+        let mention = "repos/o/loja-web/issues/comments/77".to_string();
+        let on_line = "repos/o/loja-web/pulls/comments/78".to_string();
+        let mut words = parse_quote(
+            &comment("carla", "Isso quebra no Windows?").to_string(),
+            "me",
+        )
+        .unwrap();
+        words.file = Some("src/paths.rs".into());
+        words.line = Some(42);
+        s.quotes.insert(mention.clone(), None);
+        s.quotes.insert(on_line.clone(), Some(words.clone()));
+        let all = notices(&s);
+        assert_eq!(
+            kinds(&s),
+            [
+                NoticeKind::Mention,
+                NoticeKind::Comment,
+                NoticeKind::Assigned
+            ]
+        );
+        // Words that could not be read: who and what stay out.
+        assert_eq!(
+            (all[0].key.as_str(), all[0].by.as_deref()),
+            ("mention:1", None)
+        );
+        assert_eq!(all[0].url, "https://github.com/o/loja-web/pull/88");
+        assert_eq!(all[0].detail, "loja-web #88");
+        let c = &all[1];
+        assert_eq!(c.key, "comment:3:78");
+        assert_eq!(
+            (c.by.as_deref(), c.quote.as_deref()),
+            (Some("carla"), Some("Isso quebra no Windows?"))
+        );
+        assert_eq!(
+            (c.file.as_deref(), c.line),
+            (Some("src/paths.rs"), Some(42))
+        );
+        assert_eq!(c.url, words.url);
+        assert_eq!(all[2].key, "assigned:5");
+        assert_eq!(all[2].at.as_deref(), Some("2026-12-05T10:00:00Z"));
+        // A mention's words only when they name the user (or their team).
+        let named = parse_quote(&comment("bruno", "@me, 5 s não é pouco?").to_string(), "me");
+        s.quotes.insert(mention.clone(), named);
+        let m = &notices(&s)[0];
+        assert_eq!(
+            (m.key.as_str(), m.by.as_deref()),
+            ("mention:1:77", Some("bruno"))
+        );
+        s.quotes.insert(
+            mention.clone(),
+            parse_quote(&comment("bruno", "depois").to_string(), "me"),
+        );
+        assert_eq!(notices(&s)[0].by, None);
+        // Your own words, an app's or Atlantis's on your pull request: no comment to tell.
+        let mut own = words.clone();
+        own.by = "Me".into();
+        let mut app = words.clone();
+        app.bot = true;
+        let mut atlantis = words.clone();
+        atlantis.by = "atlantis-acme".into();
+        let mut planned = pull("o/loja-web", 91);
+        planned.plan = Some(plan(Stage::Planned, 1, 0));
+        s.mine = vec![planned];
+        for quote in [own, app, atlantis] {
+            s.quotes.insert(on_line.clone(), Some(quote));
+            assert!(!kinds(&s).contains(&NoticeKind::Comment));
+        }
+    }
+
+    #[test]
+    fn changes_asked_on_your_pull_request_are_amber_with_their_words_once_read() {
+        let mut s = summary();
+        let mut asked = pull("o/loja-web", 94);
+        asked.changes_by = vec!["davi".into(), "ana".into()];
+        asked.changes_at = Some("2026-12-05T11:00:00Z".into());
+        asked.changes_review = Some(13);
+        s.mine = vec![asked.clone(), pull("o/loja-web", 95)];
+        let n = &notices(&s)[0];
+        assert_eq!(n.kind, NoticeKind::ChangesRequested);
+        assert_eq!(
+            n.key,
+            "changes:https://github.com/o/loja-web/pull/94:2026-12-05T11:00:00Z"
+        );
+        assert_eq!((n.by.as_deref(), n.quote.as_deref()), (Some("davi"), None));
+        assert_eq!(
+            (n.detail.as_str(), n.url.as_str()),
+            ("loja-web #94", asked.url.as_str())
+        );
+        assert_eq!(notices(&s).len(), 1);
+        let path = review_path(&asked).unwrap();
+        assert_eq!(path, "repos/o/loja-web/pulls/94/reviews/13");
+        let mut words = parse_quote(
+            &comment("davi", "O menu fecha sozinho no celular.").to_string(),
+            "me",
+        )
+        .unwrap();
+        words.url = "https://github.com/o/loja-web/pull/94#pullrequestreview-13".into();
+        s.quotes.insert(path, Some(words.clone()));
+        let n = &notices(&s)[0];
+        assert_eq!(n.quote.as_deref(), Some("O menu fecha sozinho no celular."));
+        assert_eq!(n.url, words.url);
+        // A repository name that could not be a path: no words asked.
+        asked.repo = "o/../x".into();
+        assert_eq!(review_path(&asked), None);
+    }
+
+    #[test]
+    fn a_pull_request_you_approved_is_news_for_an_hour_after_its_merge() {
+        let hour = 60 * 60 * 1000;
+        let mut s = summary();
+        s.fetched_at_ms = 1_796_472_000_000; // 2026-12-05T12:00:00Z
+        let merged = |number: u64, at: &str, plan: Option<Plan>| {
+            let mut p = pull("o/infra-aws", number);
+            p.merged_at = Some(at.into());
+            p.merged_by = Some("ana".into());
+            p.you_approved = true;
+            p.plan = plan;
+            p
+        };
+        let mut applied = plan(Stage::Applied, 2, 0);
+        applied.at = "2026-12-05T11:40:00Z".into();
+        let mut no_changes = plan(Stage::Planned, 0, 0);
+        no_changes.at = "2026-12-05T11:40:00Z".into();
+        s.approved_merged = vec![
+            merged(412, "2026-12-05T11:30:00Z", Some(applied)),
+            merged(
+                413,
+                "2026-12-05T11:30:00Z",
+                Some(plan(Stage::Planned, 2, 0)),
+            ),
+            merged(
+                414,
+                "2026-12-05T11:30:00Z",
+                Some(plan(Stage::ApplyFailed, 2, 0)),
+            ),
+            merged(415, "2026-12-05T11:30:00Z", Some(no_changes)),
+            merged(416, "2026-12-05T11:30:00Z", None),
+            merged(417, "2026-12-05T10:59:59Z", None),
+        ];
+        let all = notices(&s);
+        let told: Vec<(u64, NoticeKind)> = all.iter().map(|n| (n.number, n.kind)).collect();
+        assert_eq!(
+            told,
+            [
+                (412, NoticeKind::Merged),
+                (413, NoticeKind::MergedUnapplied),
+                (414, NoticeKind::MergedUnapplied),
+                (415, NoticeKind::Merged),
+                (416, NoticeKind::Merged),
+            ]
+        );
+        let n = &all[0];
+        assert_eq!(n.key, "merged:https://github.com/o/infra-aws/pull/412");
+        assert_eq!(
+            (n.detail.as_str(), n.by.as_deref()),
+            ("infra-aws", Some("ana"))
+        );
+        assert_eq!(n.at.as_deref(), Some("2026-12-05T11:30:00Z"));
+        assert_eq!(n.plan.as_ref().map(|p| p.stage), Some(Stage::Applied));
+        s.fetched_at_ms += hour;
+        assert!(notices(&s).is_empty());
+    }
+
+    #[test]
+    fn the_new_notices_each_have_a_switch_and_the_rest_none() {
+        let switches: Vec<&str> = [
+            NoticeKind::Mention,
+            NoticeKind::Comment,
+            NoticeKind::ChangesRequested,
+            NoticeKind::Assigned,
+            NoticeKind::Merged,
+            NoticeKind::MergedUnapplied,
+        ]
+        .iter()
+        .filter_map(|kind| kind.switch())
+        .collect();
+        assert_eq!(
+            switches,
+            [
+                "mention",
+                "comment",
+                "changes_requested",
+                "assigned",
+                "merged",
+                "merged"
+            ]
+        );
+        assert!(switches.iter().all(|name| is_notice_switch(name)));
+        assert_eq!(NoticeKind::Review.switch(), None);
+        assert!(!is_notice_switch("review") && !is_notice_switch(""));
     }
 }
