@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Manager};
 
 /// Ferlo's own list of the hidden ones, in its data folder.
@@ -67,12 +67,14 @@ fn hidden_path() -> Result<PathBuf, String> {
     Ok(crate::hooks::data_dir()?.join(HIDDEN_FILE))
 }
 
-/// None when there is no file yet. One that cannot be read now, too big to
-/// be Ferlo's, or another version's is an error: written over, its list
-/// would be lost.
+/// None when there is no file yet, or it holds no list (not text). One that
+/// cannot be read now, too big to be Ferlo's, or another version's is an
+/// error: written over, its list would be lost.
 fn read_hidden(path: &Path) -> Result<Vec<String>, String> {
-    match crate::files::read_bounded(path, MAX_HIDDEN_BYTES) {
-        Ok(Some(json)) => hidden_from_json(&json).ok_or_else(|| "another version".to_owned()),
+    match crate::files::read_bounded_bytes(path, MAX_HIDDEN_BYTES) {
+        Ok(Some(bytes)) => std::str::from_utf8(&bytes)
+            .map_or(Some(Vec::new()), hidden_from_json)
+            .ok_or_else(|| "another version".to_owned()),
         Ok(None) if std::fs::symlink_metadata(path).is_err() => Ok(Vec::new()),
         Ok(None) => Err("too big".to_owned()),
         Err(e) => Err(e.to_string()),
@@ -144,25 +146,36 @@ fn trashed(
     };
     // Claude Code's helpers, in `<id>/subagents/`: a long one writes only its own file.
     let helpers = file.with_extension("");
-    let theirs = (agent == Agent::Claude).then(|| helpers.join("subagents"));
-    let written = theirs
-        .iter()
-        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
-        .filter_map(|entry| entry.metadata().ok().and_then(|m| m.modified().ok()));
-    // Not known: taken as just now, so it stays.
-    let modified_ms = modified
-        .map(|own| written.fold(own, SystemTime::max))
+    let mut newest = modified;
+    if agent == Agent::Claude {
+        match std::fs::read_dir(helpers.join("subagents")) {
+            Ok(entries) => {
+                for entry in entries {
+                    let at = entry.ok().and_then(|e| e.metadata().ok()?.modified().ok());
+                    newest = newest.zip(at).map(|(a, b)| a.max(b));
+                }
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            Err(_) => newest = None,
+        }
+    }
+    // Not known (its own, or a helper's that cannot be looked at): taken as just now, so it stays.
+    let modified_ms = newest
         .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
         .map_or(now_ms, |since| since.as_millis() as u64);
     if !may_trash(live, modified_ms, now_ms) {
         return Trashed::Running;
     }
-    if trash(&file).is_err() || std::fs::symlink_metadata(&file).is_ok() {
+    // Its `<id>` folder first: once the conversation goes, nothing of it is left behind unsaid.
+    let gone = |path: &Path| trash(path).is_ok() && std::fs::symlink_metadata(path).is_err();
+    if agent == Agent::Claude
+        && std::fs::symlink_metadata(&helpers).is_ok_and(|m| m.is_dir())
+        && !gone(&helpers)
+    {
         return Trashed::Failed;
     }
-    if agent == Agent::Claude && std::fs::symlink_metadata(&helpers).is_ok_and(|m| m.is_dir()) {
-        // Its conversation went: one left behind holds only its helpers' files.
-        let _ = trash(&helpers);
+    if !gone(&file) {
+        return Trashed::Failed;
     }
     Trashed::Moved
 }
@@ -253,6 +266,7 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use cortex_core::transcripts::tidy::QUIET_MS;
+    use std::time::SystemTime;
 
     const ID: &str = "4ef046cc-ad8a-42ff-9978-3822d04228f4";
 
@@ -294,6 +308,20 @@ mod tests {
         let result = trashed(Some(rollout), Agent::Codex, false, later, bin(&trash));
         assert_eq!(result, Trashed::Moved);
         assert!(project.join(format!("rollout-{ID}")).is_dir());
+
+        // Its folder refused: the conversation stays, said so.
+        let file = project.join(format!("{ID}.jsonl"));
+        std::fs::write(&file, "{}\n").unwrap();
+        std::fs::create_dir_all(project.join(ID).join("subagents")).unwrap();
+        let files_only = |path: &Path| -> Result<(), String> {
+            if path.is_dir() {
+                return Err("refused".into());
+            }
+            std::fs::remove_file(path).map_err(|e| e.to_string())
+        };
+        let result = trashed(Some(file.clone()), Agent::Claude, false, later, files_only);
+        assert_eq!(result, Trashed::Failed);
+        assert!(file.is_file());
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -317,6 +345,29 @@ mod tests {
             trashed(Some(file.clone()), Agent::Claude, false, now, never),
             Trashed::Running
         );
+        // Its helpers that cannot be looked at may be at work too.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let lock = |mode| {
+                let subagents = home.join(ID).join("subagents");
+                std::fs::set_permissions(subagents, std::fs::Permissions::from_mode(mode)).unwrap()
+            };
+            std::fs::File::options()
+                .write(true)
+                .open(home.join(ID).join("subagents/agent-a1.jsonl"))
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+            lock(0o000);
+            let locked = std::fs::read_dir(home.join(ID).join("subagents")).is_err();
+            let result = trashed(Some(file.clone()), Agent::Claude, false, now, never);
+            lock(0o755);
+            // Run with every right (root): nothing to lock out.
+            if locked {
+                assert_eq!(result, Trashed::Running);
+            }
+        }
         // The Codex has no such helpers: its own file alone says.
         let said_yes = |_: &Path| -> Result<(), String> { Ok(()) };
         assert_eq!(
@@ -411,6 +462,10 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+        // Not text: no list in it to lose.
+        std::fs::write(&path, [0xff, 0xfe, b'{']).unwrap();
+        hide_in(&path, &keys[..1], true).unwrap();
+        assert_eq!(read_hidden(&path).unwrap(), ["claude a1"]);
         // Too big to be Ferlo's, or another version's: never written over.
         for kept in [
             " ".repeat(MAX_HIDDEN_BYTES as usize + 1),

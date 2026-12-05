@@ -157,7 +157,7 @@ export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void): H
       redraw();
     }), "convs more"));
   }
-  const end = foot(found, hidden, live, redraw);
+  const end = foot(found.slice(0, shown), hidden, live, redraw);
   if (end) items.push(end);
   return items;
 }
@@ -200,9 +200,9 @@ async function read(redraw: () => void): Promise<void> {
       readAt = Date.now();
     }
   } catch {
-    // The list read before stays; the next drawing past FRESH_MS tries again.
+    // The list read before stays; the next drawing past FRESH_MS tries again (at once after a change).
     failed = true;
-    readAt = Date.now();
+    if (asked === changes) readAt = Date.now();
   } finally {
     reading = false;
   }
@@ -425,17 +425,17 @@ function pick(key: string): void {
 
 /**
  * Below the list, in sight as it scrolls: the time to undo, what the last
- * move said, and "Select" with "Show hidden"; in "Select", how many are
- * picked and what to do with them.
+ * move said, and "Select" with "Show hidden"; in "Select", how many of the
+ * rows drawn (`drawn`) are picked and what to do with them.
  */
-function foot(found: ConversationListed[], hidden: number, live: ReadonlyMap<string, Live>, redraw: () => void): HTMLElement | null {
+function foot(drawn: ConversationListed[], hidden: number, live: ReadonlyMap<string, Live>, redraw: () => void): HTMLElement | null {
   const node = el("div", "convs-foot");
   if (leaving) node.append(leavingLine(leaving, redraw));
   if (note) node.append(el("p", "convs-note", note));
   const bar = el("div", "convs-bar");
   if (picked) {
     // Only the ones in sight: one picked, then left out by the search, stays as it is.
-    const chosen = found.filter((c) => picked?.has(keyOf(c)));
+    const chosen = drawn.filter((c) => picked?.has(keyOf(c)));
     const stopped = chosen.filter((c) => !live.has(c.id));
     if (askingMany && stopped.length > 0) {
       const panel = el("div", "conv-menu");
@@ -445,7 +445,7 @@ function foot(found: ConversationListed[], hidden: number, live: ReadonlyMap<str
       }, redraw);
       node.append(panel);
     }
-    const running = found.some((c) => live.has(c.id));
+    const running = drawn.some((c) => live.has(c.id));
     bar.append(el("span", "conv-hint", running ? `${t("convs.picked", chosen.length)} · ${t("convs.runningStays")}` : t("convs.picked", chosen.length)), el("span", "hist-gap"));
     const hide = keepFocus(button("btn-neutral convs-act", t("convs.hidePicked"), () => void hideThem(chosen, true, redraw)), "convs pick hide");
     hide.disabled = chosen.length === 0;
@@ -462,12 +462,12 @@ function foot(found: ConversationListed[], hidden: number, live: ReadonlyMap<str
       redraw();
     }), "convs pick cancel"), hide, remove);
   } else {
-    if (found.length > 0) {
+    if (drawn.length > 0) {
       bar.append(keepFocus(button("hist-link convs-act", t("convs.select"), () => {
         picked = new Set();
         menu = null;
         note = null;
-        const first = found.slice(0, shown).find((c) => !live.has(c.id));
+        const first = drawn.find((c) => !live.has(c.id));
         focusOnDraw(first ? `conv pick ${keyOf(first)}` : "convs pick cancel");
         redraw();
       }), "convs select"));

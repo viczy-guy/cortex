@@ -35,10 +35,10 @@ pub fn hidden_from_json(json: &str) -> Option<Vec<String>> {
     let Ok(file) = serde_json::from_str::<serde_json::Value>(json) else {
         return Some(Vec::new());
     };
-    match file.get("version").and_then(serde_json::Value::as_u64) {
-        Some(1) => {}
-        Some(_) => return None,
+    match file.get("version") {
         None => return Some(Vec::new()),
+        Some(version) if version.as_u64() == Some(1) => {}
+        Some(_) => return None,
     }
     let keys = file["hidden"].as_array().into_iter().flatten();
     Some(kept(
@@ -121,10 +121,13 @@ mod tests {
             assert_eq!(hidden_from_json(broken), Some(Vec::new()), "{broken}");
         }
         // Another version's: kept as it is.
-        assert_eq!(
-            hidden_from_json(r#"{"version":2,"hidden":["claude a1"]}"#),
-            None
-        );
+        for other in [
+            r#"{"version":2,"hidden":["claude a1"]}"#,
+            r#"{"version":-1,"hidden":["claude a1"]}"#,
+            r#"{"version":"1","hidden":["claude a1"]}"#,
+        ] {
+            assert_eq!(hidden_from_json(other), None, "{other}");
+        }
         let many: Vec<String> = (0..MAX_HIDDEN + 5)
             .map(|n| format!("claude c{n}"))
             .collect();
