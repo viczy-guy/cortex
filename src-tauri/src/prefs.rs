@@ -1,8 +1,8 @@
 //! Private preferences storage.
 pub use cortex_core::prefs::Prefs;
 use cortex_core::prefs::{
-    checked_prefs_from_json, is_box_layout, is_language, is_mascot, is_mascot_size,
-    is_working_look, prefs_to_json, DEFAULT_MASCOT,
+    checked_prefs_from_json, is_box_layout, is_language, is_mascot, is_mascot_size, is_tab_order,
+    is_working_look, kept_tab_order, prefs_to_json, DEFAULT_MASCOT, ISLAND_TABS,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -48,6 +48,8 @@ pub struct IslandPrefs {
     pub working: String,
     /// The mascot's size on the island (#254): "small", "medium" or "large".
     pub mascot_size: String,
+    /// The open island's tabs, in the order they are shown (#255).
+    pub tabs: Vec<String>,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -92,6 +94,10 @@ impl From<&Prefs> for IslandPrefs {
             size: prefs.island_size,
             working: prefs.working.as_deref().unwrap_or("ring").to_owned(),
             mascot_size: prefs.mascot_size.as_deref().unwrap_or("small").to_owned(),
+            tabs: prefs
+                .island_tabs
+                .clone()
+                .unwrap_or_else(|| ISLAND_TABS.map(str::to_owned).to_vec()),
         }
     }
 }
@@ -217,6 +223,19 @@ pub fn island_set_mascot_size(app: AppHandle, size: String) -> Result<(), String
         return Err("Unknown size.".into());
     }
     let prefs = update(|p| p.mascot_size = Some(size))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// A tab dragged on the island, or Settings → Island's arrows (#255): every
+/// tab, in its new order; the factory order puts them back.
+#[tauri::command]
+pub fn island_set_tabs(app: AppHandle, tabs: Vec<String>) -> Result<(), String> {
+    let order: Vec<&str> = tabs.iter().map(String::as_str).collect();
+    if !is_tab_order(&order) {
+        return Err("Unknown tab order.".into());
+    }
+    let prefs = update(|p| p.island_tabs = kept_tab_order(&order))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }

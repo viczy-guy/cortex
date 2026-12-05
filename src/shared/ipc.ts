@@ -183,7 +183,11 @@ export interface IslandPrefs {
   working: WorkingLook;
   /** The mascot's size on the island (#254). */
   mascot_size: MascotSize;
+  /** The open island's tabs, in the order they are shown (#255). */
+  tabs: IslandTab[];
 }
+/** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
+export type IslandTab = "notices" | "agents" | "prs" | "chats" | "atlantis";
 /** What an agent has installed (#227), by name and what for: only shown. */
 export interface ExtensionItem {
   name: string;
@@ -419,6 +423,8 @@ export const api = {
   lookSetBoxLayout: (layout: BoxLayout) => invoke<void>("look_set_box_layout", { layout }),
   lookSetWorking: (look: WorkingLook) => invoke<void>("look_set_working", { look }),
   islandSetMascotSize: (size: MascotSize) => invoke<void>("island_set_mascot_size", { size }),
+  /** Every tab, in its new order; the factory order puts them back (#255). */
+  islandSetTabs: (tabs: IslandTab[]) => invoke<void>("island_set_tabs", { tabs }),
   /** Settings → Skills and plugins (#227). */
   /** `ask`: ask Claude Code again if it has not answered (the page shown). */
   agentsExtensions: (ask: boolean) => invoke<ExtensionsView>("agents_extensions", { ask }),

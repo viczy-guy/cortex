@@ -113,24 +113,6 @@
 }
 @keyframes atl-spin { to { transform: rotate(360deg); } }
 
-.atl-tabs { display: flex; gap: 4px; }
-.atl-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: none;
-  border-radius: 99px;
-  background: none;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.atl-tab:hover { color: var(--text); }
-.atl-tab[aria-selected="true"] { background: var(--btn-neutral-bg); color: var(--text); }
-.atl-n { color: var(--text-dim); }
 /* The Reviews tab (#179): every pull request waiting for your review. */
 .rev-rows { display: flex; flex-direction: column; gap: 4px; min-width: 330px; }
 .rev-row {

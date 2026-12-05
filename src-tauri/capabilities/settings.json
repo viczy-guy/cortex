@@ -26,6 +26,7 @@
     "allow-look-set-box-layout",
     "allow-look-set-working",
     "allow-island-set-mascot-size",
+    "allow-island-set-tabs",
     "allow-agents-extensions",
     "allow-language-set",
     "allow-github-status",

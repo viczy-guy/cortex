@@ -53,6 +53,7 @@ const FROM_RUST: Record<string, string> = {
   "That GitHub account is not connected.": "Essa conta do GitHub não está conectada.",
   "A suggestion is already being sent.": "Uma sugestão já está sendo enviada.",
   "Unknown suggestion.": "Sugestão desconhecida.",
+  "Unknown tab order.": "Ordem de abas desconhecida.",
   "too many hidden GitHub accounts": "contas do GitHub ocultas demais",
   "could not restore the previous active GitHub account": "não foi possível voltar à conta do GitHub que estava ativa",
   "unexpected response from gh": "resposta inesperada do gh",

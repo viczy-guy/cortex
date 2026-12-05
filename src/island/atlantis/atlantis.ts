@@ -15,9 +15,6 @@ import { appliedLine, planChips, planSummary } from "./plans";
 /** A plan or an apply going now. */
 export const running = (plan: Plan | null): boolean => plan?.stage === "planning" || plan?.stage === "applying";
 
-/** The list's tabs, once there are reviews (#179) or Atlantis runs to show. */
-export type Tab = "notices" | "reviews" | "atlantis" | "requests";
-
 /** A small ring turning, for a run going. */
 const mini = (): HTMLElement => el("span", "atl-mini");
 
@@ -40,35 +37,6 @@ export function atlantisSign(count: number, open: () => void): HTMLButtonElement
   ring.append(atlantisIcon());
   sign.append(ring, el("span", undefined, String(count)));
   return sign;
-}
-
-/** What each tab counts; `null`: the tab is not there. */
-export interface TabCounts {
-  notices: number;
-  reviews: number | null;
-  /** Runs going, with the Atlantis tab there. */
-  runs: number | null;
-  /** Requests asked from the island still going, with the Requests tab there (#86). */
-  requests: number | null;
-}
-
-/** "Notices", "Reviews" and "Atlantis", each with its count. */
-export function atlantisTabs(shown: Tab, counts: TabCounts, pick: (tab: Tab) => void): HTMLElement {
-  const tabs = el("div", "atl-tabs");
-  tabs.setAttribute("role", "tablist");
-  const tab = (id: Tab, label: string, extra: HTMLElement[]): HTMLButtonElement => {
-    const node = plain("atl-tab", () => pick(id));
-    node.setAttribute("role", "tab");
-    node.setAttribute("aria-selected", String(shown === id));
-    node.append(el("span", undefined, label), ...extra);
-    return node;
-  };
-  const n = (count: number): HTMLElement[] => (count > 0 ? [el("span", "atl-n", String(count))] : []);
-  tabs.append(tab("notices", t("atl.tab.notices"), n(counts.notices)));
-  if (counts.reviews !== null) tabs.append(tab("reviews", t("atl.tab.reviews"), n(counts.reviews)));
-  if (counts.requests !== null) tabs.append(tab("requests", t("atl.tab.requests"), n(counts.requests)));
-  if (counts.runs !== null) tabs.append(tab("atlantis", t("atl.tab.atlantis"), counts.runs > 0 ? [mini(), ...n(counts.runs)] : []));
-  return tabs;
 }
 
 /** "1:05", "1:02:03": how long since an ISO time. */

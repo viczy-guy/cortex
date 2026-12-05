@@ -116,6 +116,8 @@
 .notice-row.tone-red { --ring: var(--tone-red); }
 .notice-row.tone-atlantis { --ring: var(--tone-atlantis); }
 .notice-row[class*="tone-"] { box-shadow: inset 0 0 0 1.5px var(--ring), inset 0 0 12px -6px var(--ring); }
+/* The notice whose phrase was on screen as the island opened (#255). */
+.notice-row--lit { background: color-mix(in srgb, var(--ring, var(--brand)) 14%, var(--surface-raised)); }
 .notice-rows .btn-clear { align-self: flex-end; padding: 3px 10px; font-size: 11px; }
 .notice-row b {
   flex: 0 1 auto;

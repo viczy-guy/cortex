@@ -1,4 +1,4 @@
-/** Cards of the expanded panel: sessions, approvals and questions. */
+/** The open island's cards and rows: an agent's row, approvals and questions. */
 
 import {
   type AlwaysRule,
@@ -26,36 +26,25 @@ export function stateLabel(state: SessionView["state"]): string {
   }
 }
 
-export function sessionCard(session: SessionView): HTMLElement {
-  const card = el("div", "card");
-
-  const head = el("div", "card-head");
-  head.append(el("span", `state-dot state-${session.state}`));
-  head.append(el("span", "title", session.key.agent));
-  head.append(el("span", "meta", stateLabel(session.state)));
-  card.append(head);
-
-  if (session.ticker.length > 0) {
-    const steps = el("div", "steps");
-    for (const step of session.ticker.slice(-4)) {
-      steps.append(el("div", "step", fromRust(step.label)));
-    }
-    card.append(steps);
-  }
-
-  if (session.changes.length > 0) {
-    const changes = el("div", "changes");
-    for (const change of session.changes.slice(-6)) {
-      const row = el("div", "change");
-      row.append(el("span", "add", `+${change.added}`));
-      row.append(el("span", "del", `−${change.removed}`));
-      row.append(el("span", "path", change.path));
-      changes.append(row);
-    }
-    card.append(changes);
-  }
-
-  return card;
+/**
+ * An agent in the Agents tab (#255): where it works and since when, what it
+ * does in its color, and what was asked, or its last steps. A click puts its
+ * color back to gray, as the old session card did.
+ */
+export function agentRow(session: SessionView, tag: HTMLElement, tone: string, ago: string, seen: () => void): HTMLElement {
+  const row = el("button", `rev-row agent-row tone-${tone}`);
+  row.type = "button";
+  const folder = session.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? session.key.agent;
+  const doing = (session.state === "working" || session.state === "thinking") && session.current ? fromRust(session.current) : stateLabel(session.state);
+  const steps = session.ticker.slice(-3).map((step) => fromRust(step.label));
+  const trail = session.prompt ? `“${session.prompt}”` : steps.length > 0 ? `↳ ${steps.join(" · ")}` : "";
+  row.append(tag, el("span", "rev-title", folder), el("span", "rev-age", ago), el("span", "rev-sub agent-doing", doing));
+  if (trail) row.append(el("span", "rev-sub agent-trail", trail));
+  row.addEventListener("click", (event) => {
+    event.stopPropagation();
+    seen();
+  });
+  return row;
 }
 
 export function approvalCard(approval: PendingApproval): HTMLElement {
