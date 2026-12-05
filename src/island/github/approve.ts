@@ -102,6 +102,8 @@ export function verdictPanel(pull: PullRequest, login: string): HTMLElement | nu
   panel.append(el("b", undefined, question));
   if (!changes) for (const care of cares(pull)) panel.append(el("p", care.kind === "destroys" || care.kind === "replaces" ? "box-warn box-warn--hot" : "box-warn", careText(care)));
   const cancel = (): void => {
+    // Nor Esc while it goes: what comes of it shows here.
+    if (step.sending) return;
     step.open = false;
     redraw();
   };
@@ -164,7 +166,8 @@ async function send(key: string): Promise<void> {
   try {
     await api.githubReview(step.login, step.url, step.id, step.verdict, text);
     step.done = true;
-    dropField(fieldKey(key));
+    // Its words go, unless its request went and came back meanwhile: another question's.
+    if (steps.get(key) === step) dropField(fieldKey(key));
   } catch (error) {
     // The words stay in their field, to send again or copy; the keys too, if it still has them.
     step.error = String(error);
