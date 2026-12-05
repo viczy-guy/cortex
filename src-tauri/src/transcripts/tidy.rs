@@ -167,7 +167,10 @@ fn trashed(
         return Trashed::Running;
     }
     // Its `<id>` folder first: once the conversation goes, nothing of it is left behind unsaid.
-    let gone = |path: &Path| trash(path).is_ok() && std::fs::symlink_metadata(path).is_err();
+    let gone = |path: &Path| {
+        trash(path).is_ok()
+            && std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+    };
     if agent == Agent::Claude
         && std::fs::symlink_metadata(&helpers).is_ok_and(|m| m.is_dir())
         && !gone(&helpers)
@@ -361,12 +364,16 @@ mod tests {
                 .unwrap();
             lock(0o000);
             let locked = std::fs::read_dir(home.join(ID).join("subagents")).is_err();
-            let result = trashed(Some(file.clone()), Agent::Claude, false, now, never);
+            let refused = |_: &Path| -> Result<(), String> { Err("no Trash here".into()) };
+            let result = trashed(Some(file.clone()), Agent::Claude, false, now, refused);
             lock(0o755);
-            // Run with every right (root): nothing to lock out.
-            if locked {
-                assert_eq!(result, Trashed::Running);
-            }
+            // Run with every right (root), nothing is locked out: it gets as far as the Trash.
+            let kept = if locked {
+                Trashed::Running
+            } else {
+                Trashed::Failed
+            };
+            assert_eq!(result, kept);
         }
         // The Codex has no such helpers: its own file alone says.
         let said_yes = |_: &Path| -> Result<(), String> { Ok(()) };
