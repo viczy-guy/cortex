@@ -203,9 +203,9 @@ pub(crate) mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("answer.json"), answer).unwrap();
-        let gh = dir.join("gh");
+        let script = dir.join("gh.txt");
         std::fs::write(
-            &gh,
+            &script,
             "#!/bin/sh\n\
              here=$(dirname \"$0\")\n\
              { echo call; for a in \"$@\"; do printf '[%s]\\n' \"$a\"; done; \
@@ -213,6 +213,16 @@ pub(crate) mod tests {
              case \"$1\" in auth) echo gho_fake123 ;; api) cat \"$here/answer.json\" ;; esac\n",
         )
         .unwrap();
+        // Written by `cp`, never by this process: a test starting a process
+        // meanwhile would hold it open for writing, and Linux would refuse
+        // to run it ("Text file busy").
+        let gh = dir.join("gh");
+        let copied = std::process::Command::new("cp")
+            .arg(&script)
+            .arg(&gh)
+            .status()
+            .unwrap();
+        assert!(copied.success());
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700)).unwrap();
         gh
     }
