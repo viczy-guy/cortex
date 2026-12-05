@@ -27,8 +27,8 @@
   .bounce,
   .pr-count--hop { animation: none; }
 }
-/* Nobody looking (#51): no float, no "z" rising, even with the mouse left near. */
-.island--away .mascot :is(.m-float, .m-z) { animation: none; }
+/* Nobody looking (#51): nothing of the mascot moves, even with the mouse left near. */
+.island--away .mascot * { animation: none !important; }
 
 .brand-dot {
   width: 9px;

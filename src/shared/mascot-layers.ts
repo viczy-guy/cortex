@@ -269,7 +269,7 @@ function fxLayer(mascot: Exclude<Mascot, "none">, o: LayerOptions): SVGSVGElemen
 export function layeredMascot(mascot: Mascot, o: LayerOptions, className = ""): Layered | null {
   if (mascot === "none") return null;
   const root = document.createElement("div");
-  root.className = ["m3d", className, o.gray && "gray", o.island && "island"].filter(Boolean).join(" ");
+  root.className = ["m3d", className, o.gray && "gray", o.island && "m-island"].filter(Boolean).join(" ");
   root.dataset.float = o.float ?? "none";
   root.style.setProperty("--w", `${o.w}px`);
   if (o.turn !== undefined) root.style.setProperty("--sa", String(o.turn));

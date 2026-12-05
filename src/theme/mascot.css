@@ -22,7 +22,7 @@
 .m-float, .m-react, .m-stack { position: absolute; inset: 0; }
 .m-react { transform-origin: 50% 100%; }
 .m-stack { transform: perspective(calc(var(--w) * 3)) rotateY(calc(var(--gx) * var(--a) * 16deg)) rotateX(calc(var(--gy) * var(--a) * -12deg)); }
-.m3d.island .m-stack { transform: none; }
+.m3d.m-island .m-stack { transform: none; }
 .m3d .layer {
   position: absolute;
   inset: 0;
@@ -51,13 +51,13 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .m3d :is(.layer, .m-stack, .shine-dot, .m-look, .m-follow) { transition: transform var(--island) var(--ease); }
+  .m3d :is(.layer, .m-stack, .shine-dot) { transition: transform var(--island) var(--ease); }
+  /* Inside an SVG an ease is a repaint per frame: on the island the eyes switch at once (#145). */
+  .m3d:not(.m-island) :is(.m-look, .m-follow) { transition: transform var(--island) var(--ease); }
   .m3d .layer:not(.l-fx) { will-change: transform; }
   .m3d:is([data-float="always"], [data-float="near"].near) .m-float { animation: m-float var(--dur, 3.4s) ease-in-out infinite; }
   .m3d:is([data-float="always"], [data-float="near"].near) .m-shadow { animation: m-shade var(--dur, 3.4s) ease-in-out infinite; }
 }
-/* Nobody looking (out of sight, a hidden window): still. */
-.m3d.paused :is(.m-float, .m-shadow, .m-z) { animation-play-state: paused; }
 @keyframes m-float { 50% { transform: translateY(calc(var(--fl, 4) * -1px)); } }
 @keyframes m-shade { 50% { transform: scale(0.74); opacity: 0.45; } }
 
@@ -79,7 +79,7 @@
 .m3d.wide .m-brow { transform: translateY(-1.4px); }
 .m3d.happy .m-brow { transform: translateY(-0.7px); }
 .m3d.asleep .m-brow { transform: translateY(0.7px); }
-.m3d :is(.m-ear-l, .m-ear-r) { transform-origin: 50% 100%; transition: rotate 0.3s ease; }
+.m3d :is(.m-ear-l, .m-ear-r) { transform-origin: 50% 100%; }
 .m3d.asleep .m-ear-l { rotate: -38deg; }
 .m3d.asleep .m-ear-r { rotate: 38deg; }
 /* Angry: the eyebrows it has slope down to the middle. */
@@ -98,7 +98,9 @@
   .m3d.happy .m-ear-l { animation: m-ear-l 0.3s ease-in-out 3; }
   .m3d.happy .m-ear-r { animation: m-ear-r 0.3s ease-in-out 0.1s 3; }
   .m3d.happy .m-knot { animation: m-bob 0.28s ease-in-out 3; }
-  .m3d.asleep .m-z { animation: m-zz 2.6s ease-in-out infinite; }
+  /* On the island the "z" stands still: nothing animates at rest there. */
+  .m3d:not(.m-island).asleep .m-z { animation: m-zz 2.6s ease-in-out infinite; }
+  .m3d :is(.m-ear-l, .m-ear-r) { transition: rotate 0.3s ease; }
 }
 @keyframes m-boop { 35% { transform: scale(1.14, 0.8); } 70% { transform: translateY(-11%) scale(0.96, 1.06); } }
 @keyframes m-wobble { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }

@@ -119,8 +119,9 @@ are doing.
   compositor; lids switch without easing. With reduced motion nothing
   slides, floats or moves: the eyes jump to the direction as before, and a
   reaction's color and symbol still come and go. On macOS a locked screen stops it all, since a repaint of a locked
-  island keeps WebKit busy until unlock (#51). Reduce motion removes the
-  jumps, shakes and dizziness; the eyes still follow. Where
+  island keeps WebKit busy until unlock (#51), and ends a reaction at once.
+  Reduce motion removes the jumps, shakes and wobbles; the eyes still
+  follow. Where
   the cursor cannot be read (Wayland), the eyes look ahead.
 - **Agents at work on the closed island** (#226), a choice in Settings →
   Personalization → Agents at work: **Icon in a ring** (the default: the icon

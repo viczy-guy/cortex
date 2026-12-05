@@ -92,11 +92,3 @@ export function mascotSvg(mascot: Mascot, className = "mascot"): SVGSVGElement |
   }
   return svg;
 }
-
-/** How a mascot's eyes move (#145): how far, in grid units, by whole pixels or not, and how far down the eyebrows go with them. */
-export function mascotReach(mascot: Mascot): { reach: [number, number]; pixel: boolean; browDown: number } {
-  if (mascot === "none") return { reach: [0, 0], pixel: false, browDown: 0 };
-  const design = DESIGNS[mascot];
-  const look = Boolean(design.look?.length);
-  return { reach: design.reach ?? (look ? [2.2, 1.6] : [1.1, 0.8]), pixel: Boolean(design.pixel), browDown: design.browDown ?? 1 };
-}

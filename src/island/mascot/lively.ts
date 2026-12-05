@@ -56,6 +56,8 @@ const calm = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)"
 /** The mascot to draw, `width` px wide (its size on the island, #254): the same node until the user picks another. */
 export function livelyMascot(mascot: Mascot, width: number): HTMLDivElement | null {
   if (mascot !== drawn || width !== drawnWidth) {
+    if (mascotNow) endReaction(mascotNow);
+    clicks = [];
     drawn = mascot;
     drawnWidth = width;
     mascotNow = layeredMascot(mascot, { w: width, island: true, float: "near", floatPx: 1, turn: 0.8 }, "mascot");
@@ -97,6 +99,8 @@ export function setLively(on: boolean): void {
   if (on === lively) return;
   lively = on;
   if (!on) {
+    if (mascotNow) endReaction(mascotNow);
+    clicks = [];
     napping = false;
     mood = null;
     aim = [0, 0];
@@ -113,6 +117,8 @@ export function onGaze(gaze: Gaze): void {
     if (awake) {
       awake = false;
       window.clearTimeout(moodTimer);
+      // A reaction's timers would change the locked island's classes for seconds (#51).
+      if (mascotNow) endReaction(mascotNow);
       schedule();
     }
     return;
@@ -165,8 +171,8 @@ export function poke(): void {
   clicks = next.clicks;
   const reaction = next.reaction;
   if (!reaction) return;
-  if (reaction === "startle") wakeUp();
-  showReaction(layered, reaction, calm(), () => { clicks = []; });
+  if (reaction === "startle") wakeUp(false);
+  showReaction(layered, reaction, calm(), () => { if (mascotNow === layered) clicks = []; });
   feel(reaction === "startle" ? "wide" : reaction, REACTION_MS[reaction]);
 }
 
@@ -212,13 +218,14 @@ function jump(): void {
   node.classList.add("bounce");
 }
 
-function wakeUp(): void {
+/** Awake again; `hop` false when a startle plays its own. */
+function wakeUp(hop = true): void {
   napping = false;
   lastMove = Date.now();
   paint();
   blink();
   window.setTimeout(blink, 300);
-  jump();
+  if (hop) jump();
   schedule();
 }
 
