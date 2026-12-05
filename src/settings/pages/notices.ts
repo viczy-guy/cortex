@@ -1,6 +1,7 @@
 /**
  * Settings → Notices & sounds: what each color means (#78, #131), each with
- * its sound to try, and the sounds on or off.
+ * its sound to try, the sounds on or off, and notices alike joining until
+ * you look (#258).
  */
 
 import { button, el } from "../../shared/dom";
@@ -18,6 +19,7 @@ let draw: () => void = () => undefined;
 export function noticesPage(page: HTMLElement): void {
   const soundsError = errorLine();
   const sounds = switchRow(t("block.sounds"), t("notices.soundsNote"), (on) => void apply(() => api.islandSetSound(on), soundsError, draw));
+  const joining = switchRow(t("notices.join"), t("notices.joinNote"), (on) => void apply(() => api.islandSetJoinNotices(on), soundsError, draw));
 
   const tones = TONES.map((tone) => {
     const name = t(`tone.${tone}`);
@@ -33,15 +35,17 @@ export function noticesPage(page: HTMLElement): void {
   const meaning = section(t("notices.meaning"));
   meaning.append(group(...tones), sectionFoot(t("colors.note")));
 
-  page.append(pageTitle(t("nav.notices"), t("page.notices")), group(sounds.root, soundsError), meaning);
+  page.append(pageTitle(t("nav.notices"), t("page.notices")), group(sounds.root, joining.root, soundsError), meaning);
 
   let unread = false;
   draw = () => {
     const prefs = S.island;
     // Without the prefs there is no switch: the page says why, until they come.
     sounds.root.hidden = !prefs;
+    joining.root.hidden = !prefs;
     if (prefs) {
       sounds.control.set(prefs.sound);
+      joining.control.set(prefs.join_notices);
       if (unread) setText(soundsError, "");
       unread = false;
     } else if (S.islandError) {

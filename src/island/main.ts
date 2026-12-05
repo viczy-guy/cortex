@@ -59,9 +59,10 @@ import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } fro
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
-import { agentNotice, awayLine, githubNotice, sayLine, type ViewNotice } from "./notices/notices";
+import { agentNotice, awayLine, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
+import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
 import { type Onboarding, onboardingCard } from "./onboarding";
-import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
+import { isReview, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
 import { chatOf, chatRows, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 import { fullOrder, keyedTab, openingView, placed, TAB_PANEL, tabDragging, tabEmpty, tabId, type TabInfo, tabStrip, type TabView } from "./tabs/tabs";
@@ -80,8 +81,6 @@ const MORPH_MS = 360;
 const MAX_TAGS = 4;
 /** How long the pointer must be gone before an idle island folds. */
 const HIDE_DELAY_MS = 700;
-/** How long a new notice's phrase shows before the island folds back (#131). */
-const SAY_MS = 5000;
 
 const root = document.getElementById("island")!;
 
@@ -109,8 +108,6 @@ let dismissed = new Set<string>();
 let folded: string | null = null;
 /** Each session's last event when the user last clicked it, or the island. */
 const seen = new Map<string, number>();
-/** Each session's color from its state alone (not what was seen), to ring on a real change. */
-const previousTones = new Map<string, Tone>();
 /** Cards already rung for: a new card rings even when its session was amber already. */
 const rungCards = new Set<string>();
 /** Green (finished) or red (failed) sessions nobody clicked yet, kept after the session is gone. */
@@ -123,13 +120,20 @@ const knownNotices = new Map<string, Set<string>>();
 let githubNow: ViewNotice[] = [];
 /** Each session's state, to speak on a change that has a phrase. */
 const previousStates = new Map<string, SessionView["state"]>();
-/** The notice whose phrase the folded island shows for a few seconds (#131). */
-let saying: ViewNotice | null = null;
-/** Runs only while the phrase is drawn: started when it is. */
+/**
+ * What the folded island says (#131): the phrase on screen, those waiting
+ * their turn, and the groups of notices alike still open (#258).
+ */
+let arrivals: Arrivals = EMPTY;
+/** Ends the phrase on screen: set while one is drawn. */
 let sayTimer: number | undefined;
+/** The notices that came since you last looked (#258): the number in the mascot's corner. */
+const unlooked = new Set<string>();
+/** Notices alike join until you look (#258): Settings → Notices & sounds. */
+let joinNotices = true;
 let tone: Tone = "gray";
-/** The color just rose: the next mascot drawn jumps, once. */
-let bounce = false;
+/** The color rose, or a phrase came: the next mascot drawn reacts to it, once; `good`, it hops. */
+let bounce: { tone: Exclude<Tone, "gray"> | "pink"; good?: boolean } | null = null;
 /**
  * Nobody is looking (#157): the screen is locked, the mouse and the keyboard
  * rested ten minutes, or the computer slept. Nothing rings or speaks then.
@@ -188,8 +192,6 @@ let clockTimer: number | undefined;
 const arrived = new Set<string>();
 /** The new ones the Reviews tab showed: once the island folds, they are not new anymore. */
 const reviewsSeen = new Set<string>();
-/** New review requests whose phrase waits for another phrase or a card to go (#179). */
-let reviewsOwed: ViewNotice[] = [];
 /** New review requests came: the pull request count hops once, when next drawn. */
 let hopReviews = false;
 /** A press on the island's edge part; past `DRAG_POINTS` it is a drag along the edge (#184). */
@@ -263,10 +265,22 @@ function activeNotices(): ViewNotice[] {
   return notices.sort((a, b) => rank(b.tone) - rank(a.tone));
 }
 
-function stopSaying(): void {
+/** You looked, or nobody looks: nothing waits to be said and the groups close (#258). */
+function quiet(): void {
   window.clearTimeout(sayTimer);
   sayTimer = undefined;
-  saying = null;
+  arrivals = EMPTY;
+}
+
+/** The phrase on screen (#258): its notices still standing, or `null`. */
+function phraseNow(standing: ViewNotice[]): (Phrase & { id: string; tone: Exclude<Tone, "gray"> }) | null {
+  const said = arrivals.saying;
+  if (!said) return null;
+  const byKey = new Map(standing.map((n) => [n.key, n]));
+  const notices = members(arrivals, said.entry).flatMap((key) => byKey.get(key) ?? []);
+  const top = topTone(notices.map((n) => n.tone));
+  // "4 new notices" with one left standing is that one's own line.
+  return top === "gray" ? null : { id: said.entry.id, tone: top, notices, many: said.entry.many !== undefined && notices.length > 1 };
 }
 
 /**
@@ -310,18 +324,20 @@ function freshGithubNotices(): ViewNotice[] {
   return fresh.sort((a, b) => rank(b.tone) - rank(a.tone));
 }
 
-/** The island's color: the most urgent of the live sessions, the unseen ones and GitHub's notices. */
+/**
+ * What came, and the island's color (#258). Each notice that came takes its
+ * place in line, alike ones joining; one sound for those that do not join.
+ * Green, blue and turquoise color the island only while their phrase speaks,
+ * then pass to the number in the mascot's corner; amber and red stay until
+ * you act.
+ */
 function updateTone(): void {
   const live = new Set<string>();
-  let notice: Tone = "gray";
   const spoken: ViewNotice[] = [];
   for (const session of snapshot.sessions) {
     const key = sessionKey(session);
     live.add(key);
     const t = toneOf(session);
-    const state = sessionTone(session, false);
-    if (state !== previousTones.get(key)) notice = topTone([notice, state]);
-    previousTones.set(key, state);
     const view = session.request ? null : agentNotice(session, t);
     // A phrase on a change of state that has one, even within one color.
     if (view && session.state !== previousStates.get(key)) spoken.push(view);
@@ -330,69 +346,59 @@ function updateTone(): void {
     else unseen.delete(key);
   }
   for (const key of seen.keys()) if (!live.has(key)) seen.delete(key);
-  for (const key of previousTones.keys()) if (!live.has(key)) previousTones.delete(key);
   for (const key of previousStates.keys()) if (!live.has(key)) previousStates.delete(key);
   const cards = new Set(snapshot.approvals.map((a) => a.request_id));
   const newCard = [...cards].some((id) => !rungCards.has(id));
-  if (newCard) notice = topTone([notice, "amber"]);
   for (const id of rungCards) if (!cards.has(id)) rungCards.delete(id);
   for (const id of cards) rungCards.add(id);
-  for (const view of requestSpoken.splice(0)) {
-    spoken.push(view);
-    notice = topTone([notice, view.tone]);
-  }
-  if (away) cardWhileAway ||= newCard;
-  else if (soundReady && sound && notice !== "gray") playSound(notice);
-  const fromGithub = freshGithubNotices();
-  const next = topTone([
-    ...snapshot.sessions.map(toneOf),
-    ...[...unseen.values()].map((n) => n.tone),
-    ...[...requestNotices.values()].map((n) => n.tone),
-    ...githubNow.filter((n) => !seenNotices.has(n.key)).map((n) => n.tone),
-  ]);
-  if (topTone([next, tone]) !== tone && next !== tone) bounce = true;
-  tone = next;
+  spoken.push(...requestSpoken.splice(0));
+  const came = [...spoken, ...freshGithubNotices()].sort((a, b) => rank(b.tone) - rank(a.tone));
+  let ring: Tone = newCard ? "amber" : "gray";
   if (away) {
     // Nobody is looking (#157): what came waits for the summary, without a sound or a phrase.
-    for (const view of [...spoken, ...fromGithub]) kept.set(view.key, view);
-  } else if (kept.size > 0) {
-    for (const [key, view] of kept) awaySummary.set(key, view);
-    kept.clear();
-    summaryOwed = true;
-  }
-  // Only what is as urgent as the island now speaks; GitHub's ring only then.
-  // A new review request always speaks (#179): after this, on its own.
-  const top = away ? undefined : [...spoken, ...fromGithub.filter((n) => !isReview(n))].sort((a, b) => rank(b.tone) - rank(a.tone))[0];
-  if (soundReady && top && rank(top.tone) >= rank(tone)) {
-    if (sound && fromGithub.includes(top)) playSound(top.tone);
-    if (!saying || rank(top.tone) >= rank(saying.tone)) {
-      stopSaying();
-      saying = top;
+    cardWhileAway ||= newCard;
+    for (const view of came) kept.set(view.key, view);
+  } else {
+    if (kept.size > 0) {
+      for (const [key, view] of kept) awaySummary.set(key, view);
+      kept.clear();
+      summaryOwed = true;
+    }
+    let review = false;
+    if (soundReady) {
+      const now = Date.now();
+      const there = new Set(activeNotices().map((n) => n.key));
+      for (const view of came) {
+        unlooked.add(view.key);
+        const { state, joined } = arrive(arrivals, { key: view.key, tone: view.tone, kind: joinNotices ? joinKind(view) : null }, now, (key) => there.has(key));
+        arrivals = state;
+        // Joined, a new review still makes the count hop (#179), without a sound.
+        if (isReview(view)) hopReviews = true;
+        if (joined) continue;
+        ring = topTone([ring, view.tone]);
+        review ||= isReview(view);
+      }
+    }
+    if (soundReady && sound && ring !== "gray") {
+      const rang = playSound(ring);
+      // Under a louder sound, a moment later: a new review always rings (#179).
+      if (review && (!rang || ring !== "blue")) window.setTimeout(() => sound && !away && playSound("blue"), 2500);
     }
   }
-  if (!away && soundReady) reviewsOwed.push(...fromGithub.filter(isReview));
-  // A phrase whose notice went, or that a more urgent color now covers, stops;
-  // a review's stays its few seconds, whatever the color (#179).
-  const standing = new Set(activeNotices().map((n) => n.key));
-  if (saying && ((!isReview(saying) && !saying.batch && rank(saying.tone) < rank(tone)) || !(saying.batch ?? [saying.key]).some((key) => standing.has(key)))) stopSaying();
-  sayReviews(standing);
+  const stand = activeNotices();
+  const keys = new Set(stand.map((n) => n.key));
+  for (const key of unlooked) if (!keys.has(key)) unlooked.delete(key);
+  // Folded, the line moves on: the phrase ended, or its notices went. Open, it waits.
+  if (isHidden()) arrivals = moveOn(arrivals, Date.now(), (key) => keys.has(key));
+  const color = colorNow(stand);
+  if (color !== "gray" && rank(color) > rank(tone)) bounce = { tone: color };
+  tone = color;
 }
 
-/**
- * New review requests speak once: the blue sound and one phrase for all that
- * came, even on an amber or red island (#179). They wait for the phrase
- * before them, and for a card in view, to go.
- */
-function sayReviews(standing: Set<string>): void {
-  if (reviewsOwed.length === 0 || away || saying || snapshot.approvals.some((a) => !dismissed.has(a.request_id))) return;
-  const owed = reviewsOwed.filter((n, i) => standing.has(n.key) && reviewsOwed.findIndex((m) => m.key === n.key) === i);
-  reviewsOwed = [];
-  if (owed.length === 0) return;
-  // Open, the list shows them already: the sound and the hop, no phrase.
-  if (isHidden()) saying = reviewBatch(owed, reviewPulls());
-  hopReviews = true;
-  // Under a louder sound, a moment later: a new review always rings.
-  if (sound && !playSound("blue")) window.setTimeout(() => sound && !away && playSound("blue"), 2500);
+/** The island's color (#258): amber and red while they stand, the others while their phrase speaks. */
+function colorNow(stand: ViewNotice[]): Tone {
+  const urgent = (t: Tone): Tone => (rank(t) >= rank("amber") ? t : "gray");
+  return topTone([...snapshot.sessions.map((s) => urgent(toneOf(s))), ...stand.map((n) => urgent(n.tone)), phraseNow(stand)?.tone ?? "gray"]);
 }
 
 /** Every pull request waiting for the user's review, of every account shown, each once. */
@@ -437,17 +443,6 @@ function openReview(row: ReviewRow): void {
   render();
 }
 
-/** A click on a review phrase (#179): one opens its pull request; several, the Reviews tab, open until a click outside. */
-function openReviews(notice: ViewNotice): void {
-  if (!notice.batch) {
-    actOn(notice);
-    return;
-  }
-  stopSaying();
-  setPinned(true);
-  showTab("prs");
-}
-
 /** The island open on a tab, its list open: a phrase clicked, a sign, a request sent (#255). */
 function showTab(tab: IslandTab): void {
   view = { tab, list: true };
@@ -487,7 +482,7 @@ function showsSummary(): boolean {
 function ringSummary(): void {
   if (playSound("pink")) return;
   window.setTimeout(() => {
-    if (sound && !away && !saying && showsSummary() && isHidden()) playSound("pink");
+    if (sound && !away && !arrivals.saying && showsSummary() && isHidden()) playSound("pink");
   }, 2500);
 }
 
@@ -520,7 +515,9 @@ function acknowledge(): void {
   unseen.clear();
   requestNotices.clear();
   for (const notice of githubNow) seenNotices.add(notice.key);
-  stopSaying();
+  // A click closes the groups too (#258).
+  quiet();
+  unlooked.clear();
 }
 
 /** "Clear all" under the list: every notice goes, as on a click on the island. */
@@ -563,7 +560,6 @@ function goToCard(notice: ViewNotice): void {
     actOn(notice);
     return;
   }
-  if (saying?.key === notice.key) stopSaying();
   seenNotices.add(notice.key);
   openAtlantis(url);
 }
@@ -614,7 +610,6 @@ function setClock(on: boolean): void {
 
 /** A click on one notice in the list: that one goes, and GitHub's open. */
 function actOn(notice: ViewNotice): void {
-  if (saying?.key === notice.key) stopSaying();
   if (requestNotices.delete(notice.key)) {
     requestOpen = notice.key.replace(/^request(-wait|-review)?:/, "");
     setPinned(true);
@@ -660,30 +655,25 @@ function prTotals(): { reviews: number; failing: number } {
   return { reviews, failing };
 }
 
-/** The "+N" beside the phrase. */
-function othersStanding(): number {
-  const said = new Set(saying?.batch ?? [saying?.key]);
-  return activeNotices().filter((n) => !said.has(n.key)).length;
-}
-
 /** Everything the folded notch shows: the same key means nothing to repaint. */
 /** The fan's icons, greyed or not: they follow what Ferlo found. */
 const fanKey = (): string => `fan:${requestsView()?.agents.map((a) => `${a.id}${a.path ? "+" : "-"}`).join() ?? ""}`;
 
-function foldedKey(): string {
+function foldedKey(phrase: Phrase | null, badge: HTMLElement | null): string {
   const { reviews, failing } = prTotals();
-  const say = saying ? `${saying.key}|${saying.detail}|${othersStanding()}` : "";
-  const pink = !saying && showsSummary() ? summaryNow.map((n) => n.tone).join() : "";
+  // Who asks for a review comes with GitHub's next answer, after the notice.
+  const say = phrase ? phrase.notices.map((n) => `${n.key}|${n.say}|${n.detail}|${n.github?.kind === "review" ? pullByUrl(n.github.url, true)?.requested_by ?? "" : ""}`).join() : "";
+  const pink = !phrase && showsSummary() ? summaryNow.map((n) => n.tone).join() : "";
   // The Atlantis sign turns until nobody looks (#173): then it is drawn once more, still.
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
   // Who works (#226), as drawn.
   const signs = `${signsKey()}${away ? " still" : ""}`;
-  return `${tone}|${mascot}|${mascotSize}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
+  return `${tone}|${mascot}|${mascotSize}|${position}|${reviews}|${failing}|${bounce?.tone}|${badge?.className}${badge?.textContent}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
 }
 
 /** The folded island is pink while the summary stands, unless a phrase speaks over it (#157). */
 function shownTone(open: boolean): Tone | "pink" {
-  return !open && !saying && showsSummary() ? "pink" : tone;
+  return !open && !arrivals.saying && showsSummary() ? "pink" : tone;
 }
 
 /** At the left or right edge the island stands (#183) and opens along it (#189); the bottom corners lie as on top. */
@@ -936,19 +926,20 @@ function render(): void {
     // The fan out keeps the island pinned: Rust then reports the click outside that puts it away.
     if (!fanOpen()) setPinned(false);
     setClock(false);
-    // The phrase's seconds count from when it is drawn.
-    if (saying && sayTimer === undefined) {
-      sayTimer = window.setTimeout(() => {
-        sayTimer = undefined;
-        saying = null;
-        render();
-      }, SAY_MS);
-    }
-    const pink = !saying && showsSummary();
+    // The phrase's seconds count from when it is drawn (#258).
+    const fresh = arrivals.saying?.start === null;
+    arrivals = drawn(arrivals, Date.now());
+    window.clearTimeout(sayTimer);
+    sayTimer = arrivals.saying ? window.setTimeout(render, ends(arrivals.saying) - Date.now()) : undefined;
+    const stand = activeNotices();
+    const phrase = phraseNow(stand);
+    // A phrase comes: the mascot turns to it, and hops only for what went well (#254).
+    if (fresh && phrase) bounce = { tone: phrase.tone, good: phrase.notices.every((n) => n.github?.kind === "approved") || undefined };
+    const pink = !phrase && showsSummary();
     if (pink && summaryOwed && revealed && soundReady && !away) {
       // Back, and something came (#157): one soft sound, once, and the mascot jumps.
       summaryOwed = false;
-      bounce = true;
+      bounce = { tone: "pink" };
       if (sound) ringSummary();
     }
     // Same notch: paint nothing. Each paint with the screen locked keeps WebKit
@@ -957,7 +948,8 @@ function render(): void {
     // it is until somebody is back (#157).
     // Who works (#226): worked out once for this draw, its key included.
     refreshSigns(Date.now());
-    const key = foldedKey();
+    const badge = pink ? null : unseenBadge(stand);
+    const key = `${phrase?.id ?? ""}|${foldedKey(phrase, badge)}`;
     if (away && folded !== null && (awayDrawn || folded === key)) {
       awayDrawn = true;
       return;
@@ -970,20 +962,21 @@ function render(): void {
     const fade = folded === null;
     setClass(false, true);
     const side = standing();
-    const node = el("div", side ? "side-pill" : saying || pink ? "notch notch--say" : "notch");
-    const left = mascotNode();
+    const node = el("div", side ? "side-pill" : phrase || pink ? "notch notch--say" : "notch");
+    const left = mascotSeat(badge);
     const totals = prTotals();
     // Without the camera, a phrase takes the counts' place: they are drawn (and hop, #179) once it goes.
-    const counts = cutout !== null || side || !(saying || pink);
+    const counts = cutout !== null || side || !(phrase || pink);
     const right = counts && (totals.reviews > 0 || totals.failing > 0) ? [prCount(totals)] : [];
     // Atlantis running (#173): its sign beside the pull requests, a click opens its tab.
     if (counts && atlantisRuns > 0) right.push(atlantisSign(atlantisRuns, openFirstRun));
     // A new notice says what happened for a few seconds, and the pink summary
     // stays until a click (#157); beside the camera, on a row under it.
-    const say = saying ? sayLine(saying, othersStanding()) : pink ? awayLine(summaryNow, seeAll, dismissSummary) : [];
+    const say = phrase ? sayLine(phrase, pullByUrl) : pink ? awayLine(summaryNow, seeAll, dismissSummary) : [];
     // Who works (#226), beside the mascot: their icons, or the mascot's dots;
-    // the light runs round the island itself.
-    const work = workNodes();
+    // the light runs round the island itself. A phrase in the pill is the
+    // whole line while it speaks (#258): they come back once it goes.
+    const work = phrase && !side && !cutout ? [] : workNodes();
     if (litNow()) {
       const [litA, litB] = litColors();
       // At the side the light runs round the pill, not round the pill and its balloon.
@@ -1001,22 +994,27 @@ function render(): void {
       node.append(left, ...work, ...right);
       top = el("div", "side-row");
       top.append(node);
-      if (saying || pink) {
+      if (phrase || pink) {
         const balloon = el("div", "side-balloon");
-        balloon.style.setProperty("--tone", `var(--tone-${saying ? saying.tone : "pink"})`);
+        balloon.style.setProperty("--tone", `var(--tone-${phrase ? phrase.tone : "pink"})`);
         balloon.append(...say);
         top.append(balloon);
       }
     } else if (cutout) {
       splitAtCamera(node, [left], [...work, ...right]);
-      if (saying || pink) {
+      if (phrase || pink) {
         top = el("div");
         const below = el("div", "say-row");
         below.append(...say);
         top.append(node, below);
       }
     } else {
-      node.append(left, ...work, ...(saying || pink ? say : right));
+      node.append(left, ...work, ...(phrase || pink ? say : right));
+    }
+    // A phrase comes in once (#258): its words slide in and the pill glows, once.
+    if (fresh && phrase) {
+      top.classList.add("say-enter");
+      node.classList.add("say-pulse");
     }
     top.addEventListener("click", (event) => {
       pokeUnlessButton(event);
@@ -1030,8 +1028,19 @@ function render(): void {
         seeAll();
         return;
       }
-      if (saying && (saying.batch || isReview(saying))) {
-        openReviews(saying);
+      // GitHub's line does what it says (#258): its pull request, its plan, or
+      // a group's tab (#179), open until a click outside. You looked: the line
+      // and the number go.
+      const [one, ...more] = phrase && !phrase.many ? phrase.notices : [];
+      if (one?.github) {
+        quiet();
+        unlooked.clear();
+        const atlantis = one.plan !== undefined && !isReview(one);
+        if (more.length > 0) {
+          setPinned(true);
+          showTab(atlantis ? "atlantis" : "prs");
+        } else if (atlantis) goToCard(one);
+        else actOn(one);
         return;
       }
       acknowledge();
@@ -1058,9 +1067,10 @@ function render(): void {
   if (hovered || pinned) {
     if (!userOpen) {
       userOpen = true;
-      lit = new Set(saying ? (saying.batch ?? [saying.key]) : []);
+      const said = arrivals.saying;
+      lit = new Set(said && said.start !== null ? members(arrivals, said.entry) : []);
       scrollToLit = lit.size > 0;
-      view = openingView(tabs.order, tabs.info, saying !== null, picked, Date.now());
+      view = openingView(tabs.order, tabs.info, lit.size > 0, picked, Date.now());
     }
   } else {
     userOpen = false;
@@ -1068,8 +1078,17 @@ function render(): void {
   }
   // Its tab gone (GitHub turned off, say): Notices, always there.
   if (view && !tabs.order.includes(view.tab)) view = { ...view, tab: "notices" };
-  // Open, the list shows every notice: no phrase on top of it.
-  stopSaying();
+  // Open, the list shows every notice: no phrase on top of it. Opened by
+  // you, you looked: the line empties, the groups close, the number goes
+  // (#258); opened by a card, what waits speaks once it folds.
+  window.clearTimeout(sayTimer);
+  sayTimer = undefined;
+  if (userOpen) {
+    quiet();
+    unlooked.clear();
+    // The phrase's color went with it.
+    tone = colorNow(activeNotices());
+  } else arrivals = covered(arrivals);
 
   // A redraw (any agent event) must not scroll the user back to the top.
   const scrolled = new Map<string, number>();
@@ -1144,12 +1163,32 @@ function mascotNode(): Element {
   const svg = livelyMascot(mascot, MASCOT_SIZE[mascotSize].width);
   const node: Element = svg ?? el("span", "brand-dot");
   if (bounce) {
-    bounce = false;
-    const shown = shownTone(!isHidden());
-    if (svg && shown !== "gray") react(shown);
+    const { tone: color, good } = bounce;
+    bounce = null;
+    if (svg) react(color, good);
     else node.classList.add("bounce");
   }
   return node;
+}
+
+/** The number in the mascot's corner (#258): the notices that came since you last looked, in the most urgent one's color. */
+function unseenBadge(standing: ViewNotice[]): HTMLElement | null {
+  const notices = standing.filter((n) => unlooked.has(n.key));
+  if (notices.length === 0) return null;
+  const badge = el("span", `say-count tone-${topTone(notices.map((n) => n.tone))}`, String(notices.length));
+  badge.setAttribute("role", "img");
+  badge.setAttribute("aria-label", t("say.unseen", notices.length));
+  badge.title = t("say.unseen", notices.length);
+  return badge;
+}
+
+/** The mascot, with the number in its corner. */
+function mascotSeat(badge: HTMLElement | null): Element {
+  const node = mascotNode();
+  if (!badge) return node;
+  const seat = el("span", "mascot-seat");
+  seat.append(node, badge);
+  return seat;
 }
 
 /** The click landed on the mascot (or its dot). */
@@ -1791,7 +1830,7 @@ async function start(): Promise<void> {
     if (away) {
       // The notch is drawn once more without the phrase, then waits. An
       // island left open by a click folds: open, every event redraws it (#51).
-      stopSaying();
+      quiet();
       awayDrawn = false;
       if (pinned) {
         setPinned(false);
@@ -1867,13 +1906,13 @@ async function start(): Promise<void> {
       render();
     }
     sound = payload.sound;
+    joinNotices = payload.join_notices;
     setLively(payload.lively);
     const relabel = payload.language !== language();
     setLanguage(payload.language);
     if (relabel) {
       // Notices kept from before carry their phrase: made again in this language.
       for (const map of [unseen, kept, awaySummary, requestNotices]) for (const [key, view] of map) map.set(key, view.again());
-      if (saying) saying = saying.again();
     }
     const resized = setMascotSize(payload.mascot_size);
     const reordered = payload.tabs.join() !== tabOrder.join();
@@ -2002,7 +2041,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, sound, position, drags: draggable, join_notices: joinNotices } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

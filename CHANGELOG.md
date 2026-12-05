@@ -57,6 +57,16 @@ follows [Semantic Versioning](https://semver.org).
   outside the sandbox. Its buttons light up once a click counts; after a
   click on the card, ↵ allows and esc denies; "Rule saved" after an Always
   (#256).
+- **Notices arrive in line:** each says who, what happened, where and what
+  a click does ("Claude Code finished · api-exemplo · See ›"). A new one
+  waits its turn instead of replacing the one showing: 2.5 seconds each
+  while others wait, red and amber first, "4 new notices" for three or more.
+  Notices alike that come before you look join into one that grows ("3 pull
+  requests wait for your review · #1258, #1257 and #1248"), with one sound;
+  Settings → Notices & sounds turns that off. A number in the mascot's
+  corner counts what you have not seen, in the color of the most urgent:
+  green, blue and turquoise leave the island's edge once their phrase ends,
+  amber and red stay until you act (#258).
 
 ### Fixed
 

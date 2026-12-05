@@ -177,20 +177,20 @@ export function poke(): void {
 }
 
 /**
- * The island's color rose. Lively (#254): it turns its face to the phrase and
- * back, hops once only for what went well (green, Atlantis's turquoise #173),
- * smiles for the pink welcome back (#157), and opens its eyes wide for the
- * rest: never a jump for an error. Not lively, the jump it always had.
- * Nothing while the screen is locked.
+ * The island's color rose, or a phrase came (#258). Lively (#254): it turns
+ * its face to the phrase and back, hops once only for what went well (green,
+ * Atlantis's turquoise #173, an approved PR), smiles for the pink welcome
+ * back (#157), and opens its eyes wide for the rest: never a jump for an
+ * error. Not lively, the jump it always had. Nothing while the screen is
+ * locked.
  */
-export function react(tone: "green" | "atlantis" | "blue" | "amber" | "red" | "pink"): void {
+export function react(tone: "green" | "atlantis" | "blue" | "amber" | "red" | "pink", good = tone === "green" || tone === "atlantis"): void {
   if (!node || (lively && !awake)) return;
   setBusy(true);
   if (!live()) {
     jump();
     return;
   }
-  const good = tone === "green" || tone === "atlantis";
   if (good) move("hop");
   feel(good || tone === "pink" ? "happy" : "wide", tone === "red" ? 1400 : 900);
   glance();

@@ -8,10 +8,10 @@
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import type { Checks, GithubNotice, PullRequest, Receipt, SessionView } from "../../shared/ipc";
-import { agentIcon, agentName, atlantisIcon, prIcon } from "../notch";
+import { agentIcon, atlantisIcon, prIcon } from "../notch";
 import { appliedLine, envTags, planChips, planCounts, sentence } from "../atlantis/plans";
 import { isReview, longestFirst, waited } from "../github/reviews";
-import type { ViewNotice } from "./notices";
+import { pullWhere, type ViewNotice } from "./notices";
 
 export interface BoxActions {
   /** A box's button: that notice goes, and GitHub's open (the click on its line, before #255). */
@@ -66,12 +66,6 @@ function buttons(top: HTMLElement, ...nodes: HTMLElement[]): HTMLElement {
 
 const agoMs = (ms: number): string => waited(new Date(ms).toISOString());
 
-const AGENT_SAYS: Partial<Record<SessionView["state"], "box.finished" | "box.waits" | "box.failed">> = {
-  finished: "box.finished",
-  waiting_input: "box.waits",
-  error: "box.failed",
-};
-
 /**
  * An agent's: what was asked and what changed, the question it waits on, or
  * the step it failed at. Ferlo cannot bring its terminal forward, so its
@@ -79,10 +73,8 @@ const AGENT_SAYS: Partial<Record<SessionView["state"], "box.finished" | "box.wai
  */
 function agentBox(notice: ViewNotice, session: SessionView, actions: BoxActions): HTMLElement[] {
   const agent = session.key.agent;
-  const says = AGENT_SAYS[session.state];
-  const folder = session.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
   const done = session.state === "finished" ? session.receipt : null;
-  const top = head(agentIcon(agent), says ? t(says, agentName(agent)) : notice.say, folder, agoMs(done?.at_ms ?? session.last_event_ms));
+  const top = head(agentIcon(agent), notice.say, notice.detail, agoMs(done?.at_ms ?? session.last_event_ms));
   const parts = [top];
   if (done) parts.push(receipt(session.prompt, done));
   else if (session.state === "waiting_input" && session.notification) parts.push(el("div", "box-ask", session.notification));
@@ -118,7 +110,7 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
     case "review": {
       // Only who asked asks; GitHub may not say who (a team's request).
       const say = pull?.requested_by ? t("box.review", pull.requested_by) : notice.say;
-      const top = head(prIcon(), say, pull ? where(pull) : notice.detail, waited(pull?.requested_at));
+      const top = head(prIcon(), say, pull ? pullWhere(pull) : notice.detail, waited(pull?.requested_at));
       // Its Atlantis plan has its card (#173), as the chips on its line had.
       const plan = notice.plan ? [button("btn-neutral", t("box.seePlan"), () => actions.plan(notice))] : [];
       return [top, ticket(github, pull, notice), buttons(top, ...plan, open("box.open"))];
@@ -136,7 +128,7 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       return [top, cel, buttons(top, open("box.open"))];
     }
     case "failed": {
-      const top = head(prIcon(), t("box.prFailed", github.number), pull ? where(pull) : notice.detail, "");
+      const top = head(prIcon(), notice.say, pull ? pullWhere(pull) : notice.detail, "");
       const parts = [top];
       if (pull?.check_runs) parts.push(checkChips(pull.check_runs));
       return [...parts, buttons(top, open("box.seeError"))];
@@ -149,9 +141,6 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       return atlantisBox(notice, github.kind, actions);
   }
 }
-
-/** "infra-live #812": where a pull request is. */
-const where = (pull: PullRequest): string => `${pull.repo.split("/").at(-1) ?? pull.repo} #${pull.number}`;
 
 /** A review request: who asks, the title, its checks and its size, as a ticket. */
 function ticket(github: GithubNotice, pull: PullRequest | undefined, notice: ViewNotice): HTMLElement {
