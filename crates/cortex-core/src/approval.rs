@@ -5,6 +5,7 @@
 //! request id it was made for. Late, duplicate or unknown ids resolve nothing.
 
 use std::collections::HashMap;
+use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -45,6 +46,12 @@ pub struct PendingApproval {
     /// The rule "Always" would remember. `None` when no safe rule exists for
     /// this request — the UI then offers no "Always" at all.
     pub always_rule: Option<AlwaysRule>,
+    /// The folder its agent works in: its project's, else where it stands.
+    pub folder: Option<String>,
+    /// Risks the card names, each a fact, never a guess from a command's
+    /// text (#256): a file outside the project, a command outside the sandbox.
+    pub outside_project: bool,
+    pub outside_sandbox: bool,
     pub created_ms: u64,
     /// The request asked from the island it belongs to (ADR 0006): the card
     /// says so, waits [`CARD_WAIT_MS`](crate::requests::CARD_WAIT_MS) and,
@@ -270,13 +277,13 @@ impl ApprovalQueue {
         };
 
         // Outside the sandbox it is not the request a rule was given for (#245).
-        let unsandboxed = ev
+        let outside_sandbox = ev
             .tool_input
             .as_ref()
             .and_then(|i| i.get("dangerouslyDisableSandbox"))
             .and_then(Value::as_bool)
             == Some(true);
-        let always_rule = if questions.is_empty() && !unsandboxed {
+        let always_rule = if questions.is_empty() && !outside_sandbox {
             rule_for(&tool_name, &detail)
         } else {
             None
@@ -301,6 +308,9 @@ impl ApprovalQueue {
             diff,
             diff_hidden,
             always_rule,
+            folder: ev.project.clone().or_else(|| ev.cwd.clone()),
+            outside_project: outside_project(ev),
+            outside_sandbox,
             created_ms: now_ms,
             request: ev.request.clone(),
         };
@@ -365,6 +375,55 @@ impl ApprovalQueue {
     pub fn rules(&self) -> &[AlwaysRule] {
         &self.rules
     }
+}
+
+/// A file tool's path leads out of the project. Only the project counts: the
+/// working directory moves with a `cd`, and a file beside it may be the
+/// project's.
+fn outside_project(ev: &HookEvent) -> bool {
+    let input = ev.tool_input.as_ref();
+    let get = |key: &str| input.and_then(|i| i.get(key)).and_then(Value::as_str);
+    match (
+        ev.project.as_deref(),
+        get("file_path").or_else(|| get("notebook_path")),
+    ) {
+        (Some(project), Some(path)) if !path.is_empty() => outside(path, project),
+        _ => false,
+    }
+}
+
+/// `path`, as written, leads out of `folder`: `.` and `..` are followed
+/// without reading the disk, and letter case is set aside (the Mac's and
+/// Windows' usual disks ignore it), so only a path surely elsewhere counts.
+/// A link is not followed: one inside that leads out is not seen.
+fn outside(path: &str, folder: &str) -> bool {
+    let folder = Path::new(folder);
+    if !folder.is_absolute() {
+        return false;
+    }
+    !lexical(&folder.join(path)).starts_with(&lexical(folder))
+}
+
+/// A path's parts, `.` and `..` followed; `..` stops at the root.
+fn lexical(path: &Path) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut fixed = 0;
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if parts.len() > fixed {
+                    parts.pop();
+                }
+            }
+            Component::Normal(name) => parts.push(name.to_string_lossy().to_lowercase()),
+            root => {
+                parts.push(root.as_os_str().to_string_lossy().to_lowercase());
+                fixed = parts.len();
+            }
+        }
+    }
+    parts
 }
 
 /// Human-readable detail for the card.
@@ -812,6 +871,8 @@ mod tests {
             panic!("must show a card");
         };
         assert_eq!(card.always_rule, None);
+        // The card says so.
+        assert!(card.outside_sandbox && !card.outside_project);
         // A rule given inside the sandbox does not reach outside it.
         q.register(&bash_event("cargo test"), "r2".into(), 1);
         q.take_always("r2");
@@ -824,6 +885,56 @@ mod tests {
             q.register(&bash_event("cargo build"), "r4".into(), 3),
             Registered::AutoAllow
         ));
+    }
+
+    /// An absolute path on this system: Windows' need a drive.
+    fn abs(path: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_owned()
+        }
+    }
+
+    #[test]
+    fn a_file_outside_the_project_is_named_only_when_it_surely_is() {
+        let card = |path: &str, project: Option<&str>| {
+            let mut ev = serde_json::json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
+                "tool_name": "Edit", "tool_input": {"file_path": path}, "cwd": abs("/work/app/src")});
+            if let Some(project) = project {
+                ev["cortex_project"] = serde_json::json!(project);
+            }
+            let mut q = ApprovalQueue::new();
+            let Registered::Card(card) =
+                q.register(&HookEvent::parse(&ev.to_string()).unwrap(), "r".into(), 0)
+            else {
+                panic!("must show a card");
+            };
+            card
+        };
+        let project = abs("/work/app");
+        for (path, out) in [
+            ("/work/app/src/main.rs", false),
+            // Beside where it stands, still in the project: the `cd` does not count.
+            ("/work/app/README.md", false),
+            ("/Work/App/x.rs", false),
+            ("/etc/hosts", true),
+            ("/work/app/../secrets/key", true),
+            ("/work/app-other/x.rs", true),
+        ] {
+            assert_eq!(
+                card(&abs(path), Some(&project)).outside_project,
+                out,
+                "{path}"
+            );
+        }
+        assert!(!card("src/x.rs", Some(&project)).outside_project);
+        assert!(card("../x.rs", Some(&project)).outside_project);
+        // Without its project (another agent, an older relay): never a guess.
+        let other = card(&abs("/etc/hosts"), None);
+        assert!(!other.outside_project);
+        assert_eq!(other.folder, Some(abs("/work/app/src")));
+        assert_eq!(card("x", Some(&project)).folder, Some(project));
     }
 
     #[test]

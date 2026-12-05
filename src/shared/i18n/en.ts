@@ -401,7 +401,16 @@ export const en = {
   "state.done": "done",
   "state.error": "error",
 
-  "card.needsApproval": (tool: string) => `${tool} needs approval`,
+  "card.wantsRun": "wants to run a command",
+  "card.wantsEdit": "wants to edit a file",
+  "card.wantsWrite": "wants to write a file",
+  "card.wantsRead": "wants to read a file",
+  "card.wantsFetch": "wants to open a web address",
+  "card.wantsTool": (tool: string) => `wants to use ${tool}`,
+  "card.inFolder": "in the folder",
+  "card.outsideProject": "outside the project folder",
+  "card.outsideSandbox": "outside the sandbox",
+  "card.ruleSaved": "Rule saved",
   "card.moreLines": (n: number) =>
     n === 1 ? "1 more line not shown — answer in the terminal to see it" : `${n} more lines not shown — answer in the terminal to see them`,
   "card.deny": "Deny",

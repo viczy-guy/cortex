@@ -52,7 +52,7 @@ import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
-import { agentRow, approvalCard, pruneSelections, questionCard, stateLabel } from "./cards/cards";
+import { agentRow, approvalCard, armCard, cardKey, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
@@ -532,7 +532,10 @@ function setPinned(on: boolean): void {
   if (pinned === on) return;
   pinned = on;
   // A click's keys go with the pin; the box, the fan or a name being edited keep theirs.
-  if (!on) holdKeys("click", false);
+  if (!on) {
+    holdKeys("click", false);
+    armCard(null);
+  }
   // Unpinned in Rust, an outside click would never come: fold on hover out instead.
   void api.islandPin(on).catch(() => {
     if (!on || !pinned) return;
@@ -1384,12 +1387,14 @@ function settingsButton(): HTMLButtonElement {
   return node;
 }
 
-/** One card at a time; the ones after it wait in view below. */
+/** One card at a time; the ones after it wait in view below. "Rule saved" stays a moment on top (#256). */
 function cardsInView(): HTMLElement[] {
+  const note = savedNote();
+  const top = note ? [note] : [];
   const [first, ...rest] = snapshot.approvals;
-  if (!first) return [];
-  const card = first.questions.length > 0 ? questionCard(first, render) : approvalCard(first);
-  return rest.length === 0 ? [card] : [card, nextUp(rest)];
+  if (!first) return top;
+  const card = first.questions.length > 0 ? questionCard(first, render) : approvalCard(first, render);
+  return rest.length === 0 ? [...top, card] : [...top, card, nextUp(rest)];
 }
 
 function nextUp(rest: PendingApproval[]): HTMLElement {
@@ -1888,6 +1893,8 @@ async function start(): Promise<void> {
   // control (a click focuses none on macOS), or on a tab, whose strip handles them itself.
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
+    // ↵ and esc answer the card a click went to (#256), before esc folds the island.
+    if (cardKey(event, snapshot.approvals[0])) return;
     const loose = event.target === document.body || event.target === document.documentElement;
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !askOpen() && !fanOpen()) {
       const strip = root.querySelector<HTMLElement>(".tabs");
@@ -1917,6 +1924,7 @@ async function start(): Promise<void> {
   // opened, its older messages) keeps it open until a click outside (#255); one that does
   // something (an answer, a link, the mascot's box) leaves it as it was, and the keyboard where it is.
   root.addEventListener("click", (event) => {
+    armCard(event.target);
     const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button], .mascot, .brand-dot") : null;
     if (!control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier")) pinByClick();
   }, { capture: true });

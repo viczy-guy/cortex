@@ -27,6 +27,10 @@ const DECISION_TIMEOUT: Duration = Duration::from_secs(110);
 const REQUEST_DECISION_TIMEOUT: Duration = Duration::from_secs(570);
 /// What a run Ferlo started carries (`cortex_core::requests::ENV_VAR`).
 const REQUEST_ENV: &str = "CORTEX_REQUEST";
+/// The project Claude Code gives its hooks (#256).
+const PROJECT_ENV: &str = "CLAUDE_PROJECT_DIR";
+/// `cortex_core::event::DEFAULT_AGENT`: an event without `--agent` is Claude Code's.
+const CLAUDE_AGENT: &str = "claude-code";
 /// Connect/write budget. If the app is running, this is milliseconds; if it is
 /// not, connecting fails instantly anyway.
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
@@ -40,6 +44,12 @@ fn main() {
     let _ = run();
 }
 
+/// The project to name in the event (#256): only Claude Code sets it for its
+/// hooks; another agent started from inside Claude Code inherits it all the same.
+fn project_dir(agent_is_claude: bool, dir: Option<String>) -> Option<String> {
+    dir.filter(|d| agent_is_claude && !d.is_empty())
+}
+
 fn run() -> Option<()> {
     // `args()` panics on an argument that is not UTF-8; such a name is invalid anyway.
     let args: Vec<String> = std::env::args_os()
@@ -47,6 +57,7 @@ fn run() -> Option<()> {
         .map(|a| a.into_string().unwrap_or_default())
         .collect();
     let agent = parse_agent_arg(args.iter().cloned());
+    let agent_is_claude = agent.as_deref().is_none_or(|a| a == CLAUDE_AGENT);
     let request = parse_request_arg(args.iter().cloned());
     let decision_timeout = if request.is_some() {
         REQUEST_DECISION_TIMEOUT
@@ -83,6 +94,9 @@ fn run() -> Option<()> {
     }
     if let Some(id) = request {
         obj.insert("cortex_request".into(), Value::String(id));
+    }
+    if let Some(dir) = project_dir(agent_is_claude, std::env::var(PROJECT_ENV).ok()) {
+        obj.insert("cortex_project".into(), Value::String(dir));
     }
 
     let blocking = blocking_kind(&event);
@@ -367,6 +381,15 @@ mod tests {
         assert!(!stays_silent(false, id));
         assert!(REQUEST_DECISION_TIMEOUT > DECISION_TIMEOUT);
         assert!(REQUEST_DECISION_TIMEOUT.as_secs() + IO_TIMEOUT.as_secs() < 600);
+    }
+
+    #[test]
+    fn only_claude_codes_project_is_named() {
+        let dir = || Some("/work/app".to_owned());
+        assert_eq!(project_dir(true, dir()).as_deref(), Some("/work/app"));
+        assert_eq!(project_dir(false, dir()), None);
+        assert_eq!(project_dir(true, Some(String::new())), None);
+        assert_eq!(project_dir(true, None), None);
     }
 
     #[test]

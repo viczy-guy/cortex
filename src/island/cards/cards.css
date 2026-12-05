@@ -109,8 +109,68 @@
 /* ---- Approval card ---------------------------------------------------- */
 
 .approval {
+  gap: 12px;
   border-color: color-mix(in srgb, var(--state-waiting) 35%, transparent);
 }
+
+/* Who asks for what, in words; the tool's own name on the right (#256). */
+.approval .card-head { font-size: var(--text-md); }
+.card-who { flex: 1; min-width: 0; color: var(--text-dim); }
+.card-who b { color: var(--text); font-weight: 600; }
+.card-tool {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--btn-neutral-bg);
+  color: var(--text-dim);
+  font: 500 var(--text-xs) / 18px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Under the words, past the agent's mark. */
+.card-where { margin: -8px 0 0 28px; color: var(--text-dim); font-size: var(--text-xs); }
+.card-where code { color: var(--text); font: 600 var(--text-xs) var(--font-mono); }
+.card-where .terminal-link { margin-left: 0; }
+
+/* A risk only when it is a fact: a file outside the project, a command outside the sandbox. */
+.card-risks { display: flex; flex-wrap: wrap; gap: 8px; }
+.card-risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--tone-red) 14%, transparent);
+  color: var(--btn-deny-fg);
+  font: 600 var(--text-xs) / 20px var(--font);
+}
+.card-risk::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tone-red); }
+
+/* One filled button, Allow, at the right; Always far to the left, as it counts for good. */
+.approval .actions { flex-wrap: wrap; justify-content: flex-end; }
+.approval .card-always { margin-right: auto; }
+.approval .card-deny { color: var(--btn-deny-fg); }
+.approval .btn-allow { border-color: transparent; background: var(--tone-green); color: var(--accent-ink); }
+/* Dim until a click on them counts (#242). */
+.approval .actions .btn { transition: opacity var(--base) var(--ease), filter var(--fast) ease; }
+.approval:not(.card--ready) .actions .btn { opacity: 0.4; }
+
+.rule-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--tone-green) 12%, transparent);
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+.rule-saved i { color: var(--tone-green); font-style: normal; font-weight: 800; }
+.rule-saved b { color: var(--text); font-weight: 600; }
+
+.approval .detail i { margin-right: 8px; color: var(--text-faint); font-style: normal; }
 
 .approval .detail {
   font-family: var(--font-mono);

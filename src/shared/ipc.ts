@@ -88,6 +88,11 @@ export interface PendingApproval {
   diff_hidden: number;
   /** What "Always" would remember; `null` when no safe rule exists. */
   always_rule: AlwaysRule | null;
+  /** The folder its agent works in: its project's, else where it stands. */
+  folder: string | null;
+  /** Risks the card names, each a fact Rust found (#256). */
+  outside_project: boolean;
+  outside_sandbox: boolean;
   created_ms: number;
   /** Asked from the island (ADR 0006): the request it belongs to. Waits 9 minutes; no terminal to answer in. */
   request: string | null;

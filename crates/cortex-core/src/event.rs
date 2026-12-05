@@ -90,6 +90,10 @@ pub struct HookEvent {
     pub message: Option<String>,
     /// Current working directory of the session, when the agent sends one.
     pub cwd: Option<String>,
+    /// The project it runs in, as Claude Code gives its hooks
+    /// (`CLAUDE_PROJECT_DIR`, which the relay adds): unlike `cwd`, a `cd`
+    /// does not move it (#256).
+    pub project: Option<String>,
     /// The request asked from the island this event belongs to (ADR 0006),
     /// as the relay of a run Ferlo started marks it. Only a well-formed id is
     /// kept; the app then honors only the ids it started itself.
@@ -159,6 +163,7 @@ impl HookEvent {
             prompt: get_str("prompt"),
             message: get_str("message"),
             cwd: get_str("cwd"),
+            project: get_str("cortex_project").filter(|p| !p.is_empty()),
             request: get_str("cortex_request").filter(|id| crate::requests::is_request_id(id)),
         })
     }

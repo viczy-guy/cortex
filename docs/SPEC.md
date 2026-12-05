@@ -357,8 +357,20 @@ Sessions stale for 30 min with no events are garbage-collected.
 
 ## Approvals
 
-- A `PermissionRequest` shows a card: tool, detail (command / file path /
-  notebook path / URL), **Allow / Deny / Always** and "Answer in terminal".
+- A `PermissionRequest` shows a card: who asks and for what, in words
+  ("Claude Code wants to run a command", the tool's name beside it), the
+  folder ("in the folder api" · "Answer in terminal"), the detail (command /
+  file path / notebook path / URL), and **Always** on the left, **Deny** and
+  **Allow** on the right, Allow the only filled button.
+- A risk shows only as a fact, never a guess from the command's text: "outside
+  the project folder" when a file tool's path, as written (`.` and `..`
+  followed, letter case aside), leads out of the project Claude Code gives its
+  hooks (`CLAUDE_PROJECT_DIR`, not the working directory, which a `cd`
+  moves); "outside the sandbox" when a command asks to run there.
+- The buttons light up once a click on them counts (400 ms). After a click on
+  the card, ↵ allows it and esc denies it, until a click goes elsewhere; a
+  focused button keeps its own keys, and Always has none. "Rule saved" shows
+  a moment after an Always.
 - An `Edit` card shows the exact change and a `Write` card the whole new
   content, as a line diff (at most 300 lines; the rest is counted, and the
   terminal shows it all). Redraws keep the scroll position.
