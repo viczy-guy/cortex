@@ -237,7 +237,7 @@ export function atlantisCard(w: Watched, opened: boolean, actions: CardActions):
   card.append(nowLine(w, plan, actions.open));
   if (plan.stage === "applied") card.append(appliedLine(plan));
   // Yours, applied, approved and green: only the merge is left, on GitHub (#163).
-  if (w.own && !w.merged && plan.stage === "applied" && readyToMerge(w.pull)) card.append(mergeLine(`${w.pull.repo}#${w.pull.number}`, () => actions.open(w.pull.url)));
+  if (w.own && !w.merged && readyToMerge(w.pull)) card.append(mergeLine(`${w.pull.repo}#${w.pull.number}`, () => actions.open(w.pull.url)));
   if (plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied") card.append(...planSummary(plan, w.pull.url));
   const explained = explanation(w.pull.url, plan);
   if (explained) card.append(explained);

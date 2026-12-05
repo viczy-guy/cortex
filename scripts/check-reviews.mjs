@@ -26,8 +26,8 @@ const mine = (review, checks, plan = null, draft = false) => ({ review, checks, 
 assert.equal(readyToMerge(mine("approved", "passing")), true, "approved and green, no Atlantis");
 assert.equal(readyToMerge(mine("approved", "none")), true, "no checks at all: nothing red");
 assert.equal(readyToMerge(mine("approved", "passing", plan("applied", 0, 0))), true);
-// The helper's plans add one: a plan that changes nothing has nothing to apply.
-assert.equal(readyToMerge(mine("approved", "passing", { ...plan("planned", 0, 0), add: 0 })), true, "no changes: nothing to apply");
+// The helper's plans add one; zeros may still be an import waiting for its apply.
+assert.equal(readyToMerge(mine("approved", "passing", { ...plan("planned", 0, 0), add: 0 })), false, "zeros: not applied yet");
 for (const stage of ["planning", "planned", "plan_failed", "locked", "applying", "apply_failed"]) {
   assert.equal(readyToMerge(mine("approved", "passing", plan(stage, 0, 0))), false, `not applied: ${stage}`);
 }

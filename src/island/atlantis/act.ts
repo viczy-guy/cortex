@@ -25,8 +25,6 @@ export interface AtlantisActions {
  */
 const opened = new Map<string, { more: boolean; resumo: boolean }>();
 const openOf = (url: string): { more: boolean; resumo: boolean } => opened.get(url) ?? { more: false, resumo: false };
-/** The toggle the keyboard was on when it redrew the island: drawn again, it takes the keys back. */
-let refocus: string | null = null;
 
 /** A plan past planning, whose Resumo, explanation and comment can be seen. */
 const planned = (plan: Plan): boolean => plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied";
@@ -35,18 +33,16 @@ const planned = (plan: Plan): boolean => plan.stage === "planned" || plan.stage 
 function toggle(url: string, which: "more" | "resumo", label: string, className: string, redraw: () => void, ...more: HTMLElement[]): HTMLButtonElement {
   const now = openOf(url)[which];
   const key = `${which} ${url}`;
+  // The same pull request in two lists: its toggles, in order.
+  const alike = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[data-toggle]")].filter((n) => n.dataset.toggle === key);
   const node = button(className, label, () => {
-    // Only the keyboard's focus comes back: a click leaves none (ADR 0006).
-    if (document.activeElement === node) refocus = key;
+    const nth = document.activeElement === node ? alike().indexOf(node) : -1;
     opened.set(url, { ...openOf(url), [which]: !openOf(url)[which] });
     redraw();
-    // That draw only: a later opening of the island never takes the keys.
-    refocus = null;
+    // Only the keyboard's focus comes back, to the one drawn in its place, that draw only: a click leaves none (ADR 0006).
+    if (nth >= 0) alike()[nth]?.focus();
   });
-  if (refocus === key) {
-    refocus = null;
-    queueMicrotask(() => node.focus());
-  }
+  node.dataset.toggle = key;
   const arrow = el("span", "atl-arrow", now ? "▴" : "▾");
   arrow.setAttribute("aria-hidden", "true");
   node.append(arrow, ...more);

@@ -971,6 +971,17 @@ function reveal(): void {
   if (summaryOwed) queueMicrotask(render);
 }
 
+/** Each list that scrolls, by its key and its turn: the same pull request in two lists keeps each its own place. */
+function scrollKeys(root: HTMLElement): [HTMLElement, string][] {
+  const seen = new Map<string, number>();
+  return [...root.querySelectorAll<HTMLElement>("[data-scroll]")].map((n) => {
+    const key = n.dataset.scroll ?? "";
+    const nth = seen.get(key) ?? 0;
+    seen.set(key, nth + 1);
+    return [n, `${key} ${nth}`];
+  });
+}
+
 function render(): void {
   // A character being composed in the box or a notice's field: the island is drawn once it is done.
   if (askComposing() || fieldComposing()) return;
@@ -1171,7 +1182,7 @@ function render(): void {
 
   // A redraw (any agent event) must not scroll the user back to the top.
   const scrolled = new Map<string, number>();
-  root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((n) => scrolled.set(n.dataset.scroll ?? "", n.scrollTop));
+  for (const [n, key] of scrollKeys(root)) scrolled.set(key, n.scrollTop);
 
   // Something to answer came over the fan: the fan goes, and does not come back after it.
   if (fanOpen()) {
@@ -1212,10 +1223,10 @@ function render(): void {
   }
   if (root.classList.contains("island--open")) root.append(gripNode());
   if (!resizing) applySize();
-  root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((n) => {
-    const top = scrolled.get(n.dataset.scroll ?? "");
+  for (const [n, key] of scrollKeys(root)) {
+    const top = scrolled.get(key);
     if (top) n.scrollTop = top;
-  });
+  }
   // The notice whose phrase was on screen comes into view (#255).
   if (scrollToLit) {
     scrollToLit = false;
