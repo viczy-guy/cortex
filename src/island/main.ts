@@ -51,7 +51,7 @@ import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
-import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
+import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, pruneSelections, questionCard, stateLabel } from "./cards/cards";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -62,7 +62,7 @@ import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
 import { chatOf, chatRows, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
-import { fullOrder, keyedTab, openingView, placed, tabDragging, tabEmpty, type TabInfo, tabStrip, type TabView } from "./tabs/tabs";
+import { fullOrder, keyedTab, openingView, placed, TAB_PANEL, tabDragging, tabEmpty, tabId, type TabInfo, tabStrip, type TabView } from "./tabs/tabs";
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
 const OPEN_SIZE: [number, number] = [460, 440];
@@ -172,10 +172,6 @@ let scrollToLit = false;
 let tabOrder: IslandTab[] = fullOrder([]);
 /** Atlantis was seen on a pull request: its tab stays while Ferlo runs. */
 let atlantisSeen = false;
-/** A tab being dragged held a drawing back: drawn once it is dropped. */
-let drawOwed = false;
-/** Pinned by a click (#255): the island took the keys, for ← →; unpinned, it gives them back. */
-let keysByClick = false;
 /** The Atlantis card open: its pull request's URL; "" once the user closed it. */
 let focus: string | null = null;
 /** The card just picked comes into view once drawn. */
@@ -521,15 +517,13 @@ function clearAll(): void {
 function setPinned(on: boolean): void {
   if (pinned === on) return;
   pinned = on;
-  if (!on && keysByClick) {
-    keysByClick = false;
-    // The box or the fan holding them gives them back itself.
-    if (!askOpen() && !fanOpen()) void api.islandKeys(false).catch(() => { /* Back with the next click elsewhere. */ });
-  }
+  // A click's keys go with the pin; the box, the fan or a name being edited keep theirs.
+  if (!on) holdKeys("click", false);
   // Unpinned in Rust, an outside click would never come: fold on hover out instead.
   void api.islandPin(on).catch(() => {
     if (!on || !pinned) return;
     pinned = false;
+    holdKeys("click", false);
     if (isHidden()) render();
   });
 }
@@ -894,10 +888,7 @@ function render(): void {
   // A character being composed in the box: the island is drawn once it is done.
   if (askComposing()) return;
   // A tab being dragged: the island is drawn once it is dropped (#255).
-  if (tabDragging()) {
-    drawOwed = true;
-    return;
-  }
+  if (tabDragging()) return;
   if (pinnedByBox && !askOpen() && !fanOpen()) {
     pinnedByBox = false;
     setPinned(false);
@@ -1054,6 +1045,8 @@ function render(): void {
     userOpen = false;
     view = { tab: view?.tab ?? "notices", list: false };
   }
+  // Its tab gone (GitHub turned off, say): Notices, always there.
+  if (view && !tabs.order.includes(view.tab)) view = { ...view, tab: "notices" };
   // Open, the list shows every notice: no phrase on top of it.
   stopSaying();
 
@@ -1232,15 +1225,11 @@ function setHovered(inside: boolean): void {
   }, HIDE_DELAY_MS);
 }
 
-/** A click in the island keeps it open until a click outside, and takes the keys for ← → (#255). */
+/** A click on the island keeps it open until a click outside, and takes the keys for ← → (#255). */
 function pinByClick(): void {
   if (folded !== null) return;
   setPinned(true);
-  if (keysByClick || askOpen() || fanOpen()) return;
-  keysByClick = true;
-  void api.islandKeys(true).catch(() => {
-    keysByClick = false;
-  });
+  holdKeys("click", true);
 }
 
 /** The mascot's size on the island (#254); true when it changed. */
@@ -1436,11 +1425,8 @@ function panelContent(tabs: Tabs): HTMLElement[] {
     },
     // The drag goes on with the pointer out of the island: it stays open.
     held: () => setPinned(true),
-    dropped: () => {
-      if (!drawOwed) return;
-      drawOwed = false;
-      render();
-    },
+    // Drawn again: the strip's order is the new one, and what came meanwhile shows.
+    dropped: render,
   });
   return [...question, ...cardsInView(), strip, ...(shown.list && tabs.order.includes(shown.tab) ? [tabList(shown.tab, tabs)] : [])];
 }
@@ -1495,8 +1481,9 @@ function tabsNow(): Tabs {
 /** The list of the tab shown (#255); an empty one shows the mascot asleep. */
 function tabList(tab: IslandTab, tabs: Tabs): HTMLElement {
   const list = el("div", "tab-list");
+  list.id = TAB_PANEL;
   list.setAttribute("role", "tabpanel");
-  list.setAttribute("aria-label", t(`tabs.${tab}`));
+  list.setAttribute("aria-labelledby", tabId(tab));
   list.append(...tabItems(tab, tabs));
   return list;
 }
@@ -1883,12 +1870,14 @@ async function start(): Promise<void> {
   // Windows / Linux: the island only learns of an outside click if it had focus.
   window.addEventListener("blur", foldAway);
   // Esc puts the fan away (#86), and folds an island a click kept open (#255); the box has its own.
-  // In an island a click keeps open, ← → go through its tabs, wherever the focus is but in a field (#255).
+  // In an island a click keeps open, ← → go through its tabs (#255): with the focus on no
+  // control (a click focuses none on macOS), or on a tab, whose strip handles them itself.
   document.addEventListener("keydown", (event) => {
-    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !event.defaultPrevented && pinned && view && !askOpen() && !fanOpen()) {
+    if (event.defaultPrevented) return;
+    const loose = event.target === document.body || event.target === document.documentElement;
+    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !askOpen() && !fanOpen()) {
       const strip = root.querySelector<HTMLElement>(".tabs");
-      const typing = event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]");
-      const tab = strip && !typing ? keyedTab(strip, view.tab, event.key) : null;
+      const tab = strip ? keyedTab(strip, view.tab, event.key) : null;
       if (tab) {
         event.preventDefault();
         pickTab(tab);
@@ -1903,14 +1892,19 @@ async function start(): Promise<void> {
       render();
       return;
     }
-    if (!pinned || askOpen()) return;
+    // A field's Esc is its own (a question's free answer).
+    if (!pinned || askOpen() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
     event.preventDefault();
     setPinned(false);
     hovered = false;
     render();
   });
-  // A click anywhere in the open island keeps it open until a click outside (#255).
-  root.addEventListener("click", () => pinByClick(), { capture: true });
+  // A click on the island, a tab or the PRs button keeps it open until a click outside (#255);
+  // one on a control that acts (an answer, a link, the box) leaves it as it was, and the keyboard where it is.
+  root.addEventListener("click", (event) => {
+    const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button]") : null;
+    if (!control || control.matches(".tab, .btn-pr")) pinByClick();
+  }, { capture: true });
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {
     if (!fanOpen() || !(event.target instanceof Element) || !event.target.isConnected) return;

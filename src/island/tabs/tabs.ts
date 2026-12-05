@@ -9,7 +9,7 @@
 
 import { el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import type { IslandTab } from "../../shared/ipc";
+import { ISLAND_TABS, type IslandTab } from "../../shared/ipc";
 import { aim, layeredMascot } from "../../shared/mascot-layers";
 import type { Mascot } from "../../shared/mascots";
 import { atlantisIcon, prIcon, type Tone } from "../notch";
@@ -33,7 +33,8 @@ export const PICKED_MS = 10 * 60_000;
  * Where the island opens: on Notices when a phrase was on screen (its notice
  * is lit there, with its buttons); else on the first tab with red, then with
  * amber; else on the tab picked in the last ten minutes; else on Notices.
- * The order only places the tabs: the most urgent still wins.
+ * The order only places the tabs: the most urgent still wins. A tab with
+ * nothing opens closed: nothing new, the island shows its tabs alone.
  */
 export function openingView(
   order: readonly IslandTab[],
@@ -48,7 +49,7 @@ export function openingView(
     const hot = order.find((tab) => info.get(tab)?.tone === tone);
     if (hot) return { tab: hot, list: true };
   }
-  if (picked && now - picked.at < PICKED_MS && order.includes(picked.tab)) return { tab: picked.tab, list };
+  if (picked && now - picked.at < PICKED_MS && order.includes(picked.tab)) return { tab: picked.tab, list: (info.get(picked.tab)?.count ?? 0) > 0 };
   return { tab: "notices", list };
 }
 
@@ -67,6 +68,10 @@ export interface Strip {
   /** It ended: what came meanwhile is drawn. */
   dropped: () => void;
 }
+
+/** The tab panel, and each tab's id, which names it (ARIA tabs). */
+export const TAB_PANEL = "tab-panel";
+export const tabId = (tab: IslandTab): string => `tab-${tab}`;
 
 /** The tab the arrows moved to: focused again once the strip is drawn anew. */
 let keyed: IslandTab | null = null;
@@ -105,12 +110,16 @@ const tabIds = (strip: HTMLElement): IslandTab[] =>
 export function keyedTab(strip: HTMLElement, from: IslandTab, key: string): IslandTab | null {
   const ids = tabIds(strip);
   const at = ids.indexOf(from);
-  const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: ids.length - 1 }[key];
+  // From a tab not drawn, → goes to the first and ← to the last.
+  const to = { ArrowRight: at + 1, ArrowLeft: at < 0 ? -1 : at - 1, Home: 0, End: ids.length - 1 }[key];
   if (to === undefined || ids.length === 0) return null;
   return ids[(to + ids.length) % ids.length] ?? null;
 }
 
 export function tabStrip(s: Strip): HTMLElement {
+  // A tab focused keeps the focus through a redraw (any agent event); one the arrows reached takes it.
+  const focused = document.activeElement instanceof HTMLElement && document.activeElement.matches(".tabs .tab") ? document.activeElement.dataset.tab : undefined;
+  const refocus = keyed ?? focused;
   const strip = el("div", s.narrow ? "tabs tabs--narrow" : "tabs");
   strip.setAttribute("role", "tablist");
   strip.setAttribute("aria-label", t("tabs.label"));
@@ -120,8 +129,10 @@ export function tabStrip(s: Strip): HTMLElement {
     const node = el("button", count > 0 ? "tab" : "tab tab--dim");
     node.type = "button";
     node.dataset.tab = tab;
+    node.id = tabId(tab);
     node.setAttribute("role", "tab");
     node.setAttribute("aria-selected", String(s.view.list && s.view.tab === tab));
+    if (s.view.list && s.view.tab === tab) node.setAttribute("aria-controls", TAB_PANEL);
     node.tabIndex = s.view.tab === tab ? 0 : -1;
     if (s.narrow) {
       node.title = count > 0 ? `${name} · ${count}` : name;
@@ -137,7 +148,7 @@ export function tabStrip(s: Strip): HTMLElement {
       if (dragged) return;
       s.pick(tab);
     });
-    if (keyed === tab) queueMicrotask(() => node.focus());
+    if (refocus === tab) queueMicrotask(() => node.focus());
     strip.append(node);
   }
   keyed = null;
@@ -158,6 +169,8 @@ const DRAG_POINTS = 5;
 function dragTabs(strip: HTMLElement, s: Strip): void {
   const calm = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   strip.addEventListener("pointerdown", (event) => {
+    // A second pointer while one drags: its release must still end the drag.
+    if (drag?.on) return;
     const tab = event.target instanceof Element ? event.target.closest<HTMLElement>(".tab") : null;
     dragged = false;
     if (!tab || event.button !== 0) return;
@@ -166,14 +179,25 @@ function dragTabs(strip: HTMLElement, s: Strip): void {
   strip.addEventListener("pointermove", (event) => {
     const d = drag;
     if (!d || event.pointerId !== d.id) return;
+    if (!strip.contains(d.tab)) {
+      // Drawn anew between the press and the drag (an agent's event): the same tab, in this strip.
+      const same = d.on ? null : strip.querySelector<HTMLElement>(`.tab[data-tab="${d.tab.dataset.tab ?? ""}"]`);
+      if (!same) {
+        drag = null;
+        return;
+      }
+      Object.assign(d, { tab: same, left: same.offsetLeft, top: same.offsetTop });
+    }
     if (!d.on) {
       if (Math.hypot(event.clientX - d.x, event.clientY - d.y) < DRAG_POINTS) return;
-      d.on = dragged = true;
       try {
         strip.setPointerCapture(event.pointerId);
       } catch {
-        // Already released: the drag goes on without the capture.
+        // Released already: without the capture, the release could come elsewhere and leave the island never drawn.
+        drag = null;
+        return;
       }
+      d.on = dragged = true;
       d.tab.classList.add("tab--drag");
       s.held();
     }
@@ -226,9 +250,6 @@ function dragTabs(strip: HTMLElement, s: Strip): void {
   strip.addEventListener("lostpointercapture", drop);
 }
 
-/** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
-const ALL: readonly IslandTab[] = ["notices", "agents", "prs", "chats", "atlantis"];
-
 /**
  * The whole order once the tabs there were dragged into `shown`: they take
  * the places they had among the others, so a tab not there keeps its own.
@@ -240,8 +261,8 @@ export function placed(order: readonly IslandTab[], shown: readonly IslandTab[])
 
 /** The user's order with every tab in it once: a tab it misses goes at the end. */
 export function fullOrder(saved: readonly IslandTab[]): IslandTab[] {
-  const order = saved.filter((tab, i) => ALL.includes(tab) && saved.indexOf(tab) === i);
-  for (const tab of ALL) if (!order.includes(tab)) order.push(tab);
+  const order = saved.filter((tab, i) => ISLAND_TABS.includes(tab) && saved.indexOf(tab) === i);
+  for (const tab of ISLAND_TABS) if (!order.includes(tab)) order.push(tab);
   return order;
 }
 

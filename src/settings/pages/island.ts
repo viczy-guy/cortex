@@ -6,7 +6,7 @@
 
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
-import { api, type IslandPosition, type IslandScreen, type IslandTab, MASCOT_SIZE, MASCOT_SIZES, type MascotSize } from "../../shared/ipc";
+import { api, type IslandPosition, type IslandScreen, ISLAND_TABS, type IslandTab, MASCOT_SIZE, MASCOT_SIZES, type MascotSize } from "../../shared/ipc";
 import { choices, errorLine, group, type Picker, pageTitle, row, section, sectionFoot, segmented, setText, stackRow, switchRow } from "../../shared/ui/kit";
 import { momentMascot, resize } from "../mascot";
 import { apply, changed, S } from "../state";
@@ -18,9 +18,6 @@ let screens: IslandScreen[] | null = null;
 let screensError: string | null = null;
 let screensRevision = 0;
 let draw: () => void = () => undefined;
-
-/** The island's tabs in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
-const FACTORY: readonly IslandTab[] = ["notices", "agents", "prs", "chats", "atlantis"];
 
 /** A small screen with the island in its place. */
 function miniScreen(position: IslandPosition): HTMLElement {
@@ -92,13 +89,18 @@ export function islandPage(page: HTMLElement): void {
   const tabsError = errorLine();
   const tabRows = el("ol", "isl-tabs");
   tabRows.setAttribute("aria-label", t("island.tabs"));
-  let order: IslandTab[] = [...FACTORY];
+  let order: IslandTab[] = [...ISLAND_TABS];
   const setOrder = (next: IslandTab[]): void => {
     order = next;
     drawTabs();
     void apply(() => api.islandSetTabs(next), tabsError, draw);
   };
-  const reset = button("btn-ghost", t("island.tabsReset"), () => setOrder([...FACTORY]));
+  const reset = button("btn-ghost", t("island.tabsReset"), () => {
+    // Disabled once done: the keyboard's focus goes on to the list.
+    const had = document.activeElement === reset;
+    setOrder([...ISLAND_TABS]);
+    if (had) tabRows.querySelector<HTMLButtonElement>(".isl-tab-move:not(:disabled)")?.focus();
+  });
   const move = (tab: IslandTab, by: -1 | 1): void => {
     const from = order.indexOf(tab);
     const to = from + by;
@@ -124,7 +126,7 @@ export function islandPage(page: HTMLElement): void {
       line.append(el("span", "isl-tab-n", String(i + 1)), el("span", "row-title", name), up, down);
       return line;
     }));
-    reset.disabled = order.join() === FACTORY.join();
+    reset.disabled = order.join() === ISLAND_TABS.join();
     if (!had) return;
     const again = tabRows.querySelector<HTMLButtonElement>(`[data-focus="${had}"]`);
     (again && !again.disabled ? again : again?.parentElement?.querySelector<HTMLButtonElement>(".isl-tab-move:not(:disabled)"))?.focus();

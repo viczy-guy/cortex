@@ -70,7 +70,6 @@ const state = {
   composing: false,
   /** Opened: the keyboard is taken once the box is drawn, not before. */
   wantKeys: false,
-  keysTaken: false,
   error: null as string | null,
   sending: false,
   /** The conversation you picked to go on with (#225); else the agent's newest. */
@@ -128,6 +127,23 @@ export const asking = (): boolean => state.open;
 export const askLayout = (): BoxLayout => state.layout;
 export const fanOpen = (): boolean => state.fan;
 
+/**
+ * Who holds the keyboard (ADR 0006: the island never takes it by itself):
+ * the box or the fan, a name being edited, a click that keeps the island
+ * open (#255). The island holds it while one does, and gives it back once
+ * none does: one giving it back never takes it from another.
+ */
+export type KeyHolder = "box" | "rename" | "click";
+const keyHolders = new Set<KeyHolder>();
+
+export function holdKeys(who: KeyHolder, on: boolean): void {
+  const had = keyHolders.size > 0;
+  if (on) keyHolders.add(who);
+  else keyHolders.delete(who);
+  if (had === keyHolders.size > 0) return;
+  void api.islandKeys(!had).catch(() => { /* The keyboard follows the next click. */ });
+}
+
 /** Personalization: how the box appears; a fan out already goes. */
 export function setAskLayout(layout: BoxLayout): void {
   state.layout = layout;
@@ -137,18 +153,14 @@ export function setAskLayout(layout: BoxLayout): void {
 /** The mascot's click with the fan: its icons come out; the island stays closed. It takes the keys, as the box does: Esc puts the fan away, and a click elsewhere blurs it (Windows, Linux). */
 export function openFan(): void {
   state.fan = true;
-  if (state.keysTaken) return;
-  state.keysTaken = true;
-  void api.islandKeys(true).catch(() => { /* A click elsewhere still comes on macOS. */ });
+  holdKeys("box", true);
 }
 
 /** The fan goes; the keys go back unless the box took over from it. */
 export function closeFan(): void {
   if (!state.fan) return;
   state.fan = false;
-  if (state.open || !state.keysTaken) return;
-  state.keysTaken = false;
-  void api.islandKeys(false).catch(() => { /* The keyboard comes back with the next click elsewhere. */ });
+  if (!state.open) holdKeys("box", false);
 }
 export const askPicking = (): boolean => state.picking;
 export const askComposing = (): boolean => state.composing;
@@ -205,12 +217,7 @@ export function closeAsk(): void {
   focus = null;
   area?.blur();
   blurTerminal();
-  if (state.keysTaken) {
-    state.keysTaken = false;
-    void api.islandKeys(false).catch(() => {
-      /* The keyboard comes back with the next click elsewhere. */
-    });
-  }
+  holdKeys("box", false);
 }
 
 /** The last agent, folder, and each agent's model, mode and effort, once, when the log first comes; then a mode the opening brought. */
@@ -293,10 +300,7 @@ export function askDrawn(): void {
   if (!state.open || !box) return;
   if (state.wantKeys) {
     state.wantKeys = false;
-    state.keysTaken = true;
-    void api.islandKeys(true).catch(() => {
-      /* Typing then needs a click in the box. */
-    });
+    holdKeys("box", true);
   }
   // Tab in one field: the keys on the one answering now; a redraw while you pick keeps them on the same icon.
   const keysOn = state.focusPuck ? state.who : state.focusField ? null : puckHadFocus;
@@ -939,7 +943,7 @@ function chatLine(view: RequestsView | null): HTMLElement | null {
 }
 
 /** Renaming a conversation (#225), in the box or its row: one field across redraws, the keys taken while you type. */
-let renaming: { chat: string; input: HTMLInputElement; before: string; ownKeys: boolean; select: boolean; done?: () => void } | null = null;
+let renaming: { chat: string; input: HTMLInputElement; before: string; select: boolean; done?: () => void } | null = null;
 
 export const renamingChat = (): string | null => renaming?.chat ?? null;
 
@@ -974,9 +978,8 @@ export function startRename(chat: RequestChat, done?: () => void): void {
     state.composing = false;
     rerender();
   });
-  const ownKeys = !state.keysTaken;
-  if (ownKeys) void api.islandKeys(true).catch(() => { /* Typing then needs a click in the field. */ });
-  renaming = { chat: chat.id, input, before: chat.name, ownKeys, select: true, done };
+  holdKeys("rename", true);
+  renaming = { chat: chat.id, input, before: chat.name, select: true, done };
   rerender();
 }
 
@@ -987,7 +990,7 @@ function finishRename(save: boolean): void {
   state.composing = false;
   const name = done.input.value.trim();
   if (save && name !== done.before) void api.requestsRename(done.chat, name).catch(() => { /* The old name stays. */ });
-  if (done.ownKeys && !state.keysTaken) void api.islandKeys(false).catch(() => { /* The keyboard comes back with the next click elsewhere. */ });
+  holdKeys("rename", false);
   done.done?.();
   rerender();
 }

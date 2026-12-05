@@ -188,6 +188,8 @@ export interface IslandPrefs {
 }
 /** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
 export type IslandTab = "notices" | "agents" | "prs" | "chats" | "atlantis";
+/** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
+export const ISLAND_TABS: readonly IslandTab[] = ["notices", "agents", "prs", "chats", "atlantis"];
 /** What an agent has installed (#227), by name and what for: only shown. */
 export interface ExtensionItem {
   name: string;
