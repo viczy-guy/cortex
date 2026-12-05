@@ -4,7 +4,7 @@
  * one can be stopped, an ended one gone on with (the box, in it).
  */
 
-import { button, el } from "../../shared/dom";
+import { button, copy, el } from "../../shared/dom";
 import { language, t } from "../../shared/i18n";
 import type { RequestChat, RequestRecord, RequestsView } from "../../shared/ipc";
 import { renameField, renamingChat, shortFolder } from "../box/ask";
@@ -248,20 +248,6 @@ function baseName(path: string): string {
 export function fixText(record: RequestRecord): string {
   const lines = (record.review?.points ?? []).map((p) => (p.line ? `- ${p.file}:${p.line}: ${p.text}` : p.file ? `- ${p.file}: ${p.text}` : `- ${p.text}`));
   return `${t("req.review.fixHead")}\n${lines.join("\n")}`;
-}
-
-async function copy(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    // The web view may refuse the clipboard: the text is selected for a ⌘C instead.
-    const area = document.createElement("textarea");
-    area.value = text;
-    document.body.append(area);
-    area.select();
-    document.execCommand("copy");
-    area.remove();
-  }
 }
 
 /** A notice's detail: which conversation, then what to know, on one line. */

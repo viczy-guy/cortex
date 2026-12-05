@@ -378,6 +378,8 @@ export const REQUESTS_EVENT = "cortex://requests";
 export const REQUEST_REVIEW_EVENT = "cortex://request-review";
 export const REQUEST_DONE_EVENT = "cortex://request-done";
 export const REQUEST_UNANSWERED_EVENT = "cortex://request-unanswered";
+/** A suggestion's kind (#250), as `cortex_core::suggestion::Kind` reads it. */
+export type SuggestionKind = "idea" | "broken" | "other";
 
 export const api = {
   updatesStatus: () => invoke<UpdateStatus>("updates_status"),
@@ -394,6 +396,11 @@ export const api = {
   githubCancelTask: () => invoke<void>("github_cancel_task"),
   githubRefresh: () => invoke<void>("github_refresh"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  suggestionAbout: () => invoke<string>("suggestion_about"),
+  /** The issue's number. */
+  suggestionSend: (login: string, kind: SuggestionKind, text: string) => invoke<number>("suggestion_send", { login, kind, text }),
+  suggestionBrowser: (kind: SuggestionKind, text: string) => invoke<void>("suggestion_browser", { kind, text }),
+  suggestionOpen: (number: number) => invoke<void>("suggestion_open", { number }),
   rulesList: () => invoke<AlwaysRule[]>("rules_list"),
   ruleRemove: (rule: AlwaysRule) => invoke<void>("rule_remove", { rule }),
   rulesClear: () => invoke<void>("rules_clear"),

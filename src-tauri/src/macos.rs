@@ -155,7 +155,7 @@ pub fn make_island_panel(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// A menu-bar item with Settings and Quit. Cortex is a background app, so it
+/// A menu-bar item with Settings, Send a suggestion and Quit. Cortex is a background app, so it
 /// is not in the Force Quit window; this menu is native and still works when
 /// the island's web view does not respond (#76).
 pub fn add_menu_bar_item(app: &AppHandle, lang: &str) -> tauri::Result<()> {
@@ -171,6 +171,10 @@ pub fn add_menu_bar_item(app: &AppHandle, lang: &str) -> tauri::Result<()> {
         // Menu events are app-wide: the ids say which menu they came from.
         .on_menu_event(|app, event| match event.id().as_ref() {
             "menu-bar-settings" => crate::windows::spawn_open_settings(app.clone(), false),
+            // About, the cursor in the box (#250).
+            "menu-bar-suggestion" => {
+                crate::windows::spawn_open_settings_at(app.clone(), "suggestion")
+            }
             "menu-bar-quit" => {
                 // The way out must not hang on a stuck teardown.
                 std::thread::spawn(|| {
@@ -186,9 +190,10 @@ pub fn add_menu_bar_item(app: &AppHandle, lang: &str) -> tauri::Result<()> {
 }
 
 fn menu_bar_menu(app: &AppHandle, lang: &str) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    let (settings, quit) = crate::language::menu_texts(lang);
+    let (settings, suggestion, quit) = crate::language::menu_texts(lang);
     tauri::menu::MenuBuilder::new(app)
         .text("menu-bar-settings", settings)
+        .text("menu-bar-suggestion", suggestion)
         .separator()
         .text("menu-bar-quit", quit)
         .build()

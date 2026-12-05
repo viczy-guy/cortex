@@ -1,0 +1,46 @@
+# ADR 0007 — Writing to GitHub: only on a click, to a place fixed in code
+
+**Status:** accepted · 2026-12-05 (the maintainer decided the suggestions on
+2026-12-02, #250)
+
+## Context
+
+Up to 0.11, Ferlo only reads GitHub (ADR 0005). Its first write is a
+suggestion from Settings → About (#250): an idea or a problem, as an issue in
+Ferlo's own repository, sent as the account already signed in to `gh`. More
+writes come later (approving a pull request, #91; replying, #261; Atlantis,
+#163), so the rules are set once, here.
+
+## Decision
+
+1. **Only on a click.** Nothing is written on a timer, on an event or on an
+   agent's word: each write is one command, called by the user's click.
+2. **The place is fixed in Rust.** A suggestion goes only to
+   `viczy-guy/cortex` (`cortex_core::suggestion::REPO`). The page sends what
+   it is (one of three kinds), the text and the account; never a repository
+   or an address.
+3. **Checked and capped in `cortex-core`.** The text: not empty, at most
+   2,000 characters, line ends made `\n`, no other control character. The
+   title is made from it there. GitHub's answer counts only when the issue's
+   page is in the same repository.
+4. **As the account the page names, through `gh`.** It must be an account
+   Ferlo reads now. Its token goes only into the environment of that one
+   `gh api` call, as for reads (ADR 0005); Ferlo stores none. The values go
+   as `-f` fields: `gh` reads no file and fills in no placeholder from them.
+5. **One at a time.** A second click while one is on its way is refused.
+6. **Without an account,** the browser opens GitHub's own form, filled in,
+   and the user sends it there; or the text is copied, to send another way.
+7. **What Ferlo cannot set, a workflow sets.** People outside the project
+   cannot label an issue through the API. A workflow labels the issues that
+   carry Ferlo's marker (an HTML comment in the body) or the form's label,
+   and puts them on the board once the maintainer saves a token for it. In a
+   shell it reads only the issue's number and id, never its text.
+
+## Consequences
+
+- A suggestion is public, with the person's name: the box says so, and asks
+  not to paste servers, accounts or secrets.
+- Anyone can put the marker in an issue by hand; that only labels it.
+- A write that fails says why on the page, and the text stays there.
+- A write may have reached GitHub when its answer is lost (a timeout): the
+  page says it failed, and sending again makes a second issue.

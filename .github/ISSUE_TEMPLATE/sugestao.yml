@@ -1,0 +1,19 @@
+# Settings → About → Send a suggestion (#250), in the browser: Ferlo opens
+# this form with the title, the text and the version filled in, by the
+# fields' ids (`cortex_core::suggestion::new_issue_params`).
+name: Sugestão · Suggestion
+description: Uma ideia ou um problema no Ferlo · An idea or a problem in Ferlo
+labels: ["sugestão"]
+body:
+  - type: textarea
+    id: text
+    attributes:
+      label: Sugestão · Suggestion
+      description: Fica público, com o seu nome; não cole servidores, contas ou segredos. · Public, with your name; don't paste servers, accounts or secrets.
+    validations:
+      required: true
+  - type: input
+    id: about
+    attributes:
+      label: Versão e sistema · Version and system
+      placeholder: Ferlo 0.12.0 · macOS 26.2

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings-capability",
-  "description": "Settings: hooks, Always rules, GitHub and quit. It cannot answer approval or question cards.",
+  "description": "Settings: hooks, Always rules, GitHub, suggestions and quit. It cannot answer approval or question cards.",
   "windows": ["settings"],
   "permissions": [
     "allow-requests-view",
@@ -37,6 +37,10 @@
     "allow-github-cancel-task",
     "allow-open-url",
     "allow-news-open",
+    "allow-suggestion-about",
+    "allow-suggestion-send",
+    "allow-suggestion-browser",
+    "allow-suggestion-open",
     "allow-quit",
     "allow-rules-list",
     "allow-rule-remove",

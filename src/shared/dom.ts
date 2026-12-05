@@ -13,6 +13,23 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** Copies a text; whether it went. */
+export async function copy(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // The web view may refuse the clipboard: the text is selected for a ⌘C instead.
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    return copied;
+  }
+}
+
 export function button(
   className: string,
   label: string,

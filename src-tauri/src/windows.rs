@@ -8,8 +8,9 @@ use crate::{language, prefs, state, updates};
 use crate::{macos, server};
 
 /// The places Settings can be opened at, besides where it was left: the mini
-/// reviewer's block (#86), from the box's "Adjust…".
-pub(crate) const SETTINGS_PLACES: [&str; 1] = ["reviewer"];
+/// reviewer's block (#86), from the box's "Adjust…", and the suggestion box
+/// in About (#250), from the menu-bar item.
+pub(crate) const SETTINGS_PLACES: [&str; 2] = ["reviewer", "suggestion"];
 /// An open Settings window hears where to go.
 pub(crate) const SETTINGS_AT_EVENT: &str = "cortex://settings-at";
 
@@ -172,6 +173,18 @@ pub(crate) fn check_island(app: AppHandle, delay: std::time::Duration) {
             handle.cleanup_before_exit();
             tauri::process::restart(&env);
         });
+    });
+}
+
+/// Open Settings at a place (`SETTINGS_PLACES`), from Rust, outside a command:
+/// the menu bar's "Send a suggestion…", and the dev aid.
+#[cfg(any(target_os = "macos", debug_assertions))]
+pub(crate) fn spawn_open_settings_at(app: AppHandle, at: &str) {
+    let at = Some(at.to_owned());
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = open_settings(app, at).await {
+            eprintln!("cortex: settings window failed: {err}");
+        }
     });
 }
 
