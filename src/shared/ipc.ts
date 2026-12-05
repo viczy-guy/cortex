@@ -225,6 +225,8 @@ export interface IslandPrefs {
   mascot_size: MascotSize;
   /** The open island's tabs, in the order they are shown (#255). */
   tabs: IslandTab[];
+  /** Notices alike join until you look (#258). */
+  join_notices: boolean;
 }
 /** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
 export type IslandTab = "notices" | "agents" | "prs" | "chats" | "atlantis";
@@ -477,6 +479,7 @@ export const api = {
   islandDrag: (phase: "start" | "move" | "end", dx: number, dy: number) => invoke<void>("island_drag", { phase, dx, dy }),
   islandSetScreen: (screen: string | null) => invoke<void>("island_set_screen", { screen }),
   islandSetSound: (enabled: boolean) => invoke<void>("island_set_sound", { enabled }),
+  islandSetJoinNotices: (enabled: boolean) => invoke<void>("island_set_join_notices", { enabled }),
   islandSetLively: (enabled: boolean) => invoke<void>("island_set_lively", { enabled }),
   islandGazeOrigin: (x: number, y: number) => invoke<void>("island_gaze_origin", { x, y }),
   autostartStatus: () => invoke<AutostartStatus>("autostart_status"),

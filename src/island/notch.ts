@@ -5,12 +5,10 @@
 
 import { el } from "../shared/dom";
 import type { SessionView } from "../shared/ipc";
+import { RANK } from "./notices/arrivals";
 
 /** One meaning per color, on the mascot and the border at once. */
 export type Tone = "gray" | "green" | "atlantis" | "blue" | "amber" | "red";
-
-// Atlantis's turquoise (#173): a plan of yours ready asks less than a review does.
-const RANK: Record<Tone, number> = { gray: 0, green: 1, atlantis: 2, blue: 3, amber: 4, red: 5 };
 
 export const rank = (tone: Tone): number => RANK[tone];
 

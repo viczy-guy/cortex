@@ -227,6 +227,7 @@ pub fn run() {
             island::island_drag,
             island::island_set_screen,
             prefs::island_set_sound,
+            prefs::island_set_join_notices,
             prefs::island_set_lively,
             prefs::look_set_color,
             prefs::look_set_opening,

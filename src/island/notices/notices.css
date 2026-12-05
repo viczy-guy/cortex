@@ -4,6 +4,8 @@
   justify-content: flex-start;
   padding: 0 14px 0 10px;
 }
+/* A phrase widens the island (#258): a group's numbers are read, not cut. */
+.island:has(> .notch--say, .say-row) { max-width: 540px; }
 
 .say-text {
   display: flex;
@@ -47,7 +49,62 @@
   font-size: var(--text-xs);
 }
 
-.notch--say .more { margin-left: auto; }
+/* The line (#258): who · what happened · where · what a click does. */
+.say-sign {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.say-sign > .pr-icon { width: 14px; height: 14px; color: var(--text-dim); }
+.say-sign > .atl-icon { width: 14px; height: 14px; color: var(--tone-atlantis); }
+.say-act {
+  flex: none;
+  margin-left: auto;
+  padding-left: 4px;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* A phrase comes in once (#258): its words slide in and the pill glows once. */
+.say-enter :is(.say-sign, .say-text, .say-act, .away-counts) { animation: say-in var(--base) var(--ease) both; }
+@keyframes say-in { from { opacity: 0; transform: translateX(-6px); } }
+.say-pulse { animation: say-pulse calc(var(--island) * 2.5) var(--ease) 1; }
+@keyframes say-pulse { 30% { box-shadow: inset 0 0 18px -6px var(--tone); } }
+@media (prefers-reduced-motion: reduce) {
+  .say-enter :is(.say-sign, .say-text, .say-act, .away-counts),
+  .say-pulse { animation: none; }
+}
+
+/* The number in the mascot's corner (#258): the notices that came since you
+   looked, in the most urgent one's color; opening the island clears it. */
+.mascot-seat {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.say-count {
+  position: absolute;
+  top: -5px;
+  right: -8px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: var(--radius-full);
+  background: var(--count);
+  box-shadow: 0 0 0 1.5px var(--notch);
+  color: var(--mascot-ink);
+  font: 800 9px / 14px var(--font);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.say-count.tone-green { --count: var(--tone-green); }
+.say-count.tone-atlantis { --count: var(--tone-atlantis); }
+.say-count.tone-blue { --count: var(--tone-blue); }
+.say-count.tone-amber { --count: var(--tone-amber); }
+.say-count.tone-red { --count: var(--tone-red); }
 
 /* Beside the camera the phrase gets a row of its own under it. */
 .say-row {
@@ -55,7 +112,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  max-width: 440px;
+  max-width: 520px;
   padding: 0 12px 9px;
 }
 

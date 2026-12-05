@@ -84,7 +84,9 @@ are doing.
   failed, or an Atlantis plan destroys something (see [GitHub](#github)), and
   **turquoise** (Atlantis's, #173) when an own Atlantis plan is ready and
   only adds or changes, or is applied. The most urgent shows: red, amber,
-  blue, turquoise, green. Amber from a card lasts until
+  blue, turquoise, green. Amber and red stay on the folded island until the
+  user acts; green, blue and turquoise color it only while their phrase
+  speaks, then pass to the number in the mascot's corner (#258). Amber from a card lasts until
   the card is answered or expires. Every other notice lasts until its cause
   goes (the agent moves on, the checks pass, the review is given) or the user
   clicks; green and red stay even after the session is gone. A click on the
@@ -108,8 +110,8 @@ are doing.
   4 s angry (red, the anger mark, steam), then it sulks for 3 s (a "…",
   clicks ignored); asleep, a click startles it (a "!"). Blue and red show
   only there, always with their symbol. When the color rises it turns its
-  face to the phrase and back, hops once only for green and turquoise
-  (smiling), smiles for pink, and opens its eyes wide for the rest: never a
+  face to the phrase and back, hops once only for what went well, green,
+  turquoise and an own pull request approved (smiling), smiles for pink, and opens its eyes wide for the rest: never a
   jump for an error. Only while the mascot is lively,
   Cortex reads the cursor ten times a second while it moves and a few times a
   second once it rests (on macOS straight from Core Graphics, never waking
@@ -138,20 +140,44 @@ are doing.
   notices** (as before). Every agent counts, from a terminal or the box. No
   phrase when one starts. Reduce motion stills them; nobody looking, they
   stop.
-- Each notice has a short phrase and where it happened (#131): "The plan
-  destroys 3 resources" (or "replaces"), "The plan failed", "The apply
-  failed", "A PR failed!", "An action failed!", "An agent failed" (red); "An
-  agent needs you" (amber); "A PR needs your review" and "Your PR #128 (Short
-  title) was approved!" (blue); "Plan ready: 10 to add, 2 to change",
-  "Applied: 10 added, 2 changed, 0 destroyed" (turquoise); "An agent finished" (green); beside it the
-  repository and number (the repository alone when the phrase names the pull
-  request), the workflow and branch, or the agent and its folder. When a new one comes (an agent's state change that has a phrase, or
-  a GitHub notice not there before), the folded island widens with its phrase
-  and a "+N" for the others standing for 5 seconds, counted from when it is
-  drawn, then folds back in the color; beside the camera the phrase takes a
-  row under it. Opening the island (its list shows the notice), the notice
-  going, or a more urgent color ends the phrase early. A notice less urgent
-  than the island's color, or than the phrase showing, does not speak.
+- Each notice has a line (#131, #258): who (the agent's icon, a pull
+  request's, Atlantis's), what happened, where, and what a click does.
+  "Claude Code finished · api-exemplo · See ›", "Codex failed ·
+  infra-exemplo · See the error ›", "Claude Code is waiting for you · cortex ·
+  See ›" (an agent and its folder); "ana asks for your review · api #1258 ·
+  Review ›", "Your PR #128 (Short title) was approved! · cortex · Open ›"
+  (#135's words), "Your PR #270 failed", "An action failed!" (the repository
+  and number, or the workflow and branch); "The plan destroys 3 resources"
+  (or "replaces"), "The plan failed", "The apply failed", "Plan ready: 10 to
+  add, 2 to change", "Applied: 10 added, 2 changed, 0 destroyed" (See the
+  plan ›). When a new one comes (an agent's state change that has a phrase,
+  or a GitHub notice not there before), it takes its place in a line and
+  never replaces the phrase showing (`src/island/notices/arrivals.ts`): a
+  phrase shows 5 seconds alone and 2.5 when another waits (one read longer
+  ends as another comes), counted from when it is drawn; red and amber go
+  before calmer ones, and a calmer phrase they cut before its 2.5 seconds
+  speaks again after them; with three or more calm ones waiting, one phrase
+  says them all, "4 new notices", with a count per color. A notice less
+  urgent than the island's color speaks too, in its turn; one that went
+  before its turn is left out. While it speaks, the folded island widens (up
+  to 540 points) and the phrase is the whole line, the icons of who works
+  coming back once it goes; beside the camera it takes a row under it. It
+  comes in once: the island grows, the words slide in, the island glows
+  once. Opening the island, or a click on it, ends the line: nothing waits.
+- Notices alike join until the user looks (#258; Settings → Notices &
+  sounds → "Join similar notices until you look", on by default): review
+  requests, own pull requests approved, agents that finished, plans ready or
+  applied, each kind on its own. One that comes while a group of its kind is
+  open goes into it, without a sound, and the group's phrase grows: "3 pull
+  requests wait for your review · #1258, #1257 and #1248", "2 agents
+  finished · cortex and api"; on screen, it stays 2.5 seconds more for the
+  new count, else it speaks again in its turn. A group closes when the
+  island opens or is clicked, and by itself 10 minutes after its first
+  notice: the next one rings again. Red and amber never join, nor do
+  different kinds. A click on a group of review requests opens the PRs tab.
+- The number in the mascot's corner (#258): the notices that came since the
+  user last looked (opened the island or clicked it) and still stand, in
+  the color of the most urgent of them; opening the island zeroes it.
   Hovering lists every standing notice, the most urgent first (not over a
   card); a click on a row clears that one, and a GitHub one also opens on
   GitHub. With two or more, "Clear all" on top of the list clears every one,
@@ -242,11 +268,11 @@ Each notice has its own sound, about two seconds long, synthesized note for
 note as on the vision page (each note plucked: up in 15 ms, then an
 exponential fade), played once per change: a session's state turning done
 (green), waiting for the user or a new card (amber), or failed (red); and a
-new GitHub notice at least as urgent as the island's color (the rule for its
-phrase), in its color, blue being the "Toque" (two notes up, softer than the
+new GitHub notice, in its color, blue being the "Toque" (two notes up, softer than the
 alert: a request, not an emergency), and turquoise green's "Alerta" until
 the maintainer picks Atlantis's own (#173). If several come together, the most urgent
-plays; a lower one arriving while a higher one plays is not played. Coming
+plays; a lower one arriving while a higher one plays is not played. One
+that joins a group (#258) plays nothing. Coming
 back to a pink summary plays "Suave" once (two low notes up), under any other
 sound. Sounds are on by default and can be muted or sampled in Settings →
 Notices & sounds.

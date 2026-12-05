@@ -50,6 +50,8 @@ pub struct IslandPrefs {
     pub mascot_size: String,
     /// The open island's tabs, in the order they are shown (#255).
     pub tabs: Vec<String>,
+    /// Notices alike join until you look (#258).
+    pub join_notices: bool,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -98,6 +100,7 @@ impl From<&Prefs> for IslandPrefs {
                 .island_tabs
                 .clone()
                 .unwrap_or_else(|| ISLAND_TABS.map(str::to_owned).to_vec()),
+            join_notices: prefs.join_notices.unwrap_or(true),
         }
     }
 }
@@ -149,6 +152,14 @@ pub fn language_set(app: AppHandle, language: Option<String>) -> Result<(), Stri
 #[tauri::command]
 pub fn island_set_sound(app: AppHandle, enabled: bool) -> Result<(), String> {
     let prefs = update(|p| p.sound = Some(enabled))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// Notices alike join until you look (#258), or each speaks on its own.
+#[tauri::command]
+pub fn island_set_join_notices(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let prefs = update(|p| p.join_notices = Some(enabled))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }

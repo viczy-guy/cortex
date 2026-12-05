@@ -51,6 +51,8 @@ pub struct Prefs {
     /// The open island's tabs in the order the user dragged them (#255),
     /// each of [`ISLAND_TABS`] once; `None` is the factory order.
     pub island_tabs: Option<Vec<String>>,
+    /// Notices alike join until you look (#258); `None` means on.
+    pub join_notices: Option<bool>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -249,6 +251,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .as_str()
             .filter(|s| is_mascot_size(s))
             .map(str::to_owned),
+        join_notices: v.get("join_notices").and_then(Value::as_bool),
         island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
             let order: Option<Vec<&str>> = tabs.iter().map(Value::as_str).collect();
             kept_tab_order(&order?)
@@ -265,7 +268,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices})
         .to_string()
 }
 #[cfg(test)]
@@ -487,6 +490,18 @@ mod tests {
         let unknown = prefs_from_json(r#"{"version":1,"github":true,"mascot_size":"huge"}"#);
         assert_eq!(unknown.mascot_size, None);
         assert!(!is_mascot_size("Small"));
+    }
+
+    #[test]
+    fn joining_notices_off_round_trips_and_a_broken_value_is_on() {
+        let p = Prefs {
+            github: true,
+            join_notices: Some(false),
+            ..Prefs::default()
+        };
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        let broken = prefs_from_json(r#"{"version":1,"github":true,"join_notices":"no"}"#);
+        assert_eq!(broken.join_notices, None);
     }
 
     #[test]
