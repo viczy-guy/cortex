@@ -232,6 +232,6 @@ body {
   background: var(--notch);
   border: 1.5px solid var(--tone);
   border-radius: var(--radius-card);
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }

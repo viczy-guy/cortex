@@ -69,7 +69,7 @@
 
 /* The rows of Agents and PRs (#255): the reviews' row, ringed in its color
    when it asks for something. */
-.rev-row:is(.tone-green, .tone-blue, .tone-amber, .tone-red, .tone-atlantis) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--row-tone) 45%, transparent); }
+.rev-row:is(.tone-green, .tone-blue, .tone-amber, .tone-red, .tone-atlantis) { box-shadow: var(--shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--row-tone) 45%, transparent); }
 .rev-row.tone-green { --row-tone: var(--tone-green); }
 .rev-row.tone-blue { --row-tone: var(--tone-blue); }
 .rev-row.tone-amber { --row-tone: var(--tone-amber); }
