@@ -266,4 +266,6 @@
 .box-deck-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .box-deck-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .box-deck-num { color: var(--text); font: 600 var(--text-xs) var(--font-mono); }
+.box-deck-title { display: flex; align-items: baseline; gap: 8px; }
+.box-deck-title .plan-chips--mini { margin-left: 0; }
 .box-deck-ago { color: var(--text-faint); font-size: var(--text-xs); text-align: right; }

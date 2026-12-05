@@ -220,7 +220,8 @@ function plainBox(notice: ViewNotice, actions: BoxActions): HTMLElement[] {
 /**
  * Several review requests: one deck, its cards' edges showing under it, a
  * line per pull request, the one waiting longest first. A line opens its
- * pull request.
+ * pull request; one with an Atlantis plan shows its numbers and opens its
+ * card (#173), as its line in the list did.
  */
 function deck(reviews: ViewNotice[], actions: BoxActions, lit: ReadonlySet<string>): HTMLElement {
   const pulls = new Map<string, PullRequest>();
@@ -238,16 +239,20 @@ function deck(reviews: ViewNotice[], actions: BoxActions, lit: ReadonlySet<strin
     // The one whose phrase was on screen: the island scrolls to it.
     const row = el("button", `box-deck-row${lit.has(notice.key) ? " box-deck-row--lit" : ""}`);
     row.type = "button";
-    row.title = t("rows.open", named(notice));
+    row.title = t(notice.plan ? "rows.showSteps" : "rows.open", named(notice));
+    const title = el("span", "box-deck-title");
+    title.append(el("span", "box-deck-text", pull?.title ?? notice.github?.title ?? ""));
+    if (notice.plan) title.append(planChips(notice.plan));
     row.append(
       el("span", "box-deck-num", `#${notice.github?.number ?? ""}`),
-      el("span", "box-deck-title", pull?.title ?? notice.github?.title ?? ""),
+      title,
       el("span", "box-deck-who", pull?.requested_by ?? pull?.author ?? ""),
       el("span", "box-deck-ago", waited(pull?.requested_at)),
     );
     row.addEventListener("click", (event) => {
       event.stopPropagation();
-      actions.act(notice);
+      if (notice.plan) actions.plan(notice);
+      else actions.act(notice);
     });
     rows.append(row);
   }
