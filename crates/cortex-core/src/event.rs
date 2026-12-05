@@ -90,6 +90,14 @@ pub struct HookEvent {
     pub message: Option<String>,
     /// Current working directory of the session, when the agent sends one.
     pub cwd: Option<String>,
+    /// The project it runs in, as Claude Code gives its hooks
+    /// (`CLAUDE_PROJECT_DIR`, which the relay adds): unlike `cwd`, a `cd`
+    /// does not move it (#256).
+    pub project: Option<String>,
+    /// Surely Claude Code's: it names no agent, or names `claude-code`. One
+    /// naming an agent badly falls back to it as `agent`, but is not it: what
+    /// only Claude Code's schema means counts only here (#256).
+    pub claude_code: bool,
     /// The request asked from the island this event belongs to (ADR 0006),
     /// as the relay of a run Ferlo started marks it. Only a well-formed id is
     /// kept; the app then honors only the ids it started itself.
@@ -149,6 +157,9 @@ impl HookEvent {
             .unwrap_or_else(AgentId::default_agent);
 
         let get_str = |key: &str| obj.get(key).and_then(Value::as_str).map(str::to_owned);
+        let claude_code = obj
+            .get("cortex_agent")
+            .is_none_or(|a| a.as_str() == Some(DEFAULT_AGENT));
 
         Ok(Self {
             kind: EventKind::from_name(name),
@@ -159,6 +170,9 @@ impl HookEvent {
             prompt: get_str("prompt"),
             message: get_str("message"),
             cwd: get_str("cwd"),
+            // Claude Code's alone (#256): an agent it started inherits its variable.
+            project: get_str("cortex_project").filter(|p| claude_code && !p.is_empty()),
+            claude_code,
             request: get_str("cortex_request").filter(|id| crate::requests::is_request_id(id)),
         })
     }
@@ -201,6 +215,23 @@ mod tests {
                 format!(r#"{{"hook_event_name":"Stop","session_id":"s","cortex_request":{bad}}}"#);
             assert_eq!(HookEvent::parse(&line).unwrap().request, None, "{bad}");
         }
+    }
+
+    #[test]
+    fn only_claude_codes_events_name_a_project() {
+        let line = |agent: &str| {
+            format!(
+                r#"{{"hook_event_name":"Stop","session_id":"s","cortex_project":"/work/app"{agent}}}"#
+            )
+        };
+        let project = |agent: &str| HookEvent::parse(&line(agent)).unwrap().project;
+        assert_eq!(project("").as_deref(), Some("/work/app"));
+        assert_eq!(
+            project(r#","cortex_agent":"claude-code""#).as_deref(),
+            Some("/work/app")
+        );
+        assert_eq!(project(r#","cortex_agent":"codex""#), None);
+        assert_eq!(project(r#","cortex_agent":"Bad Name""#), None);
     }
 
     #[test]

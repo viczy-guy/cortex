@@ -399,7 +399,16 @@ export const pt: Messages = {
   "state.done": "pronto",
   "state.error": "erro",
 
-  "card.needsApproval": (tool: string) => `${tool} pede aprovação`,
+  "card.wantsRun": "quer rodar um comando",
+  "card.wantsEdit": "quer editar um arquivo",
+  "card.wantsWrite": "quer escrever um arquivo",
+  "card.wantsRead": "quer ler um arquivo",
+  "card.wantsFetch": "quer abrir um endereço da web",
+  "card.wantsTool": (tool: string) => `quer usar ${tool}`,
+  "card.inFolder": "na pasta",
+  "card.outsideProject": "fora da pasta do projeto",
+  "card.outsideSandbox": "fora do sandbox",
+  "card.ruleSaved": "Regra salva",
   "card.moreLines": (n: number) =>
     n === 1 ? "mais 1 linha não mostrada — responda no terminal para vê-la" : `mais ${n} linhas não mostradas — responda no terminal para vê-las`,
   "card.deny": "Negar",

@@ -357,8 +357,27 @@ Sessions stale for 30 min with no events are garbage-collected.
 
 ## Approvals
 
-- A `PermissionRequest` shows a card: tool, detail (command / file path /
-  notebook path / URL), **Allow / Deny / Always** and "Answer in terminal".
+- A `PermissionRequest` shows a card: who asks and for what, in words
+  ("Claude Code wants to run a command", the tool's name beside it), the
+  folder ("in the folder api" · "Answer in terminal"), the detail (command /
+  file path / notebook path / URL), and **Always** on the left, **Deny** and
+  **Allow** on the right, Allow the only filled button.
+- A risk shows only as a fact, never a guess from the command's text: "outside
+  the project folder" when the path of a file tool (Read, Edit, MultiEdit,
+  Write, NotebookEdit; Grep and Glob's folder), as written (a relative one
+  from the working directory, `.` and `..` followed, letter case aside on
+  macOS and Windows; a Windows verbatim `\\?\` path is not judged), surely
+  leads out of the project Claude Code gives its hooks
+  (`CLAUDE_PROJECT_DIR`, not the working directory, which a `cd` moves);
+  "outside the sandbox" when a Claude Code shell command asks to run there.
+- The buttons light up once a click on them counts (400 ms; a card seen
+  again after the island folded waits anew). After a click on the card that
+  counts, pressed and let go past its buttons with the primary button, ↵
+  allows it and esc denies it, until a click goes elsewhere (one on its
+  buttons, or of another button, too); a key held down, a focused
+  button's, or one while the box or the fan is open is not the card's, and
+  Always has no key. "Rule saved" shows a moment after an Always, once the
+  rule is kept and written down, and a screen reader says it.
 - An `Edit` card shows the exact change and a `Write` card the whole new
   content, as a line diff (at most 300 lines; the rest is counted, and the
   terminal shows it all). Redraws keep the scroll position.

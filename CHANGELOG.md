@@ -43,6 +43,13 @@ follows [Semantic Versioning](https://semver.org).
   Code ends with the mascot smiling; an error shows no mascot, only its
   color, a "!" and what happened. The open island uses the type and spacing
   of the new Settings (#255).
+- **The approval card says who asks for what, in words:** "Claude Code wants
+  to run a command", in which folder, and what runs. Allow is the one filled
+  button, with Deny beside it and Always far to the left. A card names a risk
+  only when it is a fact: a file outside the project folder, a command
+  outside the sandbox. Its buttons light up once a click counts; after a
+  click on the card, ↵ allows and esc denies; "Rule saved" after an Always
+  (#256).
 
 ### Fixed
 

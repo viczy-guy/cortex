@@ -34,6 +34,11 @@ Newline-terminated JSON, one event per line:
 - `cortex_request` (internal): the relay of a run Ferlo started from the
   island adds it (ADR 0006). Cortex honors it only for a request it started
   and that still runs; for any other it is ignored.
+- `cortex_project` (internal): the relay adds Claude Code's
+  `CLAUDE_PROJECT_DIR`, so a card can tell a file outside the project. The
+  relay drops one in an agent's own payload, and leaves it out of an event
+  that would pass the size cap with it. Ferlo keeps it only on Claude Code's
+  events: no `cortex_agent`, or `claude-code`.
 
 ## Blocking events (approvals and questions)
 

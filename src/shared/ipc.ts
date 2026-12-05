@@ -88,6 +88,11 @@ export interface PendingApproval {
   diff_hidden: number;
   /** What "Always" would remember; `null` when no safe rule exists. */
   always_rule: AlwaysRule | null;
+  /** The folder its agent works in: its project's, else where it stands. */
+  folder: string | null;
+  /** Risks the card names, each a fact Rust found (#256). */
+  outside_project: boolean;
+  outside_sandbox: boolean;
   created_ms: number;
   /** Asked from the island (ADR 0006): the request it belongs to. Waits 9 minutes; no terminal to answer in. */
   request: string | null;
@@ -472,8 +477,9 @@ export const api = {
   openSettings: (at?: "reviewer") => invoke<void>("open_settings", { at: at ?? null }),
   quit: () => invoke<void>("quit"),
   snapshot: () => invoke<Snapshot>("snapshot"),
+  /** `true` once answered and, for Always, its rule written down (#256). */
   respond: (requestId: string, decision: UiDecision) =>
-    invoke<void>("respond", { requestId, decision }),
+    invoke<boolean>("respond", { requestId, decision }),
   answer: (requestId: string, answers: Answers) =>
     invoke<void>("answer", { requestId, answers }),
   hooksStatus: () => invoke<HooksStatus>("hooks_status"),

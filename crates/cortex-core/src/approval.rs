@@ -5,6 +5,7 @@
 //! request id it was made for. Late, duplicate or unknown ids resolve nothing.
 
 use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -45,6 +46,12 @@ pub struct PendingApproval {
     /// The rule "Always" would remember. `None` when no safe rule exists for
     /// this request — the UI then offers no "Always" at all.
     pub always_rule: Option<AlwaysRule>,
+    /// The folder its agent works in: its project's, else where it stands.
+    pub folder: Option<String>,
+    /// Risks the card names, each a fact, never a guess from a command's
+    /// text (#256): a file outside the project, a command outside the sandbox.
+    pub outside_project: bool,
+    pub outside_sandbox: bool,
     pub created_ms: u64,
     /// The request asked from the island it belongs to (ADR 0006): the card
     /// says so, waits [`CARD_WAIT_MS`](crate::requests::CARD_WAIT_MS) and,
@@ -288,6 +295,10 @@ impl ApprovalQueue {
             return Registered::Skip;
         }
         let (diff, diff_hidden) = diff_of(ev);
+        // A risk is a fact only for the tool it belongs to: the sandbox is
+        // Claude Code's shell's, whose schema has that field.
+        let outside_sandbox = unsandboxed && tool_name == "Bash" && ev.claude_code;
+        let outside_project = outside_project(ev, &tool_name);
 
         let approval = PendingApproval {
             request_id: request_id.clone(),
@@ -301,6 +312,9 @@ impl ApprovalQueue {
             diff,
             diff_hidden,
             always_rule,
+            folder: ev.project.clone().or_else(|| ev.cwd.clone()),
+            outside_project,
+            outside_sandbox,
             created_ms: now_ms,
             request: ev.request.clone(),
         };
@@ -365,6 +379,73 @@ impl ApprovalQueue {
     pub fn rules(&self) -> &[AlwaysRule] {
         &self.rules
     }
+}
+
+/// A file tool's path leads out of the project (#256). Only the project
+/// counts: the working directory moves with a `cd`, and a file beside it may
+/// be the project's. A relative path starts where the agent stands.
+fn outside_project(ev: &HookEvent, tool_name: &str) -> bool {
+    let key = match tool_name {
+        "Read" | "Edit" | "MultiEdit" | "Write" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        "Grep" | "Glob" => "path",
+        _ => return false,
+    };
+    let input = ev.tool_input.as_ref().and_then(|i| i.get(key));
+    let (Some(project), Some(path)) = (
+        ev.project.as_deref(),
+        input.and_then(Value::as_str).filter(|p| !p.is_empty()),
+    ) else {
+        return false;
+    };
+    let path = match ev.cwd.as_deref() {
+        Some(cwd) => Path::new(cwd).join(path),
+        None => PathBuf::from(path),
+    };
+    outside(&path, Path::new(project))
+}
+
+/// `path` leads out of `folder`: `.` and `..` are followed without reading
+/// the disk, and on the Mac and Windows, whose usual disks ignore it, letter
+/// case is set aside. Only a path surely elsewhere counts: never a relative
+/// one, nor a verbatim one of Windows (`\\?\`), written apart from the
+/// rest. A link is not followed: one inside that leads out is not seen.
+fn outside(path: &Path, folder: &Path) -> bool {
+    let sure = |p: &Path| {
+        p.is_absolute()
+            && !matches!(p.components().next(), Some(Component::Prefix(prefix)) if prefix.kind().is_verbatim())
+    };
+    sure(path) && sure(folder) && !lexical(path).starts_with(&lexical(folder))
+}
+
+/// A path's parts, `.` and `..` followed; `..` stops at the root.
+fn lexical(path: &Path) -> Vec<String> {
+    let name = |part: &std::ffi::OsStr| {
+        let name = part.to_string_lossy();
+        if cfg!(any(target_os = "macos", windows)) {
+            name.to_lowercase()
+        } else {
+            name.into_owned()
+        }
+    };
+    let mut parts: Vec<String> = Vec::new();
+    let mut fixed = 0;
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if parts.len() > fixed {
+                    parts.pop();
+                }
+            }
+            Component::Normal(part) => parts.push(name(part)),
+            root => {
+                parts.push(name(root.as_os_str()));
+                fixed = parts.len();
+            }
+        }
+    }
+    parts
 }
 
 /// Human-readable detail for the card.
@@ -812,6 +893,35 @@ mod tests {
             panic!("must show a card");
         };
         assert_eq!(card.always_rule, None);
+        // The card says so, for the shell alone: the sandbox is its own.
+        assert!(card.outside_sandbox && !card.outside_project);
+        let tool = edit_event(
+            "mcp__fs__run",
+            serde_json::json!({"dangerouslyDisableSandbox": true}),
+        );
+        let Registered::Card(card) = q.register(&tool, "r0".into(), 0) else {
+            panic!("must show a card");
+        };
+        assert!(!card.outside_sandbox && card.always_rule.is_none());
+        q.take("r0");
+        // Another agent's, or one named badly: its Bash may mean something else.
+        for agent in ["my-agent", "Bad Name"] {
+            let theirs = HookEvent::parse(
+                &serde_json::json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
+                    "cortex_agent": agent, "tool_name": "Bash",
+                    "tool_input": {"command": "ls", "dangerouslyDisableSandbox": true}})
+                .to_string(),
+            )
+            .unwrap();
+            let Registered::Card(card) = q.register(&theirs, "r0".into(), 0) else {
+                panic!("must show a card");
+            };
+            assert!(
+                !card.outside_sandbox && card.always_rule.is_none(),
+                "{agent}"
+            );
+            q.take("r0");
+        }
         // A rule given inside the sandbox does not reach outside it.
         q.register(&bash_event("cargo test"), "r2".into(), 1);
         q.take_always("r2");
@@ -824,6 +934,94 @@ mod tests {
             q.register(&bash_event("cargo build"), "r4".into(), 3),
             Registered::AutoAllow
         ));
+    }
+
+    /// An absolute path on this system: Windows' need a drive.
+    fn abs(path: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_owned()
+        }
+    }
+
+    #[test]
+    fn a_file_outside_the_project_is_named_only_when_it_surely_is() {
+        let card = |tool: &str, input: serde_json::Value, project: Option<&str>| {
+            let mut ev = serde_json::json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
+                "tool_name": tool, "tool_input": input, "cwd": abs("/work/app/src")});
+            if let Some(project) = project {
+                ev["cortex_project"] = serde_json::json!(project);
+            }
+            let mut q = ApprovalQueue::new();
+            let Registered::Card(card) =
+                q.register(&HookEvent::parse(&ev.to_string()).unwrap(), "r".into(), 0)
+            else {
+                panic!("must show a card");
+            };
+            card
+        };
+        let project = abs("/work/app");
+        let edit = |path: &str| {
+            card(
+                "Edit",
+                serde_json::json!({"file_path": path}),
+                Some(&project),
+            )
+            .outside_project
+        };
+        // Case counts where the disks tell it apart.
+        let cased = !cfg!(any(target_os = "macos", windows));
+        for (path, out) in [
+            ("/work/app/src/main.rs", false),
+            // Beside where it stands, still in the project: the `cd` does not count.
+            ("/work/app/README.md", false),
+            ("/Work/App/x.rs", cased),
+            ("/etc/hosts", true),
+            ("/work/app/../secrets/key", true),
+            ("/work/app-other/x.rs", true),
+        ] {
+            assert_eq!(edit(&abs(path)), out, "{path}");
+        }
+        // A relative path starts where the agent stands, in `src`.
+        assert!(!edit("x.rs") && !edit("../x.rs"));
+        assert!(edit("../../x.rs"));
+        // Paths it cannot be sure of: Windows' verbatim and drive-relative ones.
+        assert!(!edit(r"\\?\C:\etc\hosts") && !edit("C:hosts"));
+        // Each file tool by its own key; any other tool's path is not a file it reads or writes.
+        let out = |tool: &str, input: serde_json::Value| {
+            card(tool, input, Some(&project)).outside_project
+        };
+        assert!(out(
+            "Read",
+            serde_json::json!({"file_path": abs("/etc/hosts")})
+        ));
+        assert!(out(
+            "NotebookEdit",
+            serde_json::json!({"notebook_path": abs("/etc/a.ipynb")})
+        ));
+        assert!(out(
+            "Grep",
+            serde_json::json!({"pattern": "key", "path": abs("/etc")})
+        ));
+        assert!(!out(
+            "mcp__fs__write",
+            serde_json::json!({"file_path": abs("/etc/hosts")})
+        ));
+        // Without its project (another agent, an older relay): never a guess.
+        let other = card(
+            "Edit",
+            serde_json::json!({"file_path": abs("/etc/hosts")}),
+            None,
+        );
+        assert!(!other.outside_project);
+        assert_eq!(other.folder, Some(abs("/work/app/src")));
+        let ours = card(
+            "Edit",
+            serde_json::json!({"file_path": "x"}),
+            Some(&project),
+        );
+        assert_eq!(ours.folder, Some(project.clone()));
     }
 
     #[test]

@@ -43,15 +43,23 @@ fn snapshot(state: State<'_, AppState>) -> Snapshot {
 }
 
 /// The user decided on a pending approval card.
-/// `decision`: "allow" | "deny" | "always" | "ask".
+/// `decision`: "allow" | "deny" | "always" | "ask". `true` once it is
+/// answered and, for Always, its rule written down (#256).
 #[tauri::command]
-fn respond(app: AppHandle, state: State<'_, AppState>, request_id: String, decision: String) {
-    if state.resolve(&request_id, &decision) {
-        server::emit_state(&app);
-        if decision == "always" {
-            server::emit_rules(&app);
-        }
+fn respond(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request_id: String,
+    decision: String,
+) -> bool {
+    let Some(holds) = state.resolve(&request_id, &decision) else {
+        return false;
+    };
+    server::emit_state(&app);
+    if decision == "always" {
+        server::emit_rules(&app);
     }
+    holds
 }
 
 /// The Always rules currently in force.

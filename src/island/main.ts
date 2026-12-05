@@ -52,7 +52,7 @@ import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
-import { agentRow, approvalCard, pruneSelections, questionCard, stateLabel } from "./cards/cards";
+import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
@@ -532,12 +532,16 @@ function setPinned(on: boolean): void {
   if (pinned === on) return;
   pinned = on;
   // A click's keys go with the pin; the box, the fan or a name being edited keep theirs.
-  if (!on) holdKeys("click", false);
+  if (!on) {
+    holdKeys("click", false);
+    armCard(null);
+  }
   // Unpinned in Rust, an outside click would never come: fold on hover out instead.
   void api.islandPin(on).catch(() => {
     if (!on || !pinned) return;
     pinned = false;
     holdKeys("click", false);
+    armCard(null);
     if (isHidden()) render();
   });
 }
@@ -926,6 +930,7 @@ function render(): void {
     for (const key of reviewsSeen) arrived.delete(key);
     reviewsSeen.clear();
     focus = null;
+    cardsOutOfSight();
     // The fan out keeps the island pinned: Rust then reports the click outside that puts it away.
     if (!fanOpen()) setPinned(false);
     setClock(false);
@@ -1239,11 +1244,12 @@ function setHovered(inside: boolean): void {
   }, HIDE_DELAY_MS);
 }
 
-/** A click on the island keeps it open until a click outside, and takes the keys for ← → (#255); the box or the fan, open, keep the pin theirs. */
-function pinByClick(): void {
-  if (folded !== null || askOpen() || fanOpen()) return;
+/** A click on the island keeps it open until a click outside, and takes the keys for ← → (#255); the box or the fan, open, keep the pin theirs. True when it took them. */
+function pinByClick(): boolean {
+  if (folded !== null || askOpen() || fanOpen()) return false;
   setPinned(true);
   holdKeys("click", true);
+  return true;
 }
 
 /** The mascot's size on the island (#254); true when it changed. */
@@ -1384,12 +1390,14 @@ function settingsButton(): HTMLButtonElement {
   return node;
 }
 
-/** One card at a time; the ones after it wait in view below. */
+/** One card at a time; the ones after it wait in view below. "Rule saved" stays a moment on top (#256). */
 function cardsInView(): HTMLElement[] {
+  const note = savedNote();
+  const top = note ? [note] : [];
   const [first, ...rest] = snapshot.approvals;
-  if (!first) return [];
-  const card = first.questions.length > 0 ? questionCard(first, render) : approvalCard(first);
-  return rest.length === 0 ? [card] : [card, nextUp(rest)];
+  if (!first) return top;
+  const card = first.questions.length > 0 ? questionCard(first, render) : approvalCard(first, render);
+  return rest.length === 0 ? [...top, card] : [...top, card, nextUp(rest)];
 }
 
 function nextUp(rest: PendingApproval[]): HTMLElement {
@@ -1888,6 +1896,10 @@ async function start(): Promise<void> {
   // control (a click focuses none on macOS), or on a tab, whose strip handles them itself.
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
+    // ↵ and esc answer the card a click went to (#256), before esc folds the island;
+    // the box and the fan, open, keep their keys.
+    const inView = root.querySelector<HTMLElement>(".permission")?.dataset.card ?? null;
+    if (!askOpen() && !fanOpen() && cardKey(event, inView)) return;
     const loose = event.target === document.body || event.target === document.documentElement;
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !askOpen() && !fanOpen()) {
       const strip = root.querySelector<HTMLElement>(".tabs");
@@ -1898,7 +1910,8 @@ async function start(): Promise<void> {
       }
       return;
     }
-    if (event.key !== "Escape" || event.isComposing) return;
+    // Esc held down folds nothing more: its first press may have denied a card.
+    if (event.key !== "Escape" || event.isComposing || event.repeat) return;
     if (fanOpen()) {
       event.preventDefault();
       closeFan();
@@ -1918,8 +1931,15 @@ async function start(): Promise<void> {
   // something (an answer, a link, the mascot's box) leaves it as it was, and the keyboard where it is.
   root.addEventListener("click", (event) => {
     const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button], .mascot, .brand-dot") : null;
-    if (!control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier")) pinByClick();
+    const took = !control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier") ? pinByClick() : false;
+    // A click that took the keys gives ↵ and esc to the card it went to (#256); any other takes them away.
+    armCard(took ? event : null);
   }, { capture: true });
+  // As does any click in the window past the island, or of another button anywhere (#256).
+  window.addEventListener("click", (event) => {
+    if (!(event.target instanceof Node && root.contains(event.target))) armCard(null);
+  }, { capture: true });
+  for (const type of ["auxclick", "contextmenu"] as const) window.addEventListener(type, () => armCard(null), { capture: true });
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {
     if (!fanOpen() || !(event.target instanceof Element) || !event.target.isConnected) return;
