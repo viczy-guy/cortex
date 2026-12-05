@@ -275,6 +275,12 @@ function allGithubNotices(): ViewNotice[] {
   return views;
 }
 
+/** A box with a reply let go: the reply of the account it shows (a kept box's own). */
+function letReplyGo(view: ViewNotice): void {
+  const login = view.github?.reply ? (view.replier ?? replierOf(view.github)) : undefined;
+  if (login && view.github) letGo(login, view.github);
+}
+
 /** A reply's box as it was sent, kept while GitHub's answer moved its notice on: a key of its own, beside a newer comment's, and its reply's account. */
 function keptBox(login: string, notice: GithubNotice): ViewNotice {
   return { ...githubNotice(notice), key: `github:${notice.key} ${notice.url} ${login.toLowerCase()}`, replier: login, again: () => keptBox(login, notice) };
@@ -571,7 +577,7 @@ function acknowledge(): void {
   requestNotices.clear();
   for (const notice of githubNow) {
     seenNotices.add(notice.key);
-    if (notice.github?.reply) letGo(notice.github);
+    letReplyGo(notice);
   }
   // A click closes the groups too (#258).
   quiet();
@@ -676,7 +682,7 @@ function actOn(notice: ViewNotice): void {
   }
   if (notice.url) {
     seenNotices.add(notice.key);
-    if (notice.github?.reply) letGo(notice.github);
+    letReplyGo(notice);
     arrived.delete(notice.key);
     void api.openUrl(notice.url).catch(() => { /* The notice is cleared either way. */ });
     render();

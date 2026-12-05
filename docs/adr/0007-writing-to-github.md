@@ -53,9 +53,12 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    language; a reply carries only the words written.
 4. **As the account the page names, through `gh`.** It must be an account
    Ferlo reads now (for a review, one the pull request asks; for a reply, the
-   one the comment came to), checked again once its token is read, and for a
-   reply in a conversation again just before it is written (turned off, hidden or answered meanwhile, or
-   another pull request at that address, nothing goes). Its token goes only into the environment
+   one the comment came to), checked again once its token is read. A review
+   then goes nowhere if the account was turned off, hidden or answered
+   meanwhile, or another pull request is at that address. A reply checks only
+   its account, once its token is read and, in a conversation, again just
+   before it is written: turned off or hidden by then, nothing goes; its place
+   stays the one fixed at the click. Its token goes only into the environment
    of that one `gh api` call, as for reads (ADR 0005); Ferlo stores none.
    The values go as `-f` fields: `gh` reads no file and fills in no
    placeholder from them; a review's are GraphQL variables, never part of

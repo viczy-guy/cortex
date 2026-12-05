@@ -333,12 +333,12 @@ export const UPDATES_EVENT = "cortex://updates";
 export const OPENING_CLOSED_EVENT = "cortex://opening-closed";
 /** Nobody is looking (`true`: locked, idle ten minutes, asleep) or somebody is back (#157). */
 export const AWAY_EVENT = "cortex://away";
-/** Where a reply is (#261): held, Undo open for `left_ms`; sending, Undo too late. */
+/** Where a reply is (#261): held, Undo open until `until_ms` (the clock's time); sending, Undo too late. */
 export const REPLY_EVENT = "cortex://reply";
 export interface ReplyTurn {
   ticket: number;
   phase: "held" | "sending";
-  left_ms: number;
+  until_ms: number;
 }
 
 /** Requests asked from the island (#86, ADR 0006). */

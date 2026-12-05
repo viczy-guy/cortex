@@ -15,7 +15,7 @@ use std::{
     collections::{BTreeMap, VecDeque},
     path::Path,
     sync::Mutex,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -30,8 +30,9 @@ static TICKETS: Mutex<BTreeMap<u64, Turn>> = Mutex::new(BTreeMap::new());
 /// Where a reply is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Turn {
-    /// In its time to undo.
-    Held,
+    /// In its time to undo, until then: an undo after it is too late, even
+    /// before the reply wakes to go.
+    Held(Instant),
     /// Undone in it: it never goes.
     Undone,
     /// Past it: waiting its turn, or on its way.
@@ -41,15 +42,16 @@ enum Turn {
 /// Replies past their time to undo write one at a time.
 static QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Tells the island where a reply is: Undo is open from `held` (for
-/// `left_ms`), and too late from `sending`. Its own clock only counts down.
+/// Tells the island where a reply is: Undo is open from `held` until
+/// `until_ms` (its clock's time), and too late from `sending`. The island's
+/// countdown only shows it.
 pub const REPLY_EVENT: &str = "cortex://reply";
 
 #[derive(Clone, Serialize)]
 struct Told {
     ticket: u64,
     phase: &'static str,
-    left_ms: u64,
+    until_ms: u64,
 }
 
 /// How long the reply at the head of the queue waits for a review's write
@@ -89,10 +91,10 @@ pub async fn github_reply(
         .state::<GithubState>()
         .reply_place(&login, &key, &url)
         .ok_or(GONE)?;
-    let held = Held::start(ticket)?;
+    let held = Held::start(ticket, UNDO_MS)?;
     remember(&url);
-    tell(&app, ticket, "held", UNDO_MS);
-    if !held.wait(UNDO_MS).await {
+    tell(&app, ticket, "held", held.until_ms);
+    if !held.wait().await {
         return Err(UNDONE.into());
     }
     tell(&app, ticket, "sending", 0);
@@ -107,27 +109,29 @@ pub async fn github_reply(
     .map_err(|e| e.to_string())?
 }
 
-fn tell(app: &AppHandle, ticket: u64, phase: &'static str, left_ms: u64) {
+fn tell(app: &AppHandle, ticket: u64, phase: &'static str, until_ms: u64) {
     let told = Told {
         ticket,
         phase,
-        left_ms,
+        until_ms,
     };
     let _ = app.emit_to("island", REPLY_EVENT, told);
 }
 
-/// Undoes the reply with this ticket, held: whether it was in time. The
+/// Undoes the reply with this ticket, in its time: whether it was. The
 /// island offers it only once told the reply is held.
 #[tauri::command]
 pub fn github_reply_undo(ticket: u64) -> bool {
     let mut tickets = tickets();
-    match tickets.get(&ticket) {
-        Some(Turn::Held | Turn::Undone) => {
-            tickets.insert(ticket, Turn::Undone);
-            true
-        }
+    let in_time = match tickets.get(&ticket) {
+        Some(Turn::Held(until)) => Instant::now() < *until,
+        Some(Turn::Undone) => true,
         _ => false,
+    };
+    if in_time {
+        tickets.insert(ticket, Turn::Undone);
     }
+    in_time
 }
 
 /// Whether a box sent a reply beside the comment at `url` (`open_url`).
@@ -162,11 +166,16 @@ fn tickets() -> std::sync::MutexGuard<'static, BTreeMap<u64, Turn>> {
 }
 
 /// A reply, by its ticket, from its check until it went or failed: it
-/// counts against `MAX_HELD` all that time.
-struct Held(u64);
+/// counts against `MAX_HELD` all that time. Its time to undo ends at
+/// `until`, `until_ms` on the clock the island reads.
+struct Held {
+    ticket: u64,
+    until: Instant,
+    until_ms: u64,
+}
 
 impl Held {
-    fn start(ticket: u64) -> Result<Self, String> {
+    fn start(ticket: u64, ms: u64) -> Result<Self, String> {
         let mut tickets = tickets();
         // The island never sends one twice.
         if tickets.contains_key(&ticket) {
@@ -175,25 +184,33 @@ impl Held {
         if tickets.len() >= MAX_HELD {
             return Err("Too many replies are waiting.".into());
         }
-        tickets.insert(ticket, Turn::Held);
-        Ok(Self(ticket))
+        let time = Duration::from_millis(ms);
+        let until = Instant::now() + time;
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        tickets.insert(ticket, Turn::Held(until));
+        Ok(Self {
+            ticket,
+            until,
+            until_ms: u64::try_from(now_ms + time.as_millis()).unwrap_or(u64::MAX),
+        })
     }
 
-    /// Waits `ms` from now: whether the reply goes, not undone meanwhile.
-    async fn wait(&self, ms: u64) -> bool {
-        let until = Instant::now() + Duration::from_millis(ms);
+    /// Waits for its time to end: whether the reply goes, not undone in it.
+    async fn wait(&self) -> bool {
         loop {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() || tickets().get(&self.0) == Some(&Turn::Undone) {
+            let left = self.until.saturating_duration_since(Instant::now());
+            if left.is_zero() || tickets().get(&self.ticket) == Some(&Turn::Undone) {
                 break;
             }
             tokio::time::sleep(left.min(Duration::from_millis(100))).await;
         }
         // Decided under the lock: an undo from now on is too late, and says so.
         let mut tickets = tickets();
-        let goes = tickets.get(&self.0) == Some(&Turn::Held);
+        let goes = matches!(tickets.get(&self.ticket), Some(Turn::Held(_)));
         if goes {
-            tickets.insert(self.0, Turn::Going);
+            tickets.insert(self.ticket, Turn::Going);
         }
         goes
     }
@@ -201,7 +218,7 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        tickets().remove(&self.0);
+        tickets().remove(&self.ticket);
     }
 }
 
@@ -404,16 +421,20 @@ mod tests {
 
     #[test]
     fn a_reply_goes_after_its_time_unless_undone_in_it() {
-        let run = |held: &Held, ms| tauri::async_runtime::block_on(held.wait(ms));
+        let run = |held: &Held| tauri::async_runtime::block_on(held.wait());
         // Left alone, it goes; an undo then is too late, and says so.
-        let held = Held::start(9_001).unwrap();
-        assert!(run(&held, 200));
+        let held = Held::start(9_001, 200).unwrap();
+        assert!(run(&held));
         assert!(!github_reply_undo(9_001));
         drop(held);
+        // Past its time, an undo is too late even before the reply wakes.
+        let held = Held::start(9_005, 0).unwrap();
+        assert!(!github_reply_undo(9_005) && run(&held));
+        drop(held);
         // Undone in its time: it never goes, and ends then, not at its time.
-        let held = Held::start(9_002).unwrap();
+        let held = Held::start(9_002, 60_000).unwrap();
         let (goes, undone) = tauri::async_runtime::block_on(async {
-            tokio::join!(held.wait(60_000), async {
+            tokio::join!(held.wait(), async {
                 tokio::task::yield_now().await;
                 github_reply_undo(9_002)
             })
@@ -422,20 +443,20 @@ mod tests {
         drop(held);
         // Undoing one Rust does not hold: nothing, and nothing kept for later.
         assert!(!github_reply_undo(9_003));
-        drop(Held::start(9_003).unwrap());
+        drop(Held::start(9_003, 0).unwrap());
         // A ticket in use is refused, even once past its time to undo.
-        let held = Held::start(9_004).unwrap();
-        assert!(run(&held, 0));
-        assert!(Held::start(9_004).is_err());
+        let held = Held::start(9_004, 0).unwrap();
+        assert!(run(&held));
+        assert!(Held::start(9_004, 0).is_err());
         drop(held);
         // So many at once, held, undone or on their way, another is refused until one ends.
         let many: Vec<Held> = (0..MAX_HELD as u64)
-            .map(|n| Held::start(9_100 + n).unwrap())
+            .map(|n| Held::start(9_100 + n, if n == 0 { 0 } else { 60_000 }).unwrap())
             .collect();
-        assert!(run(&many[0], 0) && github_reply_undo(9_101));
-        assert!(Held::start(9_200).is_err());
+        assert!(run(&many[0]) && github_reply_undo(9_101));
+        assert!(Held::start(9_200, 0).is_err());
         drop(many);
-        assert!(Held::start(9_200).is_ok());
+        assert!(Held::start(9_200, 0).is_ok());
         assert!(tickets().is_empty());
     }
 
