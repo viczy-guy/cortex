@@ -13,6 +13,7 @@
 .plan-chip--change.on { background: var(--plan-change-bg); color: var(--plan-change); }
 .plan-chip--replace.on { background: var(--plan-replace-bg); color: var(--plan-replace); }
 .plan-chip--destroy.on { background: var(--plan-destroy-bg); color: var(--plan-destroy); }
+.plan-result { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--text-dim); font-size: 11.5px; }
 
 .plan-env {
   flex: none;

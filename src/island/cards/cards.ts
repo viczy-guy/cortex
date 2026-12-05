@@ -12,6 +12,7 @@ import { diffView } from "../../shared/diff-view";
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { alwaysScope } from "../../shared/rules";
+import { answers, type Press } from "./settle";
 
 export function stateLabel(state: SessionView["state"]): string {
   switch (state) {
@@ -59,6 +60,7 @@ export function sessionCard(session: SessionView): HTMLElement {
 
 export function approvalCard(approval: PendingApproval): HTMLElement {
   const card = el("div", "card approval");
+  notePresses(card, approval.request_id);
 
   const head = el("div", "card-head");
   head.append(el("span", "state-dot state-waiting_approval"));
@@ -82,12 +84,12 @@ export function approvalCard(approval: PendingApproval): HTMLElement {
 
   const id = approval.request_id;
   const actions = el("div", "actions");
-  actions.append(button("btn-deny", t("card.deny"), () => void api.respond(id, "deny")));
-  actions.append(button("btn-allow", t("card.allow"), () => void api.respond(id, "allow")));
+  actions.append(button("btn-deny", t("card.deny"), settled(id, () => void api.respond(id, "deny"))));
+  actions.append(button("btn-allow", t("card.allow"), settled(id, () => void api.respond(id, "allow"))));
   if (approval.always_rule) {
-    const always = button("btn-neutral", alwaysLabel(approval.always_rule), () =>
+    const always = button("btn-neutral", alwaysLabel(approval.always_rule), settled(id, () =>
       void api.respond(id, "always"),
-    );
+    ));
     always.title = alwaysScope(approval.always_rule);
     actions.append(always);
   }
@@ -95,6 +97,31 @@ export function approvalCard(approval: PendingApproval): HTMLElement {
   card.append(actions);
 
   return card;
+}
+
+/** When each card was first drawn (#242, `settle.ts`). */
+const shownAt = new Map<string, number>();
+/** The press a click comes from: a slow release is still the early press, and its count tells a double click. */
+let press: (Press & { id: string }) | null = null;
+// Only the click right after it: a press dragged off, or on a card's text,
+// never times a later key. The click comes in the same turn as the mouseup.
+window.addEventListener("mouseup", () => window.setTimeout(() => { press = null; }), true);
+
+/** Every card notes the presses on its buttons, before they hear the click. */
+function notePresses(card: HTMLElement, id: string): void {
+  card.addEventListener("mousedown", (event) => {
+    if (event.target instanceof Element && event.target.closest("button")) press = { id, at: performance.now(), count: event.detail };
+  }, true);
+}
+
+/** `act`, for a click that answers the card (`answers`); any other is dropped. */
+function settled(id: string, act: () => void): () => void {
+  if (!shownAt.has(id)) shownAt.set(id, performance.now());
+  return () => {
+    const from = press?.id === id ? press : null;
+    press = null;
+    if (answers(shownAt.get(id) ?? 0, from, performance.now())) act();
+  };
 }
 
 /** Bash rules cover a whole program, so the button names it. */
@@ -111,10 +138,13 @@ function alwaysLabel(rule: AlwaysRule): string {
 type Selection = Map<string, Set<string>>;
 const selections = new Map<string, Selection>();
 
-/** Forget selections of cards that no longer exist. */
+/** Forget selections, and when they were shown, of cards that no longer exist. */
 export function pruneSelections(liveRequestIds: Set<string>): void {
   for (const id of selections.keys()) {
     if (!liveRequestIds.has(id)) selections.delete(id);
+  }
+  for (const id of shownAt.keys()) {
+    if (!liveRequestIds.has(id)) shownAt.delete(id);
   }
 }
 
@@ -124,6 +154,7 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
   selections.set(id, selection);
 
   const card = el("div", "card approval");
+  notePresses(card, id);
 
   const head = el("div", "card-head");
   head.append(el("span", "state-dot state-waiting_approval"));
@@ -131,7 +162,7 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
   head.append(el("span", "meta", approval.session.agent));
   card.append(head);
 
-  const submit = () => void api.answer(id, toAnswers(approval.questions, selection));
+  const submit = settled(id, () => void api.answer(id, toAnswers(approval.questions, selection)));
   // One single-choice question: a click is the whole answer.
   const instant =
     approval.questions.length === 1 && !approval.questions[0]!.multi_select;
@@ -147,7 +178,7 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
     const options = el("div", "options");
     for (const option of question.options) {
       const selected = chosen.has(option.label);
-      const node = button(selected ? "btn-option selected" : "btn-option", option.label, () => {
+      const node = button(selected ? "btn-option selected" : "btn-option", option.label, settled(id, () => {
         if (question.multi_select) {
           if (selected) chosen.delete(option.label);
           else chosen.add(option.label);
@@ -157,7 +188,8 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
         }
         if (instant) submit();
         else rerender();
-      });
+      }));
+      node.setAttribute("aria-pressed", String(selected));
       if (option.description) node.title = option.description;
       options.append(node);
     }
@@ -194,10 +226,13 @@ function toAnswers(questions: Question[], selection: Selection): Answers {
 }
 
 function terminalLink(requestId: string): HTMLElement {
-  const link = el("span", "terminal-link", t("card.terminal"));
+  // A button, not a span: one of the card's answers, it takes the keyboard too.
+  const link = el("button", "terminal-link", t("card.terminal"));
+  link.type = "button";
+  const answer = settled(requestId, () => void api.respond(requestId, "ask"));
   link.addEventListener("click", (event) => {
     event.stopPropagation();
-    void api.respond(requestId, "ask");
+    answer();
   });
   return link;
 }

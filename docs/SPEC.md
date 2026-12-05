@@ -133,7 +133,7 @@ are doing.
   failed", "A PR failed!", "An action failed!", "An agent failed" (red); "An
   agent needs you" (amber); "A PR needs your review" and "Your PR #128 (Short
   title) was approved!" (blue); "Plan ready: 10 to add, 2 to change",
-  "Applied: 10 added" (turquoise); "An agent finished" (green); beside it the
+  "Applied: 10 added, 2 changed, 0 destroyed" (turquoise); "An agent finished" (green); beside it the
   repository and number (the repository alone when the phrase names the pull
   request), the workflow and branch, or the agent and its folder. When a new one comes (an agent's state change that has a phrase, or
   a GitHub notice not there before), the folded island widens with its phrase
@@ -641,7 +641,15 @@ in-place`, `must be replaced`, `will be destroyed`; reads, moves and imports
 are left out), behind Terragrunt's log prefix or not, drift ("Objects have
 changed outside of Terraform"), the first "Error: …" of a "**Plan Error**" or
 "**Apply Error**", a "**Plan Failed**:" or "**Apply Failed**:" reason, and a
-lock ("locked by … #331"). The comments' counts replace the statuses' only
+lock ("locked by … #331"). Once applied (#248), every apply comment ("Ran
+Apply for…" and its continued parts) posted after the plan ran adds up its
+Terraform ends ("Apply complete! Resources: 2 added, 1 changed, 0
+destroyed.", behind any prefix, the three counts required; imports and
+forgets left out): the apply's parts (`-p`), a run-all's units and a retry
+together; with fewer projects ended in the comments read than projects
+applied, the plan's counts stand in (a replacement once added and once
+destroyed, as Terraform counts it). The applied card shows the three numbers, zeros too:
+"Result", or "By the plan" for the plan's. The comments' counts replace the statuses' only
 when they add up to them (replacements told apart); otherwise the statuses'
 stand and the list is partial (a plan longer than the comments read, up to 60
 groups). A detail is only shown with the plan run it was read for; while

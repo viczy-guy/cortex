@@ -56,15 +56,21 @@ picture, with drawings, is in [docs/visao](visao/README.md) (in Portuguese).
       own sandbox. A Requests tab, your own shell in the island, Claude Code
       explaining an Atlantis plan on a click (#162), and an experimental mini
       reviewer that only reads (ADR 0006).
-- [ ] **A5 · v0.12.0 — More agents.** Codex CLI and Gemini CLI started anywhere
+- [ ] **A4b · v0.12.0 — A new look.** Settings like a professional app: one
+      row per setting with a switch, previews for the choices that change the
+      look, a sidebar with the brand and a search, the mascot only at the right
+      moments; a light theme that follows the system (the island stays black);
+      ready-made pieces, so a new setting is built like every other one; and
+      sending a suggestion from the app straight to the project (#244, #250).
+- [ ] **A5 · v0.13.0 — More agents.** Codex CLI and Gemini CLI started anywhere
       (their own hooks, not only from the island's box); showing when one
       agent calls another; Always rules per agent and per folder; a red card
       with no Always for destructive actions.
-- [ ] **A6 · v0.13.0 — Act on pull requests.** A notice when someone requests
+- [ ] **A6 · v0.14.0 — Act on pull requests.** A notice when someone requests
       your review; the agent's analysis in the card; approve or request changes
       from the island, with your own GitHub account; comment an Atlantis apply
       after confirming the exact command (#163).
-- [ ] **A7 · v0.14.0 — Your agents.** A recipe per agent: model, folder,
+- [ ] **A7 · v0.15.0 — Your agents.** A recipe per agent: model, folder,
       instructions, tools and knowledge sources.
 - [ ] **A8 · v1.0 — Connected app.** An optional account; notices and approvals
       for agents that run on a server; Windows and Linux installers tried on

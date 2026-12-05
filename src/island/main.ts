@@ -1608,13 +1608,20 @@ async function openOnboarding(): Promise<void> {
   render();
 }
 
+/** A double click on "Install" ran it twice: the second, on a file the first had changed, failed. */
+let installing = false;
+
 async function installHooks(token: string): Promise<void> {
+  if (installing) return;
+  installing = true;
   try {
     const result = await api.hooksInstall(token);
     onboarding = { phase: "done", backupPath: result.backup_path };
     hooksInstalled = true;
   } catch (error) {
     onboarding = { phase: "error", message: String(error) };
+  } finally {
+    installing = false;
   }
   render();
 }
