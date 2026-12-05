@@ -152,8 +152,14 @@ enum Blocking {
     Question,
 }
 
-/// Must stay in sync with `cortex_core::HookEvent::is_blocking`.
+/// Must stay in sync with `cortex_core::HookEvent::is_blocking`, and with
+/// what `HookEvent::parse` accepts: an event the app refuses (no session)
+/// would leave the agent waiting for an answer that never comes (#245).
 fn blocking_kind(event: &Value) -> Option<Blocking> {
+    event
+        .get("session_id")?
+        .as_str()
+        .filter(|id| !id.is_empty())?;
     let name = event.get("hook_event_name")?.as_str()?;
     let tool = event.get("tool_name").and_then(Value::as_str);
     match (name, tool) {
@@ -380,18 +386,30 @@ mod tests {
     fn only_approvals_and_questions_block() {
         let kind = |json: &str| blocking_kind(&serde_json::from_str(json).unwrap());
         assert_eq!(
-            kind(r#"{"hook_event_name":"PermissionRequest"}"#),
+            kind(r#"{"hook_event_name":"PermissionRequest","session_id":"s"}"#),
             Some(Blocking::Permission)
         );
         assert_eq!(
-            kind(r#"{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion"}"#),
+            kind(
+                r#"{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","session_id":"s"}"#
+            ),
             Some(Blocking::Question)
         );
         assert_eq!(
-            kind(r#"{"hook_event_name":"PreToolUse","tool_name":"Bash"}"#),
+            kind(r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"s"}"#),
             None
         );
-        assert_eq!(kind(r#"{"hook_event_name":"Stop"}"#), None);
+        assert_eq!(kind(r#"{"hook_event_name":"Stop","session_id":"s"}"#), None);
+        // The app refuses an event with no session: nothing would answer it.
+        assert_eq!(kind(r#"{"hook_event_name":"PermissionRequest"}"#), None);
+        assert_eq!(
+            kind(r#"{"hook_event_name":"PermissionRequest","session_id":""}"#),
+            None
+        );
+        assert_eq!(
+            kind(r#"{"hook_event_name":"PermissionRequest","session_id":7}"#),
+            None
+        );
     }
 
     #[test]

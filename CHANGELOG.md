@@ -6,6 +6,17 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Always** is no longer offered for commands whose program says nothing
+  about what runs: interpreters and package runners (`python -c`, `node -e`,
+  `bun`, `ruby -e`, `osascript -e`, `npx`, `bunx`…), more launchers and shells (`noglob`,
+  `caffeinate`, `arch`, `pwsh`, `wsl`, …) and any command that asks to run
+  outside Claude Code's sandbox. Rules saved for them stop applying (#245).
+- An agent no longer waits almost two minutes for an answer Ferlo was never
+  going to give (an event without a session), and a session stops showing
+  "needs you" only once its last card is answered (#245).
+
 ## [0.11.6] - 2026-12-02
 
 ### Added

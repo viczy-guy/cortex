@@ -161,9 +161,59 @@ const SHELL_META: &[char] = &[
 /// many programs can run others (`find -exec`, `git -c`) — just the cases
 /// where the program name says nothing about what runs.
 const COMMAND_RUNNERS: &[&str] = &[
-    "sudo", "doas", "su", "env", "sh", "bash", "zsh", "fish", "dash", "ksh", "eval", "exec",
-    "command", "builtin", "xargs", "nohup", "time", "timeout", "nice", "watch", "ssh", ".",
+    "sudo",
+    "doas",
+    "su",
+    "env",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "ksh",
+    "eval",
+    "exec",
+    "command",
+    "builtin",
+    "xargs",
+    "nohup",
+    "time",
+    "timeout",
+    "nice",
+    "watch",
+    "ssh",
+    ".",
     "source",
+    // zsh and bash modifiers, macOS and Linux launchers, Windows shells (#245).
+    "noglob",
+    "nocorrect",
+    "coproc",
+    "trap",
+    "caffeinate",
+    "arch",
+    "stdbuf",
+    "setsid",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "wsl",
+];
+
+/// Interpreters and package runners: `python -c`, `node -e`, `npx pkg` run
+/// any code (#245). Versioned names (`python3.12`, `python3.13t`) count as
+/// these; only these, so a project's `./time2` keeps its rule.
+const INTERPRETERS: &[&str] = &[
+    "python",
+    "py",
+    "node",
+    "bun",
+    "deno",
+    "ruby",
+    "perl",
+    "php",
+    "osascript",
+    "npx",
+    "bunx",
 ];
 
 /// Characters that make the program word stand for something else: an
@@ -219,7 +269,14 @@ impl ApprovalQueue {
             (detail, Vec::new())
         };
 
-        let always_rule = if questions.is_empty() {
+        // Outside the sandbox it is not the request a rule was given for (#245).
+        let unsandboxed = ev
+            .tool_input
+            .as_ref()
+            .and_then(|i| i.get("dangerouslyDisableSandbox"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        let always_rule = if questions.is_empty() && !unsandboxed {
             rule_for(&tool_name, &detail)
         } else {
             None
@@ -292,6 +349,11 @@ impl ApprovalQueue {
             .values()
             .map(|p| p.created_ms.saturating_add(p.ttl_ms()))
             .min()
+    }
+
+    /// Another card of this session still waits for the user.
+    pub fn waits_for(&self, session: &SessionKey) -> bool {
+        self.pending.values().any(|p| &p.session == session)
     }
 
     pub fn pending(&self) -> Vec<&PendingApproval> {
@@ -425,6 +487,15 @@ fn rule_for(tool_name: &str, detail: &str) -> Option<AlwaysRule> {
         if detail.contains(SHELL_META) {
             return None;
         }
+        // The shell splits words on spaces and tabs only: any other blank is
+        // part of the program's name, and a rule for its first part would
+        // match a program it never saw (#245).
+        if detail
+            .chars()
+            .any(|c| c.is_whitespace() && c != ' ' && c != '\t')
+        {
+            return None;
+        }
         let program = detail.split_whitespace().next()?;
         // `VAR=value cmd`: the first word is not the program that runs.
         if program.contains(PROGRAM_EXPANSIONS) {
@@ -434,7 +505,14 @@ fn rule_for(tool_name: &str, detail: &str) -> Option<AlwaysRule> {
         // all run the same runner.
         let name = program.rsplit('/').next().unwrap_or(program).to_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name);
-        if COMMAND_RUNNERS.contains(&name) {
+        // `python3.13t`: CPython's free-threaded build ends in a `t`.
+        let free_threaded = name
+            .strip_suffix('t')
+            .filter(|base| base.ends_with(|c: char| c.is_ascii_digit()));
+        let unversioned = free_threaded
+            .unwrap_or(name)
+            .trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        if COMMAND_RUNNERS.contains(&name) || INTERPRETERS.contains(&unversioned) {
             return None;
         }
         program.to_owned()
@@ -722,6 +800,44 @@ mod tests {
     }
 
     #[test]
+    fn a_command_outside_the_sandbox_gets_no_rule_and_no_rule_allows_it() {
+        let outside = |cmd: &str| {
+            edit_event(
+                "Bash",
+                serde_json::json!({"command": cmd, "dangerouslyDisableSandbox": true}),
+            )
+        };
+        let mut q = ApprovalQueue::new();
+        let Registered::Card(card) = q.register(&outside("cargo test"), "r1".into(), 0) else {
+            panic!("must show a card");
+        };
+        assert_eq!(card.always_rule, None);
+        // A rule given inside the sandbox does not reach outside it.
+        q.register(&bash_event("cargo test"), "r2".into(), 1);
+        q.take_always("r2");
+        assert!(is_card(&q.register(
+            &outside("cargo build"),
+            "r3".into(),
+            2
+        )));
+        assert!(matches!(
+            q.register(&bash_event("cargo build"), "r4".into(), 3),
+            Registered::AutoAllow
+        ));
+    }
+
+    #[test]
+    fn a_session_waits_while_any_of_its_cards_does() {
+        let mut q = ApprovalQueue::new();
+        q.register(&bash_event("ls a"), "r1".into(), 0);
+        q.register(&bash_event("ls b"), "r2".into(), 1);
+        let session = q.take("r1").unwrap().session;
+        assert!(q.waits_for(&session));
+        q.take("r2");
+        assert!(!q.waits_for(&session));
+    }
+
+    #[test]
     fn a_rule_never_allows_a_command_that_runs_more_than_its_program() {
         for sneaky in [
             "ls; rm -rf ~",
@@ -769,6 +885,28 @@ mod tests {
             "~/bin/tool x",
             ". ./evil.sh",
             "source evil.sh",
+            "noglob rm -rf ~",
+            "trap 'rm -rf ~' EXIT",
+            "caffeinate -i rm -rf ~",
+            "arch -arm64 rm -rf ~",
+            "pwsh -c Remove-Item",
+            "powershell.exe -Command Remove-Item",
+            "cmd //c del x",
+            "coproc rm -rf ~",
+            "ls\u{a0}x -la",
+            "python -c 'import os'",
+            "python3 script.py",
+            "python3.12 -c x",
+            "py -c x",
+            "node -e x",
+            "ruby -e x",
+            "perl -e x",
+            "npx cowsay",
+            "bunx cowsay",
+            "bun -e x",
+            "/usr/local/bin/python3.13t -c x",
+            "C:/Python313/python3.13t.exe -c x",
+            "osascript -e x",
         ]
         .into_iter()
         .enumerate()
@@ -796,6 +934,19 @@ mod tests {
                 tool_name: "Bash".into(),
                 pattern: "cargo".into()
             })
+        );
+    }
+
+    #[test]
+    fn a_versioned_name_counts_only_for_interpreters() {
+        let mut q = ApprovalQueue::new();
+        let Registered::Card(card) = q.register(&bash_event("./time2 --help"), "r1".into(), 0)
+        else {
+            panic!("expected a card");
+        };
+        assert_eq!(
+            card.always_rule.map(|r| r.pattern),
+            Some("./time2".to_owned())
         );
     }
 

@@ -138,7 +138,14 @@ impl AppState {
     pub fn apply_event(&self, event: &HookEvent) -> bool {
         let changed = {
             let mut domain = self.domain.lock().expect("state poisoned");
-            domain.board.apply(event, now_ms())
+            let changed = domain.board.apply(event, now_ms());
+            let key = cortex_core::SessionKey {
+                agent: event.agent.clone(),
+                session_id: event.session_id.clone(),
+            };
+            // A subagent's event: another card of the session still waits.
+            let held = domain.approvals.waits_for(&key) && domain.board.hold_waiting(&key);
+            changed || held
         };
         self.janitor.notify_one();
         changed
@@ -156,7 +163,7 @@ impl AppState {
                     agent: event.agent.clone(),
                     session_id: event.session_id.clone(),
                 };
-                domain.board.approval_closed(&key);
+                close_wait(&mut domain, &key);
                 Blocking::Immediate(DecisionResponse::new(Decision::Allow))
             }
             Registered::Skip => Blocking::Immediate(DecisionResponse::new(Decision::Ask)),
@@ -195,12 +202,12 @@ impl AppState {
             };
             // A question cannot be "allowed" without answers.
             if !approval.questions.is_empty() && decision == Decision::Allow {
-                domain.board.approval_closed(&approval.session);
+                close_wait(&mut domain, &approval.session);
                 drop(domain);
                 self.send(request_id, DecisionResponse::new(Decision::Ask));
                 return true;
             }
-            domain.board.approval_closed(&approval.session);
+            close_wait(&mut domain, &approval.session);
         }
         // Answer the agent first: it must never wait on our disk.
         self.send(request_id, DecisionResponse::new(decision));
@@ -234,7 +241,7 @@ impl AppState {
             let Some(approval) = domain.approvals.take(request_id) else {
                 return false;
             };
-            domain.board.approval_closed(&approval.session);
+            close_wait(&mut domain, &approval.session);
         }
         self.send(request_id, DecisionResponse::answered(answers));
         true
@@ -250,7 +257,7 @@ impl AppState {
         let mut domain = self.domain.lock().expect("state poisoned");
         match domain.approvals.take(request_id) {
             Some(approval) => {
-                domain.board.approval_closed(&approval.session);
+                close_wait(&mut domain, &approval.session);
                 true
             }
             None => false,
@@ -268,7 +275,7 @@ impl AppState {
             let gc_changed = domain.board.gc(now);
             let expired = domain.approvals.expire(now);
             for approval in &expired {
-                domain.board.approval_closed(&approval.session);
+                close_wait(&mut domain, &approval.session);
             }
             let next_due_ms = [domain.board.next_gc_ms(), domain.approvals.next_expiry_ms()]
                 .into_iter()
@@ -321,6 +328,14 @@ impl AppState {
 
 /// An answer is one of the option labels — or, for multi-select, a
 /// comma-separated list of them.
+/// A card of the session closed: it stops waiting on the user only with its
+/// last one (subagents ask side by side, #245).
+fn close_wait(domain: &mut Domain, session: &cortex_core::SessionKey) {
+    if !domain.approvals.waits_for(session) {
+        domain.board.approval_closed(session);
+    }
+}
+
 fn is_valid_answer(answer: &str, question: &cortex_core::approval::Question) -> bool {
     let is_label = |s: &str| question.options.iter().any(|o| o.label == s);
     if question.multi_select {
