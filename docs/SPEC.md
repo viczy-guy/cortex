@@ -389,7 +389,7 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   done at its `Stop`, as before.
 - A helper that stopped shows ✓ for 1 min, then goes. 24 helpers per
   conversation at most: the oldest done makes room; with all at work, a new
-  one is not shown, though what it does counts.
+  one is not kept.
 - The island: on the closed island (the ring look), the stickers of the
   helpers at work stick to their agent's icon, three at most, then "+N". In
   the Agents tab, under the conversation's row, "helpers", three stickers and
