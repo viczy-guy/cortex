@@ -20,6 +20,8 @@ import type { Live } from "./list";
 /** Messages read at first, and how many more each "Show the earlier ones" brings. */
 const FIRST = 30;
 const MORE = 100;
+/** Rust keeps this many messages at most (`MAX_WANTED`): past it, no more come. */
+const MOST = 10_000;
 /** Read again, while shown and it runs, at most this often. */
 const FRESH_MS = 15_000;
 
@@ -31,6 +33,8 @@ interface Open {
   /** Why the last reading failed: a code from Rust. */
   failed: string | null;
   readAt: number;
+  /** Readings asked: only the last one's answer is taken. */
+  asked: number;
   /** Once drawn: to its end (it opened), or its start (the earlier ones came). */
   scroll: "end" | "start" | null;
   /** What the last click did, in words. */
@@ -65,7 +69,7 @@ export const historyOpen = (): boolean => open !== null;
 
 /** A click on a conversation in All. */
 export function openHistory(conversation: ConversationListed, redraw: () => void): void {
-  const opened: Open = { conversation, messages: FIRST, history: null, reading: false, failed: null, readAt: 0, scroll: null, said: null, busy: false };
+  const opened: Open = { conversation, messages: FIRST, history: null, reading: false, failed: null, readAt: 0, asked: 0, scroll: null, said: null, busy: false };
   open = opened;
   focusNext = "hist back";
   void read(opened, redraw);
@@ -102,7 +106,9 @@ export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toN
   if (!history) {
     log.append(el("p", "tab-none", shown.failed ? failure(shown.failed) : t("convs.readingOne")));
   } else {
-    if (history.earlier > 0) {
+    if (history.earlier > 0 && shown.messages >= MOST) {
+      log.append(el("span", "hist-start", t("convs.notShown", history.earlier)));
+    } else if (history.earlier > 0) {
       const more = Math.min(MORE, history.earlier);
       log.append(keepFocus(button("hist-link hist-earlier", t("convs.earlier", more), () => {
         shown.messages += MORE;
@@ -147,19 +153,27 @@ export function historyDrawn(): void {
 }
 
 async function read(shown: Open, redraw: () => void): Promise<void> {
+  const asked = ++shown.asked;
   shown.reading = true;
+  let history: ConversationHistory | null = null;
+  let failed = "";
   try {
-    const history = await api.conversationHistory(shown.conversation.agent, shown.conversation.id, shown.messages);
+    history = await api.conversationHistory(shown.conversation.agent, shown.conversation.id, shown.messages);
+  } catch (error) {
+    failed = String(error);
+  }
+  // More were asked for meanwhile: that reading's answer is the one.
+  if (asked !== shown.asked) return;
+  shown.reading = false;
+  shown.readAt = Date.now();
+  if (history) {
     if (!shown.history) shown.scroll ??= "end";
     shown.history = history;
     shown.failed = null;
-  } catch (error) {
+  } else {
     // What was read before stays.
-    shown.failed = String(error);
+    shown.failed = failed;
     shown.scroll = null;
-  } finally {
-    shown.reading = false;
-    shown.readAt = Date.now();
   }
   if (open === shown) redraw();
 }

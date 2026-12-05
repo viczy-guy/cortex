@@ -3,17 +3,18 @@
 //! line, the helpers it called, what you allowed, the pull request it opened
 //! and its errors. Only the last messages are kept while the file is read,
 //! line after line: a conversation can run to hundreds of megabytes. A field
-//! new, missing or of another kind is let be; an odd line is skipped.
+//! new or missing is let be; a line, or a Codex item, of another shape is
+//! skipped.
 
 use super::{is_id, own_words, words, Agent, Pull, MAX_ID, MAX_PATH};
 use crate::github::is_github_url;
-use serde::de::{
-    self, value::MapAccessDeserializer, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor,
-};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::fmt;
-use std::marker::PhantomData;
+use std::collections::{HashMap, HashSet, VecDeque};
+
+mod codex;
+mod read;
+
+use read::{Head, Lenient, Lines, Parts, Text};
 
 /// A message, at most: the island is no reader for a book.
 pub const MAX_TEXT: usize = 4_000;
@@ -23,6 +24,9 @@ pub const MAX_WHAT: usize = 200;
 pub const MAX_ERROR: usize = 300;
 /// The last messages one reading keeps, at most.
 pub const MAX_WANTED: u32 = 10_000;
+/// Entries kept for each message wanted, at most: a long run of tools with
+/// no word between them keeps only its last ones.
+const PER_MESSAGE: usize = 50;
 
 /// One thing in the history, in the order it happened.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -160,46 +164,6 @@ impl HistoryScan {
         }
     }
 
-    /// One line of a Codex conversation's file.
-    pub fn feed_codex(&mut self, line: &[u8]) {
-        let Ok(line) = serde_json::from_slice::<CodexLine>(line) else {
-            return;
-        };
-        let Some(Lenient(Some(payload))) = line.payload else {
-            return;
-        };
-        match (
-            line.kind.as_str(),
-            payload.kind.0.as_deref().unwrap_or_default(),
-        ) {
-            ("session_meta", _) if self.folder.is_none() => {
-                self.folder = payload
-                    .cwd
-                    .0
-                    .filter(|c| !c.is_empty() && c.len() <= MAX_PATH);
-            }
-            ("event_msg", "item_completed") => {
-                if let Some(Lenient(Some(item))) = payload.item {
-                    self.codex_item(item);
-                }
-            }
-            ("event_msg", "user_message") if !self.codex_items => {
-                self.said(vec![Part::text(payload.message.0)], None);
-            }
-            ("event_msg", "agent_message") if !self.codex_items => {
-                self.answered(vec![Part::text(payload.message.0)], false);
-            }
-            ("event_msg", "error") => {
-                if let Some(text) = payload.message.0.filter(|t| !t.trim().is_empty()) {
-                    self.push(Entry::Error {
-                        text: cut(&text, MAX_TEXT),
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-
     /// Kept, letting go of the oldest message (and what came after it,
     /// until the next) past `wanted`; its index from the first ever.
     fn push(&mut self, entry: Entry) -> usize {
@@ -219,6 +183,15 @@ impl HistoryScan {
             while self.entries.front().is_some_and(|e| !is_message(e)) {
                 self.entries.pop_front();
                 self.gone += 1;
+            }
+        }
+        while self.entries.len() > self.wanted.saturating_mul(PER_MESSAGE) {
+            if let Some(gone) = self.entries.pop_front() {
+                self.gone += 1;
+                if is_message(&gone) {
+                    self.kept -= 1;
+                    self.earlier = self.earlier.saturating_add(1);
+                }
             }
         }
         self.gone + self.entries.len() - 1
@@ -302,7 +275,11 @@ impl HistoryScan {
         };
         match entry {
             Entry::Tool(tool) => {
-                tool.ok = Some(!failed);
+                // Gone on in the background (asked to, or past its time): no answer yet.
+                let later = outcome
+                    .as_ref()
+                    .is_some_and(|o| o.background_task_id.0.is_some());
+                tool.ok = (failed || !later).then_some(!failed);
                 if failed && tool.asked != Some(false) {
                     tool.error = error.filter(|e| !e.is_empty());
                 }
@@ -334,8 +311,12 @@ impl HistoryScan {
                 *ok = if failed {
                     Some(false)
                 } else {
-                    // Started in the background, it is not done yet.
-                    (outcome.status.0.as_deref() == Some("completed")).then_some(true)
+                    // Started in the background (`async_launched`), it is not done
+                    // yet; an older version says nothing of it.
+                    match outcome.status.0.as_deref() {
+                        None | Some("completed") => Some(true),
+                        Some(_) => None,
+                    }
                 };
                 *steps = outcome
                     .total_tool_use_count
@@ -383,91 +364,6 @@ impl HistoryScan {
             && self.pulls.insert(pull.url.clone())
         {
             self.push(Entry::Pull(pull));
-        }
-    }
-
-    fn codex_item(&mut self, item: CodexItem) {
-        let folder = self.folder.clone();
-        let shown = |path: Option<String>| shown_path(&path.unwrap_or_default(), folder.as_deref());
-        let done = |status: &Text| match status.0.as_deref() {
-            Some("completed") => Some(true),
-            Some("failed") => Some(false),
-            _ => None,
-        };
-        match item.kind.0.as_deref().unwrap_or_default() {
-            "UserMessage" => {
-                self.codex_items = true;
-                self.said(item.content.unwrap_or_default().0, None);
-            }
-            "AgentMessage" => {
-                self.codex_items = true;
-                self.answered(item.content.unwrap_or_default().0, false);
-            }
-            "CommandExecution" => {
-                let (did, what) = codex_command(&item, folder.as_deref());
-                let ok = done(&item.status).map(|ok| ok && item.exit_code.unwrap_or(0) == 0);
-                let error = (ok == Some(false)).then(|| {
-                    let output = item.aggregated_output.map(|h| h.0).unwrap_or_default();
-                    let code = item
-                        .exit_code
-                        .map(|c| format!("Exit code {c}\n"))
-                        .unwrap_or_default();
-                    error_words(&format!("{code}{output}"))
-                });
-                self.push(tool(did, what, ok, error));
-            }
-            "FileChange" => {
-                let ok = done(&item.status);
-                for (path, change) in item.changes.unwrap_or_default() {
-                    let change = change.0.unwrap_or_default();
-                    let (did, added, removed) = match change.kind.0.as_deref() {
-                        Some("add") => (Did::Created, change.content.0, 0),
-                        Some("delete") => (Did::Deleted, 0, 0),
-                        _ => {
-                            let diff = change.unified_diff.0.unwrap_or_default();
-                            let (added, removed) = diff_counts(&diff);
-                            (Did::Edited, added, removed)
-                        }
-                    };
-                    let mut entry = tool(did, shown(Some(path)), ok, None);
-                    if let Entry::Tool(tool) = &mut entry {
-                        (tool.added, tool.removed) = (added, removed);
-                    }
-                    self.push(entry);
-                }
-            }
-            "McpToolCall" => {
-                let failed = item
-                    .result
-                    .and_then(|r| r.0)
-                    .and_then(|r| r.is_error)
-                    .unwrap_or(false);
-                let ok = done(&item.status).map(|ok| ok && !failed);
-                let name = [item.server.0, item.tool.0]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(".");
-                self.push(tool(Did::Used, words(&name, MAX_WHAT), ok, None));
-            }
-            "WebSearch" => {
-                let query = item.query.0.unwrap_or_default();
-                self.push(tool(Did::Searched, first_line(&query), Some(true), None));
-            }
-            "Extension" => {
-                let action = item.action.and_then(|a| a.0).unwrap_or_default();
-                let (did, what) = match (action.kind.0.as_deref(), action.url.0, action.query.0) {
-                    (Some("open_page"), Some(url), _) => (Did::Fetched, url),
-                    (_, _, Some(query)) => (Did::Searched, query),
-                    (_, Some(url), _) => (Did::Fetched, url),
-                    _ => return,
-                };
-                self.push(tool(did, first_line(&what), Some(true), None));
-            }
-            "ImageView" => {
-                self.push(tool(Did::Read, shown(item.path.0), Some(true), None));
-            }
-            _ => {}
         }
     }
 }
@@ -520,39 +416,6 @@ fn claude_tool(name: &str, input: Input, folder: Option<&str>) -> Entry {
     tool(did, what, None, None)
 }
 
-/// A Codex command: read or searched when that is all it did, else its
-/// script (the shell's `-lc` taken off).
-fn codex_command(item: &CodexItem, folder: Option<&str>) -> (Did, String) {
-    let parsed: Vec<&Parsed> = item
-        .parsed_cmd
-        .iter()
-        .flatten()
-        .filter_map(|p| p.0.as_ref())
-        .collect();
-    if let [one] = parsed.as_slice() {
-        let text = |t: &Text| t.0.clone().filter(|t| !t.is_empty());
-        match one.kind.0.as_deref() {
-            Some("read") => {
-                if let Some(path) = text(&one.path).or_else(|| text(&one.name)) {
-                    return (Did::Read, shown_path(&path, folder));
-                }
-            }
-            Some("search") => {
-                if let Some(query) = text(&one.query).or_else(|| text(&one.cmd)) {
-                    return (Did::Searched, first_line(&query));
-                }
-            }
-            _ => {}
-        }
-    }
-    let argv = item.command.as_deref().unwrap_or_default();
-    let script = match argv {
-        [_, flag, script] if flag == "-lc" || flag == "-c" => script.clone(),
-        _ => argv.join(" "),
-    };
-    (Did::Ran, first_line(&script))
-}
-
 /// What continues the conversation from a terminal, as "Copy the command"
 /// gives it: its folder quoted for the shell (PowerShell on Windows).
 /// `None` for an id that could pass for an option.
@@ -575,7 +438,8 @@ pub fn resume_command(agent: Agent, folder: &str, id: &str, windows: bool) -> Op
                 quoted.push(c);
             }
         }
-        format!("Set-Location -LiteralPath '{quoted}'; {run}")
+        // Stopped there when the folder is gone: never the agent elsewhere.
+        format!("Set-Location -LiteralPath '{quoted}' -ErrorAction Stop; {run}")
     } else {
         format!("cd '{}' && {run}", folder.replace('\'', r"'\''"))
     })
@@ -639,18 +503,6 @@ fn error_words(text: &str) -> String {
         .take(3)
         .collect();
     words(&lines.join(" · "), MAX_ERROR)
-}
-
-fn diff_counts(diff: &str) -> (u32, u32) {
-    diff.lines().fold((0u32, 0u32), |(a, r), line| {
-        if line.starts_with('+') && !line.starts_with("+++") {
-            (a.saturating_add(1), r)
-        } else if line.starts_with('-') && !line.starts_with("---") {
-            (a, r.saturating_add(1))
-        } else {
-            (a, r)
-        }
-    })
 }
 
 #[derive(Deserialize)]
@@ -754,6 +606,9 @@ struct Outcome {
     status: Text,
     #[serde(default)]
     total_tool_use_count: Option<u64>,
+    /// A command gone on in the background: it has no answer yet.
+    #[serde(default)]
+    background_task_id: Text,
 }
 
 #[derive(Deserialize)]
@@ -781,724 +636,5 @@ struct Attachment {
     prompt: Option<Parts>,
 }
 
-#[derive(Deserialize)]
-struct CodexLine {
-    #[serde(rename = "type", default)]
-    kind: String,
-    #[serde(default)]
-    payload: Option<Lenient<CodexPayload>>,
-}
-
-#[derive(Default, Deserialize)]
-struct CodexPayload {
-    #[serde(rename = "type", default)]
-    kind: Text,
-    #[serde(default)]
-    cwd: Text,
-    #[serde(default)]
-    message: Text,
-    #[serde(default)]
-    item: Option<Lenient<CodexItem>>,
-}
-
-#[derive(Default, Deserialize)]
-struct CodexItem {
-    #[serde(rename = "type", default)]
-    kind: Text,
-    #[serde(default)]
-    content: Option<Parts>,
-    #[serde(default)]
-    command: Option<Vec<String>>,
-    #[serde(default)]
-    parsed_cmd: Option<Vec<Lenient<Parsed>>>,
-    #[serde(default)]
-    status: Text,
-    #[serde(default)]
-    exit_code: Option<i64>,
-    #[serde(default)]
-    aggregated_output: Option<Head>,
-    #[serde(default)]
-    changes: Option<BTreeMap<String, Lenient<Change>>>,
-    #[serde(default)]
-    server: Text,
-    #[serde(default)]
-    tool: Text,
-    #[serde(default)]
-    result: Option<Lenient<McpResult>>,
-    #[serde(default)]
-    query: Text,
-    #[serde(default)]
-    action: Option<Lenient<Action>>,
-    #[serde(default)]
-    path: Text,
-}
-
-#[derive(Default, Deserialize)]
-struct Parsed {
-    #[serde(rename = "type", default)]
-    kind: Text,
-    #[serde(default)]
-    cmd: Text,
-    #[serde(default)]
-    name: Text,
-    #[serde(default)]
-    path: Text,
-    #[serde(default)]
-    query: Text,
-}
-
-#[derive(Default, Deserialize)]
-struct Change {
-    #[serde(rename = "type", default)]
-    kind: Text,
-    #[serde(default)]
-    unified_diff: Text,
-    #[serde(default)]
-    content: Lines,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct McpResult {
-    #[serde(default)]
-    is_error: Option<bool>,
-}
-
-#[derive(Default, Deserialize)]
-struct Action {
-    #[serde(rename = "type", default)]
-    kind: Text,
-    #[serde(default)]
-    query: Text,
-    #[serde(default)]
-    url: Text,
-}
-
-/// Everything else a visitor below meets: nothing, read through.
-macro_rules! nothing_else {
-    ($value:expr) => {
-        fn visit_bool<E: de::Error>(self, _: bool) -> Result<Self::Value, E> {
-            Ok($value)
-        }
-        fn visit_i64<E: de::Error>(self, _: i64) -> Result<Self::Value, E> {
-            Ok($value)
-        }
-        fn visit_u64<E: de::Error>(self, _: u64) -> Result<Self::Value, E> {
-            Ok($value)
-        }
-        fn visit_f64<E: de::Error>(self, _: f64) -> Result<Self::Value, E> {
-            Ok($value)
-        }
-        fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-            Ok($value)
-        }
-        fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
-            Ok($value)
-        }
-    };
-}
-
-fn drain_seq<'de, A: SeqAccess<'de>>(mut seq: A) -> Result<(), A::Error> {
-    while seq.next_element::<IgnoredAny>()?.is_some() {}
-    Ok(())
-}
-
-fn drain_map<'de, A: MapAccess<'de>>(mut map: A) -> Result<(), A::Error> {
-    while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-    Ok(())
-}
-
-/// An object read as `T`; anything else (Claude Code writes some answers as
-/// plain text) as nothing.
-struct Lenient<T>(Option<T>);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Lenient<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Read<T>(PhantomData<T>);
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for Read<T> {
-            type Value = Lenient<T>;
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("anything")
-            }
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Lenient<T>, A::Error> {
-                T::deserialize(MapAccessDeserializer::new(map)).map(|t| Lenient(Some(t)))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Lenient<T>, A::Error> {
-                drain_seq(seq).map(|()| Lenient(None))
-            }
-            fn visit_str<E: de::Error>(self, _: &str) -> Result<Lenient<T>, E> {
-                Ok(Lenient(None))
-            }
-            nothing_else!(Lenient(None));
-        }
-        deserializer.deserialize_any(Read(PhantomData))
-    }
-}
-
-/// A text; anything else, nothing.
-#[derive(Default)]
-struct Text(Option<String>);
-
-impl<'de> Deserialize<'de> for Text {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Read;
-        impl<'de> Visitor<'de> for Read {
-            type Value = Text;
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("a text")
-            }
-            fn visit_str<E: de::Error>(self, text: &str) -> Result<Text, E> {
-                Ok(Text(Some(text.to_owned())))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Text, A::Error> {
-                drain_seq(seq).map(|()| Text(None))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Text, A::Error> {
-                drain_map(map).map(|()| Text(None))
-            }
-            nothing_else!(Text(None));
-        }
-        deserializer.deserialize_any(Read)
-    }
-}
-
-/// How many lines a text has; anything else, none. Never held: a file
-/// written whole can be megabytes.
-#[derive(Default)]
-struct Lines(u32);
-
-impl<'de> Deserialize<'de> for Lines {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Read;
-        impl<'de> Visitor<'de> for Read {
-            type Value = Lines;
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("a text")
-            }
-            fn visit_str<E: de::Error>(self, text: &str) -> Result<Lines, E> {
-                Ok(Lines(
-                    u32::try_from(text.lines().count()).unwrap_or(u32::MAX),
-                ))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Lines, A::Error> {
-                drain_seq(seq).map(|()| Lines(0))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Lines, A::Error> {
-                drain_map(map).map(|()| Lines(0))
-            }
-            nothing_else!(Lines(0));
-        }
-        deserializer.deserialize_any(Read)
-    }
-}
-
-/// A tool's answer, its beginning only: an output can be megabytes. Plain
-/// text, or the first text among its parts.
-#[derive(Default)]
-struct Head(String);
-
-/// The most of an answer kept, in characters: its first lines are shown.
-const HEAD: usize = 4 * MAX_ERROR;
-
-#[derive(Deserialize)]
-struct HeadPart {
-    #[serde(default)]
-    text: Option<Head>,
-}
-
-impl<'de> Deserialize<'de> for Head {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Read;
-        impl<'de> Visitor<'de> for Read {
-            type Value = Head;
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("a text or its parts")
-            }
-            fn visit_str<E: de::Error>(self, text: &str) -> Result<Head, E> {
-                Ok(Head(text.chars().take(HEAD).collect()))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Head, A::Error> {
-                let mut head = Head::default();
-                while let Some(part) = seq.next_element::<Lenient<HeadPart>>()? {
-                    if head.0.trim().is_empty() {
-                        if let Some(text) = part.0.and_then(|p| p.text) {
-                            head = text;
-                        }
-                    }
-                }
-                Ok(head)
-            }
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Head, A::Error> {
-                drain_map(map).map(|()| Head::default())
-            }
-            nothing_else!(Head::default());
-        }
-        deserializer.deserialize_any(Read)
-    }
-}
-
-/// A message's content: plain text, or its parts.
-#[derive(Default)]
-struct Parts(Vec<Part>);
-
-impl<'de> Deserialize<'de> for Parts {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Read;
-        impl<'de> Visitor<'de> for Read {
-            type Value = Parts;
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("a text or its parts")
-            }
-            fn visit_str<E: de::Error>(self, text: &str) -> Result<Parts, E> {
-                Ok(Parts(vec![Part::text(Some(text.to_owned()))]))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Parts, A::Error> {
-                let mut parts = Vec::new();
-                while let Some(part) = seq.next_element::<Lenient<Part>>()? {
-                    parts.extend(part.0);
-                }
-                Ok(Parts(parts))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Parts, A::Error> {
-                drain_map(map).map(|()| Parts::default())
-            }
-            nothing_else!(Parts::default());
-        }
-        deserializer.deserialize_any(Read)
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::{json, Value};
-
-    const FOLDER: &str = "/home/ana/loja";
-
-    fn claude(wanted: u32, lines: &[Value]) -> History {
-        let mut scan = HistoryScan::new(wanted);
-        for line in lines {
-            scan.feed_claude(line.to_string().as_bytes());
-        }
-        scan.history()
-    }
-
-    fn codex(lines: &[Value]) -> History {
-        let mut scan = HistoryScan::new(30);
-        for line in lines {
-            scan.feed_codex(line.to_string().as_bytes());
-        }
-        scan.history()
-    }
-
-    fn you(content: Value) -> Value {
-        json!({"type": "user", "cwd": FOLDER, "message": {"role": "user", "content": content}})
-    }
-
-    fn it(content: Value) -> Value {
-        json!({"type": "assistant", "cwd": FOLDER, "message": {"role": "assistant", "content": content}})
-    }
-
-    fn call(id: &str, name: &str, input: Value) -> Value {
-        it(json!([{"type": "tool_use", "id": id, "name": name, "input": input}]))
-    }
-
-    fn answer(id: &str, error: bool, text: &str, outcome: Value) -> Value {
-        let mut line = you(
-            json!([{"type": "tool_result", "tool_use_id": id, "is_error": error, "content": text}]),
-        );
-        line["toolUseResult"] = outcome;
-        line
-    }
-
-    fn ran(did: Did, what: &str, ok: Option<bool>) -> Entry {
-        tool(did, what.into(), ok, None)
-    }
-
-    fn agent(text: &str) -> Entry {
-        Entry::Agent { text: text.into() }
-    }
-
-    fn said(text: &str) -> Entry {
-        Entry::You {
-            text: text.into(),
-            image: false,
-        }
-    }
-
-    #[test]
-    fn a_claude_history_shows_your_words_its_answers_and_each_tool_on_a_line() {
-        let history = claude(
-            30,
-            &[
-                you(json!([
-                    {"type": "text", "text": "<ide_opened_file>The user opened cart.ts</ide_opened_file>"},
-                    {"type": "text", "text": "Fix the shipping test"}
-                ])),
-                it(
-                    json!([{"type": "thinking", "thinking": "…"}, {"type": "text", "text": "Looking."}]),
-                ),
-                call(
-                    "t1",
-                    "Read",
-                    json!({"file_path": format!("{FOLDER}/src/cart.ts")}),
-                ),
-                answer(
-                    "t1",
-                    false,
-                    "1 export…",
-                    json!({"type": "text", "file": {}}),
-                ),
-                call(
-                    "t2",
-                    "Bash",
-                    json!({"command": "npm test\nnpm run lint", "description": "Run"}),
-                ),
-                answer(
-                    "t2",
-                    true,
-                    "Exit code 1\n\nFAIL cart.spec.ts\n  expected 0\n  more",
-                    json!("Error: Exit code 1"),
-                ),
-                call(
-                    "t3",
-                    "Edit",
-                    json!({"file_path": format!("{FOLDER}/src/cart.ts"), "old_string": "a", "new_string": "b"}),
-                ),
-                answer(
-                    "t3",
-                    false,
-                    "ok",
-                    json!({"filePath": "x", "originalFile": "big", "structuredPatch": [
-                        {"oldStart": 1, "lines": [" a", "-b", "+c", "+d", "\\ No newline"]}
-                    ]}),
-                ),
-                call(
-                    "t4",
-                    "Write",
-                    json!({"file_path": "/tmp/notes.md", "content": "a\nb\nc"}),
-                ),
-                answer(
-                    "t4",
-                    false,
-                    "ok",
-                    json!({"type": "create", "content": "a\nb\nc", "structuredPatch": []}),
-                ),
-                call("t5", "mcp__jira__search", json!({"query": 42})),
-                json!({"type": "assistant", "isApiErrorMessage": true, "message": {"content": [{"type": "text", "text": "API Error: 529 overloaded"}]}}),
-                it(json!([{"type": "text", "text": "  Fixed:\n\tthe zone\u{7} table.  "}])),
-            ],
-        );
-        let edited = Tool {
-            added: 2,
-            removed: 1,
-            ..match ran(Did::Edited, "src/cart.ts", Some(true)) {
-                Entry::Tool(t) => t,
-                _ => unreachable!(),
-            }
-        };
-        let created = Tool {
-            added: 3,
-            ..match ran(Did::Created, "/tmp/notes.md", Some(true)) {
-                Entry::Tool(t) => t,
-                _ => unreachable!(),
-            }
-        };
-        assert_eq!(
-            history.entries,
-            vec![
-                said("Fix the shipping test"),
-                agent("Looking."),
-                ran(Did::Read, "src/cart.ts", Some(true)),
-                tool(
-                    Did::Ran,
-                    "npm test …".into(),
-                    Some(false),
-                    Some("Exit code 1 · FAIL cart.spec.ts · expected 0".into())
-                ),
-                Entry::Tool(edited),
-                Entry::Tool(created),
-                ran(Did::Used, "mcp__jira__search", None),
-                Entry::Error {
-                    text: "API Error: 529 overloaded".into()
-                },
-                agent("Fixed:\n\tthe zone table."),
-            ]
-        );
-        assert_eq!(history.earlier, 0);
-    }
-
-    #[test]
-    fn what_you_allowed_on_its_card_and_what_you_wrote_while_it_worked_are_shown() {
-        let decision = |id: &str, decision: &str, event: &str| json!({"type": "attachment", "attachment": {"type": "hook_permission_decision", "decision": decision, "toolUseID": id, "hookEvent": event}});
-        let queued = |mode: &str, meta: bool, prompt: &str| json!({"type": "attachment", "attachment": {"type": "queued_command", "commandMode": mode, "isMeta": meta, "prompt": prompt}});
-        let history = claude(
-            30,
-            &[
-                you(json!("Clean the build")),
-                call("a", "Bash", json!({"command": "rm -rf dist"})),
-                decision("a", "allow", "PermissionRequest"),
-                answer("a", false, "", json!({"stdout": "", "stderr": ""})),
-                call("b", "Bash", json!({"command": "rm -rf /"})),
-                answer(
-                    "b",
-                    true,
-                    "Permission to use Bash has been denied.",
-                    json!("Error"),
-                ),
-                decision("b", "deny", "PermissionRequest"),
-                call("c", "Bash", json!({"command": "ls"})),
-                decision("c", "allow", "PreToolUse"),
-                queued("prompt", false, "Also the cache"),
-                queued("prompt", true, "<system-reminder>x</system-reminder>"),
-                queued(
-                    "task-notification",
-                    false,
-                    "<task-notification>done</task-notification>",
-                ),
-            ],
-        );
-        let asked = |entry: Entry, asked: Option<bool>| match entry {
-            Entry::Tool(tool) => Entry::Tool(Tool { asked, ..tool }),
-            other => other,
-        };
-        assert_eq!(
-            history.entries,
-            vec![
-                said("Clean the build"),
-                asked(ran(Did::Ran, "rm -rf dist", Some(true)), Some(true)),
-                // Refused: no failure line of its own.
-                asked(ran(Did::Ran, "rm -rf /", Some(false)), Some(false)),
-                // Another hook's say is not yours.
-                ran(Did::Ran, "ls", None),
-                said("Also the cache"),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_helper_is_one_block_with_what_it_was_asked_and_its_steps() {
-        let history = claude(
-            30,
-            &[
-                you(json!("Audit both accounts")),
-                call(
-                    "h1",
-                    "Agent",
-                    json!({"subagent_type": "Explore", "description": "Find the network module", "prompt": "long"}),
-                ),
-                answer(
-                    "h1",
-                    false,
-                    "found",
-                    json!({"status": "completed", "agentId": "a1", "totalToolUseCount": 7, "content": [{"type": "text", "text": "x"}]}),
-                ),
-                call(
-                    "h2",
-                    "Task",
-                    json!({"description": "Watch the build", "run_in_background": true}),
-                ),
-                answer(
-                    "h2",
-                    false,
-                    "launched",
-                    json!({"status": "async_launched", "agentId": "a2"}),
-                ),
-                // Its own lines, from older versions: its block says them.
-                json!({"type": "assistant", "isSidechain": true, "message": {"content": [{"type": "text", "text": "helper words"}]}}),
-            ],
-        );
-        assert_eq!(
-            history.entries,
-            vec![
-                said("Audit both accounts"),
-                Entry::Helper {
-                    name: "Explore".into(),
-                    ask: "Find the network module".into(),
-                    steps: Some(7),
-                    ok: Some(true)
-                },
-                Entry::Helper {
-                    name: "general-purpose".into(),
-                    ask: "Watch the build".into(),
-                    steps: None,
-                    ok: None
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn only_the_last_messages_are_kept_and_the_earlier_ones_counted() {
-        let mut lines = Vec::new();
-        for n in 1..=4 {
-            lines.push(you(json!(format!("ask {n}"))));
-            lines.push(call(
-                &format!("t{n}"),
-                "Bash",
-                json!({"command": format!("step {n}")}),
-            ));
-            lines.push(it(json!([{"type": "text", "text": format!("done {n}")}])));
-        }
-        // An answer to a tool let go: nothing to mark.
-        lines.push(answer("t1", false, "late", json!({})));
-        lines.push(answer("t4", false, "ok", json!({})));
-        let history = claude(3, &lines);
-        assert_eq!(
-            history.entries,
-            vec![
-                agent("done 3"),
-                said("ask 4"),
-                ran(Did::Ran, "step 4", Some(true)),
-                agent("done 4"),
-            ]
-        );
-        assert_eq!(history.earlier, 5);
-        // All of it, when it fits.
-        let all = claude(100, &lines);
-        assert_eq!((all.entries.len(), all.earlier), (12, 0));
-    }
-
-    #[test]
-    fn the_pull_request_shows_once_and_odd_lines_are_skipped() {
-        let link = json!({"type": "pr-link", "prNumber": 252, "prRepository": "ana/loja", "prUrl": "https://github.com/ana/loja/pull/252"});
-        let mut scan = HistoryScan::new(30);
-        for line in [
-            b"{not json".to_vec(),
-            b"[1, 2]".to_vec(),
-            json!({"type": "user", "message": {"content": {"odd": true}}}).to_string().into_bytes(),
-            json!({"type": "assistant", "message": {"content": [7, "x", {"type": "text", "text": "Opened."}]}}).to_string().into_bytes(),
-            link.to_string().into_bytes(),
-            link.to_string().into_bytes(),
-            json!({"type": "pr-link", "prNumber": 1, "prRepository": "x/y", "prUrl": "https://evil.example/pull/1"}).to_string().into_bytes(),
-            json!({"type": "attachment", "attachment": "plain"}).to_string().into_bytes(),
-        ] {
-            scan.feed_claude(&line);
-        }
-        assert_eq!(
-            scan.history().entries,
-            vec![
-                agent("Opened."),
-                Entry::Pull(Pull {
-                    repo: "ana/loja".into(),
-                    number: 252,
-                    url: "https://github.com/ana/loja/pull/252".into()
-                }),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_codex_history_folds_its_commands_and_file_changes() {
-        let item = |item: Value| json!({"type": "event_msg", "payload": {"type": "item_completed", "item": item}});
-        let history = codex(&[
-            json!({"type": "session_meta", "payload": {"id": "019a", "cwd": FOLDER}}),
-            item(
-                json!({"type": "UserMessage", "content": [{"type": "text", "text": "Why does the build fail?", "text_elements": []}, {"type": "local_image", "path": "/tmp/a.png"}]}),
-            ),
-            item(
-                json!({"type": "AgentMessage", "phase": "commentary", "content": [{"type": "Text", "text": "Reading."}]}),
-            ),
-            item(
-                json!({"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "sed -n 1,80p src/app.ts"], "parsed_cmd": [{"type": "read", "cmd": "sed", "name": "app.ts", "path": format!("{FOLDER}/src/app.ts")}], "status": "completed", "exit_code": 0, "aggregated_output": "…"}),
-            ),
-            item(
-                json!({"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "npm run build"], "parsed_cmd": [{"type": "unknown", "cmd": "npm run build"}], "status": "failed", "exit_code": 2, "aggregated_output": "\nerror TS2304: Cannot find name 'x'.\n"}),
-            ),
-            item(
-                json!({"type": "FileChange", "status": "completed", "changes": {
-                    format!("{FOLDER}/src/app.ts"): {"type": "update", "unified_diff": "--- a\n+++ b\n@@\n-old\n+new\n+more\n", "move_path": null},
-                    format!("{FOLDER}/src/new.ts"): {"type": "add", "content": "a\nb"},
-                    format!("{FOLDER}/src/old.ts"): {"type": "delete", "content": "gone"}
-                }}),
-            ),
-            item(
-                json!({"type": "McpToolCall", "server": "jira", "tool": "search", "status": "completed", "result": {"content": [], "isError": true}}),
-            ),
-            item(
-                json!({"type": "Extension", "kind": "web.search", "action": {"type": "search", "query": "ts2304", "queries": ["ts2304"]}}),
-            ),
-            item(json!({"type": "Reasoning", "summary_text": ["thinking"]})),
-            item(
-                json!({"type": "AgentMessage", "phase": "final_answer", "content": [{"type": "Text", "text": "Fixed the import."}]}),
-            ),
-            // An older version's events, once the items came: not again.
-            json!({"type": "event_msg", "payload": {"type": "agent_message", "message": "Fixed the import."}}),
-        ]);
-        let counted = |entry: Entry, added: u32, removed: u32| match entry {
-            Entry::Tool(tool) => Entry::Tool(Tool {
-                added,
-                removed,
-                ..tool
-            }),
-            other => other,
-        };
-        assert_eq!(
-            history.entries,
-            vec![
-                Entry::You {
-                    text: "Why does the build fail?".into(),
-                    image: true
-                },
-                agent("Reading."),
-                ran(Did::Read, "src/app.ts", Some(true)),
-                tool(
-                    Did::Ran,
-                    "npm run build".into(),
-                    Some(false),
-                    Some("Exit code 2 · error TS2304: Cannot find name 'x'.".into())
-                ),
-                counted(ran(Did::Edited, "src/app.ts", Some(true)), 2, 1),
-                counted(ran(Did::Created, "src/new.ts", Some(true)), 2, 0),
-                ran(Did::Deleted, "src/old.ts", Some(true)),
-                ran(Did::Used, "jira.search", Some(false)),
-                ran(Did::Searched, "ts2304", Some(true)),
-                agent("Fixed the import."),
-            ]
-        );
-        // An older version's file: its messages as events.
-        let older = codex(&[
-            json!({"type": "event_msg", "payload": {"type": "user_message", "message": "Hello"}}),
-            json!({"type": "event_msg", "payload": {"type": "agent_message", "message": "Hi."}}),
-            json!({"type": "event_msg", "payload": {"type": "error", "message": "stream disconnected"}}),
-        ]);
-        assert_eq!(
-            older.entries,
-            vec![
-                said("Hello"),
-                agent("Hi."),
-                Entry::Error {
-                    text: "stream disconnected".into()
-                }
-            ]
-        );
-    }
-
-    #[test]
-    fn the_resume_command_quotes_the_folder_for_the_shell_and_never_passes_an_option() {
-        let id = "0b3a6f2e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
-        assert_eq!(
-            resume_command(Agent::Claude, "/home/ana/it's $(here)", id, false).as_deref(),
-            Some(
-                r"cd '/home/ana/it'\''s $(here)' && claude --resume 0b3a6f2e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
-            )
-        );
-        assert_eq!(
-            resume_command(Agent::Codex, "C:\\Users\\ana\\it’s [x]", "019a", true).as_deref(),
-            Some("Set-Location -LiteralPath 'C:\\Users\\ana\\it’’s [x]'; codex resume 019a")
-        );
-        assert_eq!(
-            resume_command(Agent::Codex, "", "019a", false).as_deref(),
-            Some("codex resume 019a")
-        );
-        for bad in ["--dangerously-skip-permissions", "-r", "", "a b", "a;b"] {
-            assert_eq!(resume_args(Agent::Claude, bad), None, "{bad}");
-            assert_eq!(
-                resume_command(Agent::Claude, "/x", bad, false),
-                None,
-                "{bad}"
-            );
-        }
-        assert_eq!(resume_args(Agent::Codex, "019a"), Some(["resume", "019a"]));
-    }
-}
+mod tests;

@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::SystemTime;
 use tauri::{AppHandle, Manager};
@@ -165,8 +166,12 @@ pub async fn conversation_history(
 pub async fn conversation_folder(app: AppHandle, agent: Agent, id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (_, folder) = found(&files(&app), agent, &id).ok_or(GONE)?;
-        let path = openable(Path::new(&folder)).ok_or(NO_FOLDER)?;
-        crate::github::open_in_browser(&path.to_string_lossy())
+        // As the system resolves it (Windows' plain `C:\…`), and a folder still.
+        let folder = crate::requests::folder_of(&folder).map_err(|_| NO_FOLDER)?;
+        if reveals(Path::new(&folder)) {
+            return reveal(&folder);
+        }
+        crate::github::open_in_browser(&folder)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -180,12 +185,18 @@ pub(crate) struct Resume {
 }
 
 pub(crate) fn resume(app: &AppHandle, agent: Agent, id: &str) -> Result<Resume, String> {
-    resumed(&files(app), agent, id)
+    // Looked at on disk after the list is let go: a folder can be slow to answer.
+    let found = found(&files(app), agent, id);
+    resumed(found, agent, id)
 }
 
-fn resumed(files: &Files, agent: Agent, id: &str) -> Result<Resume, String> {
+fn resumed(found: Option<(PathBuf, String)>, agent: Agent, id: &str) -> Result<Resume, String> {
     let args = resume_args(agent, id).ok_or(GONE)?.map(str::to_owned);
-    let (_, folder) = found(files, agent, id).ok_or(GONE)?;
+    let (file, folder) = found.ok_or(GONE)?;
+    // Deleted since the list was read: its agent would not find it either.
+    if !file.is_file() {
+        return Err(GONE.into());
+    }
     // As it ran there: the agent finds its conversation by that folder.
     let folder = PathBuf::from(folder);
     if !(folder.is_absolute() && folder.is_dir()) {
@@ -220,17 +231,26 @@ fn found(files: &Files, agent: Agent, id: &str) -> Option<(PathBuf, String)> {
     }
 }
 
-/// A folder as the system opens it: one that exists, as it really is, and
-/// never an app (macOS would start it).
-fn openable(folder: &Path) -> Option<PathBuf> {
-    if !folder.is_absolute() {
-        return None;
-    }
-    let real = std::fs::canonicalize(folder).ok()?;
-    let app = real
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"));
-    (real.is_dir() && !app).then_some(real)
+/// A folder shown in the folder it is in, not opened: on macOS one with an
+/// extension may be a package (an app, an installer, a settings pane) that
+/// opening would start.
+fn reveals(folder: &Path) -> bool {
+    cfg!(target_os = "macos") && folder.extension().is_some()
+}
+
+/// Finder shows it selected in the folder it is in (`open -R`).
+fn reveal(folder: &str) -> Result<(), String> {
+    let mut child = std::process::Command::new("open")
+        .args(["-R", folder])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 /// `CLAUDE_CONFIG_DIR`, else `~/.claude`.
@@ -553,33 +573,22 @@ mod tests {
         // Only by an id it read, of that agent: never a path.
         assert!(found(&files, Agent::Codex, ID).is_none());
         assert!(found(&files, Agent::Claude, "../../etc/passwd").is_none());
-        let resume = resumed(&files, Agent::Claude, ID).unwrap();
+        let goes_on = |id: &str| resumed(found(&files, Agent::Claude, id), Agent::Claude, id);
+        let resume = goes_on(ID).unwrap();
         assert_eq!(resume.args, ["--resume".to_owned(), ID.to_owned()]);
         assert_eq!(resume.folder, folder);
-        assert_eq!(
-            resumed(&files, Agent::Claude, moved).err().as_deref(),
-            Some(NO_FOLDER)
-        );
-        assert_eq!(
-            resumed(&files, Agent::Claude, "4ef0-never-read")
-                .err()
-                .as_deref(),
-            Some(GONE)
-        );
+        assert_eq!(goes_on(moved).err().as_deref(), Some(NO_FOLDER));
+        assert_eq!(goes_on("4ef0-never-read").err().as_deref(), Some(GONE));
+        // Deleted since the list was read.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(goes_on(ID).err().as_deref(), Some(GONE));
 
-        // A folder is shown as it really is, and never an app.
-        assert_eq!(openable(&folder), std::fs::canonicalize(&folder).ok());
-        assert_eq!(openable(Path::new("loja")), None);
-        assert_eq!(openable(&file), None);
-        let app = home.join("Tool.app");
-        std::fs::create_dir_all(&app).unwrap();
-        assert_eq!(openable(&app), None);
-        #[cfg(unix)]
-        {
-            let plain = home.join("plain");
-            std::os::unix::fs::symlink(&app, &plain).unwrap();
-            assert_eq!(openable(&plain), None);
-        }
+        // On macOS a folder that may be a package is shown where it is, never opened.
+        assert_eq!(
+            reveals(Path::new("/Users/ana/Tools/Screen.saver")),
+            cfg!(target_os = "macos")
+        );
+        assert!(!reveals(&folder));
         let _ = std::fs::remove_dir_all(&home);
     }
 

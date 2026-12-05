@@ -698,6 +698,7 @@ export const pt: Messages = {
   "convs.emptyOne": "Nada para mostrar nela.",
   "convs.start": "Começo da conversa",
   "convs.earlier": (n: number) => (n === 1 ? "Ver a anterior" : `Ver as ${n} anteriores`),
+  "convs.notShown": (n: number) => (n === 1 ? "1 mensagem anterior não aparece" : `${n} mensagens anteriores não aparecem`),
   "convs.you": "Você",
   "convs.image": "(uma imagem)",
   "convs.did.ran": "Rodou",

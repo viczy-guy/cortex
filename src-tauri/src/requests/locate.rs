@@ -4,7 +4,7 @@
 use super::*;
 
 /// An absolute path to an existing folder, as the system resolves it.
-pub(super) fn folder_of(raw: &str) -> Result<String, String> {
+pub(crate) fn folder_of(raw: &str) -> Result<String, String> {
     let path = Path::new(raw);
     if raw.is_empty() || raw.contains('\0') || !path.is_absolute() {
         return Err(INVALID.into());

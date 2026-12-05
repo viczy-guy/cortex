@@ -705,6 +705,7 @@ export const en = {
   "convs.emptyOne": "Nothing to show in it.",
   "convs.start": "Start of the conversation",
   "convs.earlier": (n: number) => (n === 1 ? "Show the earlier one" : `Show the ${n} earlier ones`),
+  "convs.notShown": (n: number) => `${many(n, "earlier message", "earlier messages")} not shown`,
   "convs.you": "You",
   "convs.image": "(a picture)",
   "convs.did.ran": "Ran",
