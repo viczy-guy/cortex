@@ -239,7 +239,9 @@ impl Session {
     fn apply_helper(&mut self, ev: &HookEvent, of: &HelperRef, now_ms: u64) -> Option<bool> {
         // Past its stop, Claude Code named every helper still at work: the late
         // event of one it swept, its start or a notification too, is not news.
-        if self.stopped && !self.helpers.iter().any(|h| h.id == of.id) {
+        // A full list may have left out one it named: then every event counts.
+        let known = self.helpers.iter().any(|h| h.id == of.id);
+        if self.stopped && !known && self.helpers.len() < MAX_HELPERS {
             return Some(false);
         }
         match self.state {
@@ -259,12 +261,16 @@ impl Session {
             _ => {}
         }
         match &ev.kind {
+            // One first seen asking (Ferlo opened since) is at work too: the
+            // others' end does not take the conversation past its wait.
             EventKind::PreToolUse if ev.is_question() => {
                 self.waiting_for = Some(of.id.clone());
+                self.helper(of, false, now_ms);
                 None
             }
             EventKind::Notification => {
                 self.waiting_for = Some(of.id.clone());
+                self.helper(of, false, now_ms);
                 None
             }
             EventKind::PermissionRequest => {
@@ -1171,6 +1177,39 @@ mod tests {
         assert_eq!(board.snapshot()[0].state, SessionState::Working);
         on(&mut board, 5, "SubagentStop", Some(("h2", "Plan")), "");
         assert_eq!(board.snapshot()[0].state, SessionState::Finished);
+    }
+
+    #[test]
+    fn a_helper_the_full_list_left_out_still_counts_past_the_stop() {
+        let mut board = SessionBoard::new();
+        let ids: Vec<String> = (0..=MAX_HELPERS).map(|i| format!("h{i}")).collect();
+        for id in &ids {
+            on(&mut board, 1, "SubagentStart", Some((id, "Explore")), "");
+        }
+        let tasks: Vec<String> = ids
+            .iter()
+            .map(|id| format!(r#"{{"id":"{id}","type":"subagent"}}"#))
+            .collect();
+        let listed = format!(r#","background_tasks":[{}]"#, tasks.join(","));
+        on(&mut board, 2, "Stop", None, &listed);
+        assert_eq!(board.snapshot()[0].helpers.len(), MAX_HELPERS);
+        let last = Some((ids[MAX_HELPERS].as_str(), "Explore"));
+        let write = r#","tool_name":"Write","tool_input":{"file_path":"/p/a.rs","content":"a"}"#;
+        on(&mut board, 3, "PostToolUse", last, write);
+        assert_eq!(board.snapshot()[0].changes.len(), 1);
+    }
+
+    #[test]
+    fn a_helper_first_seen_asking_is_waited_on() {
+        let mut board = SessionBoard::new();
+        // Ferlo opened while B worked: A wakes the conversation, B is first seen asking.
+        on(&mut board, 1, "SubagentStart", Some(("a1", "Explore")), "");
+        let note = r#","message":"Claude needs your permission to use Bash""#;
+        on(&mut board, 2, "Notification", Some(("b1", "Plan")), note);
+        on(&mut board, 3, "SubagentStop", Some(("a1", "Explore")), "");
+        let s = board.snapshot()[0];
+        assert_eq!(s.state, SessionState::WaitingInput);
+        assert_eq!(s.helpers.len(), 2);
     }
 
     #[test]

@@ -369,7 +369,8 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   answered in the terminal is the conversation's work again; another
   helper's work does not end that wait, nor the conversation's own. Its work wakes an idle
   conversation; woken by its helpers alone, the conversation is idle again
-  once they are done (whether it is done itself is not known). The
+  once they are done, one first seen asking included (whether it is done
+  itself is not known). The
   conversation's folder is its own events' (a helper may work in a worktree
   of its own).
 - What it was asked is the `description` of the `Agent` call (`Task` before
@@ -381,14 +382,14 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   them ("waiting on 2 helpers"), and is done, with one notice, as the last
   one stops. The `Stop` names what still works (`background_tasks`, by id): a
   helper it does not name stopped without a word, as at an interrupt, and
-  goes, and a late event of it does not bring it back (no helper joins a
-  conversation that stopped: the list is Claude Code's); a helper it names
+  goes, and a late event of it, a notification too, is ignored (no helper
+  joins a conversation that stopped: the list is Claude Code's); a helper it names
   that Ferlo has not seen (opened since) is added, with its kind and what it
   was asked. Other work at it (a shell, a monitor) is not waited on. A Claude Code that does not send `background_tasks` is
   done at its `Stop`, as before.
 - A helper that stopped shows ✓ for 1 min, then goes. 24 helpers per
   conversation at most: the oldest done makes room; with all at work, a new
-  one is not kept.
+  one is not shown, though what it does counts.
 - The island: on the closed island (the ring look), the stickers of the
   helpers at work stick to their agent's icon, three at most, then "+N". In
   the Agents tab, under the conversation's row, "helpers", three stickers and
