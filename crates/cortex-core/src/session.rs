@@ -129,6 +129,10 @@ pub struct Session {
     /// known, so it is not done when they are, only idle again.
     #[serde(skip)]
     woken: bool,
+    /// The helper whose request the conversation waits on: only its own work
+    /// ends the wait. `None` for the conversation's own.
+    #[serde(skip)]
+    waiting_for: Option<String>,
 }
 
 impl Session {
@@ -151,6 +155,7 @@ impl Session {
             stopped: false,
             called: VecDeque::new(),
             woken: false,
+            waiting_for: None,
         }
     }
 
@@ -197,8 +202,8 @@ impl Session {
             return self.helpers.get_mut(i);
         }
         // Past its stop, Claude Code named every helper still at work: the
-        // late event of one it swept does not bring it back.
-        if self.stopped && !start {
+        // late event of one it swept, its start too, does not bring it back.
+        if self.stopped {
             return None;
         }
         let asked = if start {
@@ -242,17 +247,28 @@ impl Session {
                 self.state = SessionState::Working;
                 self.woken = true;
             }
-            // Past a notification, or a question answered in the terminal, its
-            // work is the conversation's again; the caller holds a card still waiting.
-            SessionState::WaitingInput | SessionState::WaitingApproval => {
+            // Past its notification, or its question answered in the terminal,
+            // its work is the conversation's again. Another's leaves the wait as
+            // it is; the caller holds a card still waiting.
+            SessionState::WaitingInput | SessionState::WaitingApproval
+                if self.waiting_for.as_deref() == Some(of.id.as_str()) =>
+            {
                 self.state = SessionState::Working;
+                self.waiting_for = None;
             }
             _ => {}
         }
         match &ev.kind {
-            EventKind::PreToolUse if ev.is_question() => None,
-            EventKind::Notification => None,
+            EventKind::PreToolUse if ev.is_question() => {
+                self.waiting_for = Some(of.id.clone());
+                None
+            }
+            EventKind::Notification => {
+                self.waiting_for = Some(of.id.clone());
+                None
+            }
             EventKind::PermissionRequest => {
+                self.waiting_for = Some(of.id.clone());
                 if let Some(h) = self.helper(of, false, now_ms) {
                     h.doing = Some(tool_label(ev));
                 }
@@ -393,6 +409,7 @@ impl SessionBoard {
             }
         } else {
             session.woken = false;
+            session.waiting_for = None;
         }
 
         match &ev.kind {
@@ -1086,6 +1103,10 @@ mod tests {
         let note = r#","message":"Claude needs your permission to use Bash""#;
         on(&mut board, 3, "Notification", explore, note);
         assert_eq!(board.snapshot()[0].state, SessionState::WaitingInput);
+        // Another helper's work leaves the wait where it is.
+        let read = r#","tool_name":"Read""#;
+        on(&mut board, 4, "PostToolUse", Some(("p1", "Plan")), read);
+        assert_eq!(board.snapshot()[0].state, SessionState::WaitingInput);
         // Answered in the terminal: it runs on.
         on(
             &mut board,
@@ -1102,14 +1123,13 @@ mod tests {
             explore,
             r#","tool_name":"AskUserQuestion""#,
         );
-        on(
-            &mut board,
-            6,
-            "PreToolUse",
-            explore,
-            r#","tool_name":"Read""#,
-        );
+        on(&mut board, 6, "PreToolUse", explore, read);
         assert_eq!(board.snapshot()[0].state, SessionState::Working);
+        // The conversation's own wait is its own to end.
+        let idle = r#","message":"Claude is waiting for your input""#;
+        on(&mut board, 7, "Notification", None, idle);
+        on(&mut board, 8, "PostToolUse", explore, read);
+        assert_eq!(board.snapshot()[0].state, SessionState::WaitingInput);
     }
 
     #[test]
@@ -1131,6 +1151,7 @@ mod tests {
             Some(("h1", "Explore")),
             r#","tool_name":"Read""#,
         );
+        on(&mut board, 4, "SubagentStart", Some(("h0", "Explore")), "");
         let ids: Vec<_> = board.snapshot()[0]
             .helpers
             .iter()
@@ -1209,7 +1230,7 @@ mod tests {
             r#","tool_name":"AskUserQuestion""#,
         );
         assert_eq!(board.snapshot()[0].state, SessionState::WaitingApproval);
-        // Another helper at work: the app holds the card that still waits.
+        // Another helper at work leaves the card where it is.
         on(
             &mut board,
             5,
@@ -1217,8 +1238,6 @@ mod tests {
             Some(("p2", "Plan")),
             r#","tool_name":"Grep""#,
         );
-        let key = board.snapshot()[0].key.clone();
-        assert!(board.hold_waiting(&key));
         assert_eq!(board.snapshot()[0].state, SessionState::WaitingApproval);
     }
 

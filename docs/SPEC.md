@@ -365,8 +365,9 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
 - A helper's events are its own line, never the conversation's steps or its
   current tool: it starts, runs a tool (its "doing"), stops. What it changes
   counts in the request's receipt; a card, a question or a notification it
-  raises is the conversation's, as before, and its work past one answered in
-  the terminal is the conversation's work again. Its work wakes an idle
+  raises is the conversation's, as before, and its own work past one
+  answered in the terminal is the conversation's work again; another
+  helper's work does not end that wait, nor the conversation's own. Its work wakes an idle
   conversation; woken by its helpers alone, the conversation is idle again
   once they are done (whether it is done itself is not known). The
   conversation's folder is its own events' (a helper may work in a worktree
@@ -380,7 +381,8 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   them ("waiting on 2 helpers"), and is done, with one notice, as the last
   one stops. The `Stop` names what still works (`background_tasks`, by id): a
   helper it does not name stopped without a word, as at an interrupt, and
-  goes, and a late event of it does not bring it back; a helper it names
+  goes, and a late event of it does not bring it back (no helper joins a
+  conversation that stopped: the list is Claude Code's); a helper it names
   that Ferlo has not seen (opened since) is added, with its kind and what it
   was asked. Other work at it (a shell, a monitor) is not waited on. A Claude Code that does not send `background_tasks` is
   done at its `Stop`, as before.
@@ -456,6 +458,7 @@ or multi-select, up to 4 questions, 8 options each). A lone single-choice
 question is answered by one click; otherwise "Send answer" enables once every
 question has a choice. Answers are validated in Rust against the card's own
 options before anything is sent. "Answer in terminal" returns no decision.
+A helper's question (#257) names it beside the title ("Explore (helper)").
 
 The question texts and option labels are the keys of the answer, so a card
 appears only when it can show every question whole: at most 1000 characters

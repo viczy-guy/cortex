@@ -66,7 +66,7 @@ export function helperRows(session: SessionView, key: string, mascot: Mascot, re
   summary.dataset.helpers = key;
   // A redraw replaces it: the keyboard keeps its place, as on the tabs.
   const active = document.activeElement;
-  if (active instanceof HTMLElement && active.dataset.helpers === key) queueMicrotask(() => summary.focus());
+  if (active instanceof HTMLElement && active.dataset.helpers === key) queueMicrotask(() => summary.focus({ preventScroll: true }));
   summary.addEventListener("click", (event) => {
     event.stopPropagation();
     if (!open.delete(key)) open.add(key);

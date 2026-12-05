@@ -288,7 +288,8 @@ export function questionCard(approval: PendingApproval, rerender: () => void): H
   const head = el("div", "card-head");
   head.append(el("span", "state-dot state-waiting_approval"));
   head.append(el("span", "title", t("card.question")));
-  head.append(el("span", "meta", approval.session.agent));
+  // A helper's question names it, as its approvals do (#257).
+  head.append(el("span", "meta", approval.helper ? `${approval.helper} ${t("card.helper")}` : approval.session.agent));
   card.append(head);
 
   const submit = settled(id, () => void api.answer(id, toAnswers(approval.questions, selection)));

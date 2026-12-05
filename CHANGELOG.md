@@ -22,8 +22,8 @@ follows [Semantic Versioning](https://semver.org).
   own, like Explore, or one of your agents), the Agents tab lists it under
   the conversation, with what it was asked, what it runs now and for how
   long; on the closed island, its sticker (your mascot, small, in a color
-  per name) sticks to Claude Code's icon. An approval a helper asks for
-  says which helper. A conversation that stops with helpers still at work says
+  per name) sticks to Claude Code's icon. An approval or a question a
+  helper asks says which helper. A conversation that stops with helpers still at work says
   "waiting on 2 helpers", and is done when they are (#257).
 
 ### Changed
