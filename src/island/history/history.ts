@@ -85,9 +85,9 @@ export function openHistory(conversation: ConversationListed, redraw: () => void
   void read(opened, redraw);
 }
 
-/** "‹ All", or Esc: the keys go back to where it was in the list. */
-export function closeHistory(): void {
-  if (open) focusNext = `conv ${open.conversation.agent} ${open.conversation.id}`;
+/** "‹ All", or Esc: the keys go back to where it was in the list; `back` false, they stay for the box opening over it (#263). */
+export function closeHistory(back = true): void {
+  if (open && back) focusNext = `conv ${open.conversation.agent} ${open.conversation.id}`;
   open = null;
 }
 

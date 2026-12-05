@@ -99,8 +99,8 @@ export interface Live {
   label: string;
 }
 
-/** The list: its search and filters, then a section per day. `live`: Now's, by their ids. */
-export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void): HTMLElement[] {
+/** The list: its search and filters, then a section per day. `live`: Now's, by their ids; `just`, the one the box just started (#263). */
+export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void, just: string | null = null): HTMLElement[] {
   if (!reading && Date.now() - readAt > FRESH_MS) void read(redraw);
   const field = textField(SEARCH, {
     placeholder: t("convs.search"),
@@ -148,7 +148,7 @@ export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void): H
       items.push(el("div", "tab-section", t(SECTIONS[when])));
       section = when;
     }
-    items.push(row(conversation, live.get(conversation.id), stamp(conversation.updated, when, now), redraw));
+    items.push(row(conversation, live.get(conversation.id), stamp(conversation.updated, when, now), redraw, conversation.id === just));
   }
   const left = found.length - shown;
   if (left > 0) {
@@ -161,6 +161,13 @@ export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void): H
   if (end) items.push(end);
   return items;
 }
+
+/** A conversation the box just started: read again on the next draw, until it is listed (#263). */
+export function staleAll(): void {
+  readAt = 0;
+}
+
+export const isListed = (id: string): boolean => listed?.some((c) => c.id === id) ?? false;
 
 /** In the list: not on their way to the Trash (the hidden ones included). */
 function inList(): ConversationListed[] {
@@ -286,10 +293,10 @@ function stamp(iso: string, day: Day, now: Date): string {
 }
 
 /** A conversation: a click anywhere on it opens its history (in "Select", picks it); the keyboard reaches its title. */
-function row(conversation: ConversationListed, live: Live | undefined, when: string, redraw: () => void): HTMLElement {
+function row(conversation: ConversationListed, live: Live | undefined, when: string, redraw: () => void, just: boolean): HTMLElement {
   const key = keyOf(conversation);
   const title = conversation.title || t("convs.untitled");
-  const node = el("div", `rev-row conv-row${live ? ` conv-live tone-${live.tone}` : ""}${conversation.hidden ? " conv-hidden" : ""}`);
+  const node = el("div", `rev-row conv-row${live ? ` conv-live tone-${live.tone}` : ""}${conversation.hidden ? " conv-hidden" : ""}${just ? " conv-just" : ""}`);
   const press = (): void => {
     if (picked) {
       if (!live) pick(key);

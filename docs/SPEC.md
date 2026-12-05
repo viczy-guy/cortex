@@ -631,22 +631,29 @@ invalid question among them. Anything else is left to the terminal.
 
 ## Asking from the island (#86, ADR 0006)
 
-- **The box.** A click on the mascot opens the box (a nudge anywhere else on
-  the island stays a nudge). Who answers (Claude Code, the Codex, the
-  terminal) are round icons in their colors, the one answering now with a
-  ring of it; a CLI Ferlo did not find is greyed with "install". What you
-  write goes in one field in that color, its icon at the start; under it, one
-  quiet line with the folder, the model and the experimental reviewer, each a
-  click to change, and on the right the mode, always in sight. Enter sends,
-  Esc closes. The box takes
-  the keyboard only after a click inside it; a click outside gives it back.
-- **Three ways to show it**, a choice in Settings → Personalization → Calling
-  the agents: **Row** (the default: the icons over the field), **One field**
-  (only the field; a click on its icon, or Tab, shows the icons) and **Fan**
-  (the icons come out of the closed island in an arc, a column at the sides;
-  a click on one opens the field, a click elsewhere puts them away). With a
-  card, the first steps or the updates question waiting, the fan opens the
-  box directly.
+- **The box** (#263) is at the top of the Agents tab, in Now and in All,
+  with the list under it. Closed, it is one line: **+ New conversation**,
+  what you wrote ("Draft: …") or "What do you need?", and who answers and
+  where. A click on it, or on the mascot (a nudge anywhere else on the
+  island stays a nudge), opens it on the Agents tab, over the list (not over
+  a conversation's history); the island grows by 160 points while it is open,
+  so the list stays in sight. Open: "New conversation" and **Close**; **With**
+  who answers, by name (Claude Code, the Codex, the terminal), in their
+  colors, the one answering now with a ring of it; a CLI Ferlo did not find
+  is greyed with "install". What you write goes in one field in that color,
+  its icon at the start; under it **Folder ▾**, **Model ▾** and **Mode ▾**,
+  each with what is picked, and the experimental reviewer's switch. Enter
+  sends; **Close** or Esc closes it and keeps what you wrote (Esc elsewhere
+  in the island closes it too, before the island). The box takes the
+  keyboard only after a click inside it; a click outside gives it back, and
+  closes it, keeping what you wrote.
+- **Three ways to show who answers**, a choice in Settings → Personalization
+  → Calling the agents: **Row** (the default: by name over the field), **One
+  field** (only the field; a click on its icon, or Tab, shows the row) and
+  **Fan** (round icons come out of the closed island in an arc, a column at
+  the sides; a click on one opens the box with it, a click elsewhere puts
+  them away). With a card, the first steps or the updates question waiting,
+  the fan opens the box directly.
 - **Mode** (#219, ADR 0006), a menu with what each one does, as in the
   agents' own menus. Claude Code: **Manual** (the default: every action a
   card), **Edit automatically** (it edits the folder's files without asking;
@@ -673,18 +680,21 @@ invalid question among them. Anything else is left to the terminal.
 - **Folder:** the last one used, the folders of recent sessions, and
   "Choose…", the system's folder picker. A folder never used from the island
   asks "Trust this folder?" before the request goes.
-- **After Enter** the request is a session like any other: the island shows
+- **After Enter** the box closes and the island stays on the list, the new
+  conversation outlined in Now and in All (All reads it again until its
+  agent has written it) until the box opens again or the island folds. The
+  request is a session like any other: the island shows
   the agent's icon and what it does. A permission is a card marked "asked from
   the island", which waits up to 9 minutes; unanswered, it is a "no", with an
   amber notice. When the agent finishes, a green notice says so, with the
   conversation's name.
-- **Conversations** (#225): the box goes on with the agent's last
-  conversation, its name and how many messages over the field, until
-  **+ New conversation** (then "New conversation · named after its first
-  message", and **Back to the last one**). Another agent goes to its own last
-  conversation; another folder starts a new one, since a conversation lives
-  in its folder. One message at a time: while the conversation still answers,
-  Enter says so. The mode and model picked count from the next message on.
+- **Conversations** (#225): each message from the box starts a new
+  conversation (#263). **Go on here** in the Conversations tab opens the box
+  in that one, its name and how many messages in the box's head, with
+  **+ New conversation**. Another agent or another folder starts a new one,
+  since a conversation lives in its folder. One message at a time: while the
+  conversation still answers, Enter says so. The mode and model picked count
+  from the next message on.
 - **Conversations**, a tab in the island's list: the last 10, one row each
   (its name, what it does now, the time and how many messages). Open, its
   messages in order: yours in bubbles on the right, each answer under it,
@@ -726,7 +736,7 @@ invalid question among them. Anything else is left to the terminal.
   folder (PowerShell on Windows), inside the box, with ⤢ to make it taller.
   It keeps running while the island folds; **End** closes it, and so do its
   `exit` and quitting Ferlo. Esc inside it is the shell's (vim, a pager): the
-  box closes with its ×. A conversation's **Continue** (#262) starts its
+  box closes with **Close**. A conversation's **Continue** (#262) starts its
   agent there instead of the shell, in the conversation's folder ("Claude
   Code · going on with the conversation").
 - **Kept:** the last 50 requests, in a private file in the data folder.

@@ -1,16 +1,47 @@
-/* ---- The box (#86, ADR 0006), as planned: who answers, what you ask, where -- */
+/* ---- The box (#86, ADR 0006), atop the Agents tab (#263): who answers, what you ask, where -- */
 
 .ask:focus { outline: none; }
+.ask, .ask-closed {
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent);
+}
 .ask {
   --ask-color: var(--agent-claude-code);
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 4px 2px 8px;
+  padding: 10px;
 }
+/* Closed: one line that reads as a field, what you wrote kept in it. */
+.ask-closed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: text;
+}
+.ask-closed:hover { background: var(--btn-neutral-bg); }
+.ask-closed:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ask-closed > b { flex: none; color: var(--brand); font-weight: 600; white-space: nowrap; }
+.ask-draft { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-draft.on { color: var(--text-dim); }
+.ask-closed > small { flex: none; max-width: 45%; overflow: hidden; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.ask-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ask-head > b { flex: none; font-size: var(--text-md); }
+.ask-below { flex: 1; min-width: 0; overflow: hidden; color: var(--text-faint); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.ask-head > .ask-chat { flex: 1; padding: 0; }
 .ask[data-who="codex"] { --ask-color: var(--agent-codex); }
 .ask[data-who="terminal"] { --ask-color: var(--text-dim); }
-.ask-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ask-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ask-with { margin-right: 2px; color: var(--text-faint); font-size: var(--text-xs); }
 /* Who answers: a round icon in its color; the one answering now wears a ring of it. */
 .ask-puck {
   --c: var(--agent-claude-code);
@@ -35,13 +66,18 @@
 .ask-puck.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent); }
 .ask-puck:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .ask-puck.missing { filter: grayscale(1); opacity: 0.35; }
+/* In the box, each by name. */
+.ask-puck--named { width: auto; height: 30px; gap: 6px; padding: 0 12px 0 8px; font: 600 var(--text-sm) var(--font); }
+.ask-puck--named .tag-icon { width: 16px; height: 16px; }
+.ask-puck--named > span { color: var(--text-dim); }
+.ask-puck--named.on > span, .ask-puck--named:hover > span { color: var(--text); }
 .ask-cursor { fill: var(--brand); stroke: none; }
 .ask-sep { width: 1px; height: 22px; background: var(--line); }
 .ask-yours {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
+  height: 30px;
   padding: 0 12px;
   border: 1.5px dashed var(--line-dashed);
   border-radius: 99px;
@@ -62,7 +98,7 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.ask-close { margin-left: auto; }
+.ask-close { flex: none; margin-left: auto; padding: 2px 10px; font-size: var(--text-xs); }
 /* What you ask: one field in the color of who answers, its icon at the start. */
 .ask-field {
   display: flex;
@@ -108,15 +144,15 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
 }
 .ask-send:disabled { opacity: 0.5; cursor: default; }
 .ask-error { color: var(--tone-red); font-size: var(--text-sm); line-height: 1.4; }
-/* Where it runs: the folder and the model, each a click to change; on the right, how it runs. */
-.ask-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; color: var(--text-faint); font-size: var(--text-xs); }
+/* Where and how it runs, each by name and a click to change: the folder, the model, the mode; the reviewer's switch. */
+.ask-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; font-size: var(--text-xs); }
 .ask-pick {
-  max-width: 60%;
+  max-width: 100%;
   overflow: hidden;
-  padding: 1px 4px;
+  padding: 3px 8px;
   border: none;
-  border-radius: 5px;
-  background: transparent;
+  border-radius: 8px;
+  background: var(--btn-neutral-bg);
   color: var(--text-dim);
   font: inherit;
   text-overflow: ellipsis;
@@ -124,8 +160,8 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
   cursor: pointer;
 }
 .ask-pick b { color: var(--text-strong); font-weight: 600; }
-.ask-pick::after { content: " \25BE"; }
-.ask-pick:hover, .ask-pick.on { background: var(--btn-neutral-bg); color: var(--text); }
+.ask-opt::after { content: " \25BE"; }
+.ask-pick:hover, .ask-pick.on { background: var(--fill-hover); color: var(--text); }
 .ask-hint { color: var(--text-faint); font-size: var(--text-xs); }
 .ask-menu {
   display: flex;
@@ -153,9 +189,7 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
 }
 .ask-item:hover, .ask-item.on { background: var(--btn-neutral-bg); color: var(--text); }
 .ask-choose { color: var(--brand); }
-/* The mode, on the right of the line, and the mode and model menus (#219):
-   each entry its name, what it does, and a check on the one picked. */
-.ask-mode { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+/* The mode and model menus (#219): each entry its name, what it does, and a check on the one picked. */
 .ask-mode-icon {
   flex: none;
   width: 13px;
@@ -167,8 +201,9 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
   stroke-linejoin: round;
 }
 .ask-menu--modes, .ask-menu--models { max-height: none; overflow: visible; }
-/* Open, they need room: the panel grows as for the taller terminal. */
-.panel:has(.ask-menu--modes, .ask-menu--models) { max-height: calc(560px + var(--grow-h, 0px)); }
+/* Open, the box needs room, the list in sight under it (#263), its menus and taller terminal too:
+   the panel grows, and the island's window takes 160 more then (`TALL_EXTRA`). */
+.panel:has(.ask) { max-height: calc(560px + var(--grow-h, 0px)); }
 .ask-menu-title { padding: 2px 8px 4px; color: var(--text-faint); font-size: var(--text-xs); }
 .ask-menu-list { display: flex; flex-direction: column; gap: 2px; max-height: 214px; overflow-y: auto; }
 .ask-rich { display: flex; flex: none; align-items: center; gap: 8px; white-space: normal; }
@@ -255,6 +290,8 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
 .ask-chat-new { flex: none; margin-left: auto; padding: 2px 8px; font-size: var(--text-xs); }
 .ask-chat .chat-rename { flex: 1; }
 .ask-soon { color: var(--text-dim); font-size: var(--text-sm); line-height: 1.45; }
+/* The conversation the box just started, in Now and in All, until it opens again or the island folds (#263). */
+:is(.agent-just, .conv-just) { outline: 1.5px solid var(--brand); outline-offset: -1.5px; }
 
 /* The terminal (#86, ADR 0006, 13): your shell in the box. */
 .ask-term-block { display: flex; flex-direction: column; gap: 8px; }
@@ -270,8 +307,6 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
   overflow: hidden;
 }
 .ask-term-block.big .ask-term { height: calc(410px + var(--grow-h, 0px)); }
-/* Taller, the panel lets it be: the island's window takes 160 more then (`TALL_EXTRA`). */
-.panel:has(.ask-term-block.big) { max-height: calc(560px + var(--grow-h, 0px)); }
 .ask-term .xterm { height: 100%; }
 
 /* The fan (#86): the icons out of the closed island, in an arc. The window

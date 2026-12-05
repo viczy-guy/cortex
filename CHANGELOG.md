@@ -104,6 +104,14 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- **A new conversation starts at the top of Agents:** the box no longer
+  covers the island. Closed, it is one line atop Now and All
+  ("+ New conversation", or your draft); open, Claude Code, the Codex and
+  the Terminal by name, and the folder, the model and the mode by name,
+  with your conversations under it. A click on the mascot opens it there;
+  Close or Esc keeps what you wrote; after Enter, the new conversation is
+  outlined in the list. Each message from the box starts a new
+  conversation (#263).
 - **GitHub is checked every 5 seconds** while somebody uses the computer,
   every minute when nobody does (it was every 15 seconds). A check costs one
   point of the 5,000 GitHub gives an hour, and an unchanged notifications
