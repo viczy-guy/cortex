@@ -342,6 +342,7 @@ export const pt: Messages = {
   "suggest.copied": "Copiado ✓",
   "suggest.copyFailed": "Não deu para copiar",
   "suggest.browser": "Continuar no navegador",
+  "suggest.tooLong": "Longo demais para o endereço do navegador: o formulário abriu sem o texto. Copie com Copiar texto e cole lá.",
   "suggest.send": "Enviar",
   "suggest.sending": "Enviando…",
   "suggest.sent": (number: number) => `Sugestão enviada · #${number}`,

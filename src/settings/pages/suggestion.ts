@@ -55,7 +55,7 @@ export function suggestionSection(): HTMLElement {
     });
   });
   const browser = button("", t("suggest.browser"), () => {
-    api.suggestionBrowser(kind, field.input.value).then(() => setText(error, ""), failed);
+    api.suggestionBrowser(kind, field.input.value).then((fits) => setText(error, fits ? "" : t("suggest.tooLong")), failed);
   });
   const send = button("btn-primary", t("suggest.send"), () => void sendIt());
   const actions = el("span", "sug-actions");

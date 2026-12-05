@@ -11,6 +11,9 @@ pub const REPO: &str = "viczy-guy/cortex";
 pub const NEW_ISSUE_URL: &str = "https://github.com/viczy-guy/cortex/issues/new";
 /// The longest text, in characters (the page's field stops there too).
 pub const MAX_TEXT: usize = 2000;
+/// The longest address the browser's form is opened with: GitHub fails a
+/// little past 6,500 characters (measured 2026-12-05).
+pub const MAX_URL: usize = 6000;
 /// How much of the text's first line the issue's title carries.
 const TITLE_LINE: usize = 72;
 /// Tells the repository's workflow an issue came from Ferlo: it adds the
@@ -41,8 +44,9 @@ impl fmt::Display for TextError {
     }
 }
 
-/// The text as it goes: line ends as `\n`, no other control character, no
-/// blank lines around it.
+/// The text as it goes: line ends as `\n`, no other control character (nor
+/// the ones that turn text around, which could disguise a title), no blank
+/// lines around it.
 pub fn clean_text(text: &str) -> Result<String, TextError> {
     if text.chars().count() > MAX_TEXT {
         return Err(TextError::TooLong);
@@ -51,12 +55,17 @@ pub fn clean_text(text: &str) -> Result<String, TextError> {
         .replace("\r\n", "\n")
         .chars()
         .map(|c| if c == '\r' { '\n' } else { c })
-        .filter(|&c| c == '\n' || c == '\t' || !c.is_control())
+        .filter(|&c| c == '\n' || c == '\t' || !(c.is_control() || is_bidi_control(c)))
         .collect();
     match text.trim() {
         "" => Err(TextError::Empty),
         text => Ok(text.to_owned()),
     }
+}
+
+/// The embeddings, overrides and isolates of Unicode's bidirectional text.
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// The issue's title: the kind, then the text's first line, cut at a word.
@@ -71,7 +80,7 @@ pub fn title(kind: &str, text: &str) -> String {
     }
     let head: String = line.chars().take(TITLE_LINE - 1).collect();
     let head = match head.rfind(' ') {
-        Some(space) if space >= TITLE_LINE / 2 => &head[..space],
+        Some(space) if head[..space].chars().count() >= TITLE_LINE / 2 => &head[..space],
         _ => &head,
     };
     format!("{kind}: {}…", head.trim_end())
@@ -83,19 +92,17 @@ pub fn body(text: &str, about: &str) -> String {
     format!("{text}\n\n---\n\n{about}\n\n{MARKER}\n")
 }
 
-/// The browser's form (`.github/ISSUE_TEMPLATE/sugestao.yml`), filled in:
-/// its fields' ids are `text` and `about`.
+/// The browser's form (`.github/ISSUE_TEMPLATE/sugestao.yml`), filled in by
+/// its fields' ids; without the text when it does not fit in the address.
 pub fn new_issue_params<'a>(
     title: &'a str,
-    text: &'a str,
+    text: Option<&'a str>,
     about: &'a str,
-) -> [(&'static str, &'a str); 4] {
-    [
-        ("template", "sugestao.yml"),
-        ("title", title),
-        ("text", text),
-        ("about", about),
-    ]
+) -> Vec<(&'static str, &'a str)> {
+    let mut params = vec![("template", "sugestao.yml"), ("title", title)];
+    params.extend(text.map(|text| ("text", text)));
+    params.push(("about", about));
+    params
 }
 
 /// A sent suggestion's page.
@@ -140,6 +147,14 @@ mod tests {
     }
 
     #[test]
+    fn nothing_turns_the_text_around() {
+        assert_eq!(
+            clean_text("\u{202E}gnp.exe\u{2066}a\u{2069}\u{200F}").as_deref(),
+            Ok("gnp.exea\u{200F}")
+        );
+    }
+
+    #[test]
     fn an_empty_text_or_one_past_the_limit_is_refused() {
         assert_eq!(clean_text(" \n\t "), Err(TextError::Empty));
         assert_eq!(clean_text("\u{0}\u{1b}"), Err(TextError::Empty));
@@ -165,6 +180,10 @@ mod tests {
         let word = "x".repeat(100);
         let made = title("Idea", &word);
         assert_eq!(made, format!("Idea: {}…", "x".repeat(TITLE_LINE - 1)));
+        // Letters, not bytes: a space early on is no place to cut, accents or not.
+        let accented = format!("{} {}", "ç".repeat(26), "é".repeat(80));
+        let made = title("Ideia", &accented);
+        assert_eq!(made.chars().count(), "Ideia: ".len() + TITLE_LINE);
     }
 
     #[test]
@@ -176,10 +195,18 @@ mod tests {
 
     #[test]
     fn the_form_is_filled_in_by_its_fields_ids() {
-        let params = new_issue_params("Ideia: a", "a", "Ferlo 0.12.0");
-        assert_eq!(params[0], ("template", "sugestao.yml"));
-        assert_eq!(params[2], ("text", "a"));
-        assert_eq!(params[3], ("about", "Ferlo 0.12.0"));
+        let params = new_issue_params("Ideia: a", Some("a"), "Ferlo 0.12.0");
+        assert_eq!(
+            params,
+            [
+                ("template", "sugestao.yml"),
+                ("title", "Ideia: a"),
+                ("text", "a"),
+                ("about", "Ferlo 0.12.0")
+            ]
+        );
+        let without = new_issue_params("Ideia: a", None, "Ferlo 0.12.0");
+        assert!(without.iter().all(|(name, _)| *name != "text"));
     }
 
     #[test]

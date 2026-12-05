@@ -343,6 +343,7 @@ export const en = {
   "suggest.copied": "Copied ✓",
   "suggest.copyFailed": "Couldn't copy",
   "suggest.browser": "Continue in the browser",
+  "suggest.tooLong": "Too long for the browser's address: the form opened without the text. Copy it with Copy text and paste it there.",
   "suggest.send": "Send",
   "suggest.sending": "Sending…",
   "suggest.sent": (number: number) => `Suggestion sent · #${number}`,

@@ -717,14 +717,17 @@ With a GitHub account Ferlo reads (the one `gh` uses, else the first),
 **Send** creates the issue as that account, only on the click, then shows
 its number with **Open** and **Send another**; the box says the issue is
 public, with the person's name. Without one, **Continue in the browser**
-opens GitHub's form with the title, the text and the version filled in.
-**Copy text** copies it all, to send another way. The title is the kind and
+opens GitHub's form with the title, the text and the version filled in (a
+text too long for the address, past 6,000 characters once encoded, is left
+out of it, and the box says to copy it). **Copy text** copies it all, to
+send another way. The title is the kind and
 the text's first line; the body ends with the version and the system
 ("Ferlo 0.12.0 · macOS 26.2") and an HTML comment a workflow on the
 repository looks for: it adds the `sugestão` label, which people outside the
 project cannot set, and puts the issue in the board's Sugestões column once
-the maintainer's token for it is saved. A send that fails says why, and the
-text stays.
+the maintainer's token for it is saved. A send that fails says so (GitHub's
+own words stay out: a call with a token never shows what `gh` printed), and
+the text stays.
 
 ## Updates
 

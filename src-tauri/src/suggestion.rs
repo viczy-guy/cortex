@@ -89,11 +89,14 @@ pub async fn suggestion_send(
         .map_err(|e| e.to_string())?
 }
 
+const NOT_CONNECTED: &str = "That GitHub account is not connected.";
+
 fn send(app: &AppHandle, login: &str, kind: Kind, text: &str) -> Result<u64, String> {
     let text = suggestion::clean_text(text).map_err(|e| e.to_string())?;
     // The account the page named, while Ferlo reads it: never another one.
-    if !app.state::<GithubState>().connected(login) {
-        return Err("That GitHub account is not connected.".into());
+    let state = app.state::<GithubState>();
+    if !state.connected(login) {
+        return Err(NOT_CONNECTED.into());
     }
     let _sending = Sending::start()?;
     let gh = github::find_gh().ok_or("GitHub CLI not found")?;
@@ -102,12 +105,23 @@ fn send(app: &AppHandle, login: &str, kind: Kind, text: &str) -> Result<u64, Str
         login,
         &suggestion::title(kind_word(kind), &text),
         &suggestion::body(&text, &about(app)),
+        || state.connected(login),
     )
 }
 
 /// The issue, made as `login` in Ferlo's repository: its number.
-fn create(gh: &Path, login: &str, title: &str, body: &str) -> Result<u64, String> {
+fn create(
+    gh: &Path,
+    login: &str,
+    title: &str,
+    body: &str,
+    still_connected: impl Fn() -> bool,
+) -> Result<u64, String> {
     let token = github::account_token(gh, login).map_err(|GhError(e)| e)?;
+    // Turned off or hidden while the token was read: nothing goes.
+    if !still_connected() {
+        return Err(NOT_CONNECTED.into());
+    }
     let endpoint = format!("repos/{}/issues", suggestion::REPO);
     // `-f` sends each value as it is: no `@file`, no placeholders.
     let title = format!("title={title}");
@@ -132,21 +146,36 @@ fn create(gh: &Path, login: &str, title: &str, body: &str) -> Result<u64, String
     suggestion::created(&response).ok_or_else(|| "unexpected response from gh".into())
 }
 
-/// The form in the browser, filled in, for whoever has no account connected.
+/// The form in the browser, filled in, for whoever has no account connected:
+/// whether the text went in it (one too long for the address does not, and
+/// the page says to copy it).
 #[tauri::command]
-pub fn suggestion_browser(app: AppHandle, kind: Kind, text: String) -> Result<(), String> {
+pub fn suggestion_browser(app: AppHandle, kind: Kind, text: String) -> Result<bool, String> {
     let text = suggestion::clean_text(&text).map_err(|e| e.to_string())?;
-    let title = suggestion::title(kind_word(kind), &text);
-    let about = about(&app);
-    // shortcut: a text of 2,000 accented letters makes an address GitHub may
-    // refuse; "Copy text" still works. Open the empty form and copy the text
-    // if anyone hits it.
-    let url = tauri::Url::parse_with_params(
-        suggestion::NEW_ISSUE_URL,
-        suggestion::new_issue_params(&title, &text, &about),
-    )
-    .map_err(|e| e.to_string())?;
-    github::open_in_browser(url.as_str())
+    let (url, with_text) = form_url(
+        &suggestion::title(kind_word(kind), &text),
+        &text,
+        &about(&app),
+    )?;
+    github::open_in_browser(url.as_str())?;
+    Ok(with_text)
+}
+
+/// The form's address, with the text when it fits.
+fn form_url(title: &str, text: &str, about: &str) -> Result<(tauri::Url, bool), String> {
+    let url = |text| {
+        tauri::Url::parse_with_params(
+            suggestion::NEW_ISSUE_URL,
+            suggestion::new_issue_params(title, text, about),
+        )
+        .map_err(|e| e.to_string())
+    };
+    let full = url(Some(text))?;
+    if full.as_str().len() <= suggestion::MAX_URL {
+        Ok((full, true))
+    } else {
+        Ok((url(None)?, false))
+    }
 }
 
 /// A sent suggestion's page.
@@ -198,7 +227,10 @@ mod tests {
             r#"{"number":312,"html_url":"https://github.com/viczy-guy/cortex/issues/312"}"#,
         );
         let body = "@file {owner}\n\n---\n\nFerlo 0.12.0";
-        assert_eq!(create(&gh, "ferlo-tester", "Ideia: a=b", body), Ok(312));
+        assert_eq!(
+            create(&gh, "ferlo-tester", "Ideia: a=b", body, || true),
+            Ok(312)
+        );
         let calls = calls(&gh);
         assert_eq!(calls.matches("call\n").count(), 2, "{calls}");
         // The token is read with none in hand, and only the write carries it.
@@ -217,14 +249,42 @@ mod tests {
     fn an_issue_anywhere_else_is_not_a_sent_suggestion() {
         let gh = fake_gh(r#"{"number":5,"html_url":"https://github.com/other/repo/issues/5"}"#);
         assert_eq!(
-            create(&gh, "ferlo-tester", "t", "b"),
+            create(&gh, "ferlo-tester", "t", "b", || true),
             Err("unexpected response from gh".into())
         );
         assert_eq!(
-            create(&gh, "-x", "t", "b"),
+            create(&gh, "-x", "t", "b", || true),
             Err("invalid GitHub login".into())
         );
         let _ = std::fs::remove_dir_all(gh.parent().unwrap());
+    }
+
+    #[test]
+    fn an_account_gone_while_its_token_was_read_sends_nothing() {
+        let gh = fake_gh(
+            r#"{"number":312,"html_url":"https://github.com/viczy-guy/cortex/issues/312"}"#,
+        );
+        assert_eq!(
+            create(&gh, "ferlo-tester", "t", "b", || false),
+            Err(NOT_CONNECTED.into())
+        );
+        assert!(!calls(&gh).contains("[api]"));
+        let _ = std::fs::remove_dir_all(gh.parent().unwrap());
+    }
+
+    #[test]
+    fn a_text_too_long_for_the_address_is_left_out_of_it() {
+        let about = "Ferlo 0.12.0 · macOS 26.2";
+        let (url, with_text) = form_url("Ideia: a b", "a b\nc", about).unwrap();
+        assert!(with_text);
+        assert!(url
+            .as_str()
+            .starts_with("https://github.com/viczy-guy/cortex/issues/new?template=sugestao.yml&title=Ideia%3A+a+b&text=a+b%0Ac&about="));
+        let text = "ж".repeat(suggestion::MAX_TEXT);
+        let (url, with_text) = form_url("Ideia: ж", &text, about).unwrap();
+        assert!(!with_text);
+        assert!(url.as_str().len() <= suggestion::MAX_URL);
+        assert!(!url.query_pairs().any(|(name, _)| name == "text"));
     }
 
     #[test]

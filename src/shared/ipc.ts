@@ -399,7 +399,8 @@ export const api = {
   suggestionAbout: () => invoke<string>("suggestion_about"),
   /** The issue's number. */
   suggestionSend: (login: string, kind: SuggestionKind, text: string) => invoke<number>("suggestion_send", { login, kind, text }),
-  suggestionBrowser: (kind: SuggestionKind, text: string) => invoke<void>("suggestion_browser", { kind, text }),
+  /** Whether the text went in the form: one too long for the address does not. */
+  suggestionBrowser: (kind: SuggestionKind, text: string) => invoke<boolean>("suggestion_browser", { kind, text }),
   suggestionOpen: (number: number) => invoke<void>("suggestion_open", { number }),
   rulesList: () => invoke<AlwaysRule[]>("rules_list"),
   ruleRemove: (rule: AlwaysRule) => invoke<void>("rule_remove", { rule }),
