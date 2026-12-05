@@ -477,8 +477,9 @@ export const api = {
   openSettings: (at?: "reviewer") => invoke<void>("open_settings", { at: at ?? null }),
   quit: () => invoke<void>("quit"),
   snapshot: () => invoke<Snapshot>("snapshot"),
+  /** `true` once answered and, for Always, its rule written down (#256). */
   respond: (requestId: string, decision: UiDecision) =>
-    invoke<void>("respond", { requestId, decision }),
+    invoke<boolean>("respond", { requestId, decision }),
   answer: (requestId: string, answers: Answers) =>
     invoke<void>("answer", { requestId, answers }),
   hooksStatus: () => invoke<HooksStatus>("hooks_status"),

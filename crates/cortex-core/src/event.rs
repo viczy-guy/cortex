@@ -153,6 +153,8 @@ impl HookEvent {
             .unwrap_or_else(AgentId::default_agent);
 
         let get_str = |key: &str| obj.get(key).and_then(Value::as_str).map(str::to_owned);
+        // Claude Code's alone (#256): an agent it started inherits its variable.
+        let claude = agent.as_str() == DEFAULT_AGENT;
 
         Ok(Self {
             kind: EventKind::from_name(name),
@@ -163,7 +165,7 @@ impl HookEvent {
             prompt: get_str("prompt"),
             message: get_str("message"),
             cwd: get_str("cwd"),
-            project: get_str("cortex_project").filter(|p| !p.is_empty()),
+            project: get_str("cortex_project").filter(|p| claude && !p.is_empty()),
             request: get_str("cortex_request").filter(|id| crate::requests::is_request_id(id)),
         })
     }
@@ -206,6 +208,22 @@ mod tests {
                 format!(r#"{{"hook_event_name":"Stop","session_id":"s","cortex_request":{bad}}}"#);
             assert_eq!(HookEvent::parse(&line).unwrap().request, None, "{bad}");
         }
+    }
+
+    #[test]
+    fn only_claude_codes_events_name_a_project() {
+        let line = |agent: &str| {
+            format!(
+                r#"{{"hook_event_name":"Stop","session_id":"s","cortex_project":"/work/app"{agent}}}"#
+            )
+        };
+        let project = |agent: &str| HookEvent::parse(&line(agent)).unwrap().project;
+        assert_eq!(project("").as_deref(), Some("/work/app"));
+        assert_eq!(
+            project(r#","cortex_agent":"claude-code""#).as_deref(),
+            Some("/work/app")
+        );
+        assert_eq!(project(r#","cortex_agent":"codex""#), None);
     }
 
     #[test]

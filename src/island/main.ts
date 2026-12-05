@@ -541,6 +541,7 @@ function setPinned(on: boolean): void {
     if (!on || !pinned) return;
     pinned = false;
     holdKeys("click", false);
+    armCard(null);
     if (isHidden()) render();
   });
 }
@@ -1242,11 +1243,12 @@ function setHovered(inside: boolean): void {
   }, HIDE_DELAY_MS);
 }
 
-/** A click on the island keeps it open until a click outside, and takes the keys for ← → (#255); the box or the fan, open, keep the pin theirs. */
-function pinByClick(): void {
-  if (folded !== null || askOpen() || fanOpen()) return;
+/** A click on the island keeps it open until a click outside, and takes the keys for ← → (#255); the box or the fan, open, keep the pin theirs. True when it took them. */
+function pinByClick(): boolean {
+  if (folded !== null || askOpen() || fanOpen()) return false;
   setPinned(true);
   holdKeys("click", true);
+  return true;
 }
 
 /** The mascot's size on the island (#254); true when it changed. */
@@ -1893,8 +1895,10 @@ async function start(): Promise<void> {
   // control (a click focuses none on macOS), or on a tab, whose strip handles them itself.
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
-    // ↵ and esc answer the card a click went to (#256), before esc folds the island.
-    if (cardKey(event, snapshot.approvals[0])) return;
+    // ↵ and esc answer the card a click went to (#256), before esc folds the island;
+    // the box and the fan, open, keep their keys.
+    const inView = root.querySelector<HTMLElement>(".permission")?.dataset.card ?? null;
+    if (!askOpen() && !fanOpen() && cardKey(event, inView)) return;
     const loose = event.target === document.body || event.target === document.documentElement;
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !askOpen() && !fanOpen()) {
       const strip = root.querySelector<HTMLElement>(".tabs");
@@ -1905,7 +1909,8 @@ async function start(): Promise<void> {
       }
       return;
     }
-    if (event.key !== "Escape" || event.isComposing) return;
+    // Esc held down folds nothing more: its first press may have denied a card.
+    if (event.key !== "Escape" || event.isComposing || event.repeat) return;
     if (fanOpen()) {
       event.preventDefault();
       closeFan();
@@ -1924,9 +1929,10 @@ async function start(): Promise<void> {
   // opened, its older messages) keeps it open until a click outside (#255); one that does
   // something (an answer, a link, the mascot's box) leaves it as it was, and the keyboard where it is.
   root.addEventListener("click", (event) => {
-    armCard(event.target);
     const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button], .mascot, .brand-dot") : null;
-    if (!control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier")) pinByClick();
+    const took = !control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier") ? pinByClick() : false;
+    // A click that took the keys gives ↵ and esc to the card it went to (#256); any other takes them away.
+    armCard(took ? event.target : null);
   }, { capture: true });
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {

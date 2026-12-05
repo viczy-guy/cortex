@@ -1,5 +1,5 @@
 /**
- * When a click answers an approval card (#242). The next card takes the
+ * When a click, or a key (#256), answers an approval card (#242). The next card takes the
  * place of the one just answered within milliseconds: the second half of a
  * double click would answer a card nobody read, or make an Always rule
  * from it. No imports: `scripts/check-cards.mjs` runs it in Node.
@@ -21,4 +21,15 @@ export interface Press {
 export function answers(shownAt: number, press: Press | null, now: number): boolean {
   const at = press?.at ?? now;
   return at - shownAt >= SETTLE_MS && (press?.count ?? 1) <= 1;
+}
+
+/**
+ * What a key answers (#256): ↵ allows and esc denies the card in view, only
+ * when a click that counted went to that very card (`armed`), and only for
+ * a plain press: not held down, composing, with a modifier, or on a control,
+ * whose key it is.
+ */
+export function keyAnswer(armed: string | null, inView: string | null, key: string, plain: boolean): "allow" | "deny" | null {
+  if (!plain || armed === null || armed !== inView) return null;
+  return key === "Enter" ? "allow" : key === "Escape" ? "deny" : null;
 }

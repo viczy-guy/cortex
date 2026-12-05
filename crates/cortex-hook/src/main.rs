@@ -44,10 +44,12 @@ fn main() {
     let _ = run();
 }
 
-/// The project to name in the event (#256): only Claude Code sets it for its
-/// hooks; another agent started from inside Claude Code inherits it all the same.
-fn project_dir(agent_is_claude: bool, dir: Option<String>) -> Option<String> {
-    dir.filter(|d| agent_is_claude && !d.is_empty())
+/// The project to name in the event (#256): Claude Code's alone, so neither
+/// with another agent's `--agent` nor with an invalid one, though an agent
+/// started from inside Claude Code inherits its variable all the same.
+fn project_dir(args: &[String], agent: Option<&str>, dir: Option<String>) -> Option<String> {
+    let claude = agent.map_or(!args.iter().any(|a| a == "--agent"), |a| a == CLAUDE_AGENT);
+    dir.filter(|d| claude && !d.is_empty())
 }
 
 fn run() -> Option<()> {
@@ -57,7 +59,7 @@ fn run() -> Option<()> {
         .map(|a| a.into_string().unwrap_or_default())
         .collect();
     let agent = parse_agent_arg(args.iter().cloned());
-    let agent_is_claude = agent.as_deref().is_none_or(|a| a == CLAUDE_AGENT);
+    let project = project_dir(&args, agent.as_deref(), std::env::var(PROJECT_ENV).ok());
     let request = parse_request_arg(args.iter().cloned());
     let decision_timeout = if request.is_some() {
         REQUEST_DECISION_TIMEOUT
@@ -95,12 +97,14 @@ fn run() -> Option<()> {
     if let Some(id) = request {
         obj.insert("cortex_request".into(), Value::String(id));
     }
-    if let Some(dir) = project_dir(agent_is_claude, std::env::var(PROJECT_ENV).ok()) {
+    // The relay's to name, never the payload's.
+    obj.remove("cortex_project");
+    if let Some(dir) = project {
         obj.insert("cortex_project".into(), Value::String(dir));
     }
 
     let blocking = blocking_kind(&event);
-    let line = outgoing_line(&event)?;
+    let line = outgoing_line(&mut event)?;
 
     let response = transport::send(&line, blocking.is_some(), decision_timeout)?;
 
@@ -185,11 +189,13 @@ fn blocking_kind(event: &Value) -> Option<Blocking> {
 
 /// The line for the app, or `None` when it would be dropped there for its
 /// size: better to hand the request to the terminal now than to wait for a
-/// card that will never appear.
-fn outgoing_line(event: &Value) -> Option<String> {
+/// card that will never appear. The project the relay named goes first: the
+/// event matters more than its badge (#256).
+fn outgoing_line(event: &mut Value) -> Option<String> {
     let mut line = serde_json::to_string(event).ok()?;
     if line.len() > MAX_STDIN {
-        return None;
+        event.as_object_mut()?.remove("cortex_project")?;
+        return outgoing_line(event);
     }
     line.push('\n');
     Some(line)
@@ -386,10 +392,20 @@ mod tests {
     #[test]
     fn only_claude_codes_project_is_named() {
         let dir = || Some("/work/app".to_owned());
-        assert_eq!(project_dir(true, dir()).as_deref(), Some("/work/app"));
-        assert_eq!(project_dir(false, dir()), None);
-        assert_eq!(project_dir(true, Some(String::new())), None);
-        assert_eq!(project_dir(true, None), None);
+        let named = |args: &[&str], dir: Option<String>| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            project_dir(&args, parse_agent_arg(args.iter().cloned()).as_deref(), dir)
+        };
+        assert_eq!(named(&[], dir()).as_deref(), Some("/work/app"));
+        assert_eq!(
+            named(&["--agent", "claude-code"], dir()).as_deref(),
+            Some("/work/app")
+        );
+        assert_eq!(named(&["--agent", "codex"], dir()), None);
+        // An invalid name is not Claude Code's, though the app reads it as such.
+        assert_eq!(named(&["--agent", "Bad Name"], dir()), None);
+        assert_eq!(named(&[], Some(String::new())), None);
+        assert_eq!(named(&[], None), None);
     }
 
     #[test]
@@ -494,9 +510,15 @@ mod tests {
             let empty = serde_json::to_string(&event).unwrap().len();
             serde_json::json!({ "hook_event_name": "Stop", "pad": "x".repeat(len - empty) })
         };
-        let line = outgoing_line(&padded(MAX_STDIN)).unwrap();
+        let line = outgoing_line(&mut padded(MAX_STDIN)).unwrap();
         assert_eq!(line.len(), MAX_STDIN + 1); // the newline is not part of the event
-        assert!(outgoing_line(&padded(MAX_STDIN + 1)).is_none());
+        assert!(outgoing_line(&mut padded(MAX_STDIN + 1)).is_none());
+        // At the cap, the event goes without the project the relay named.
+        let mut named = padded(MAX_STDIN);
+        named["cortex_project"] = serde_json::json!("/work/app");
+        let line = outgoing_line(&mut named).unwrap();
+        assert_eq!(line.len(), MAX_STDIN + 1);
+        assert!(!line.contains("cortex_project"));
     }
 
     #[cfg(unix)]

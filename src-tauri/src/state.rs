@@ -182,13 +182,15 @@ impl AppState {
     }
 
     /// Resolve a pending approval from the UI. `always` records a rule.
-    /// Returns `false` for unknown/stale ids (nothing is sent anywhere).
-    pub fn resolve(&self, request_id: &str, ui_decision: &str) -> bool {
+    /// `None` for unknown/stale ids (nothing is sent anywhere); otherwise
+    /// whether all of it holds: an Always rule not written down is
+    /// `Some(false)`, so the card never says "Rule saved" for it (#256).
+    pub fn resolve(&self, request_id: &str, ui_decision: &str) -> Option<bool> {
         let decision = match ui_decision {
             "allow" | "always" => Decision::Allow,
             "deny" => Decision::Deny,
             "ask" => Decision::Ask,
-            _ => return false,
+            _ => return None,
         };
         {
             let mut domain = self.domain.lock().expect("state poisoned");
@@ -197,15 +199,13 @@ impl AppState {
             } else {
                 domain.approvals.take(request_id)
             };
-            let Some(approval) = taken else {
-                return false;
-            };
+            let approval = taken?;
             // A question cannot be "allowed" without answers.
             if !approval.questions.is_empty() && decision == Decision::Allow {
                 close_wait(&mut domain, &approval.session);
                 drop(domain);
                 self.send(request_id, DecisionResponse::new(Decision::Ask));
-                return true;
+                return Some(true);
             }
             close_wait(&mut domain, &approval.session);
         }
@@ -215,9 +215,10 @@ impl AppState {
             // Not saved means asked again after a restart: the safe direction.
             if let Err(error) = self.persist_rules() {
                 eprintln!("cortex: {error}");
+                return Some(false);
             }
         }
-        true
+        Some(true)
     }
 
     /// Answer a pending question from the UI. Every answer must belong to a
@@ -363,7 +364,15 @@ mod tests {
         assert!(
             matches!(state.register_blocking(&event, "r".into()), Blocking::Immediate(response) if response.decision == Decision::Allow)
         );
-        assert!(!state.resolve("missing", "always"));
+        assert_eq!(state.resolve("missing", "always"), None);
+        // A card waiting holds its answer once; a second one is stale (#256).
+        let other = HookEvent::parse(r#"{"hook_event_name":"PermissionRequest","session_id":"s","tool_name":"Bash","tool_input":{"command":"ls"}}"#).unwrap();
+        assert!(matches!(
+            state.register_blocking(&other, "w".into()),
+            Blocking::Wait(_)
+        ));
+        assert_eq!(state.resolve("w", "deny"), Some(true));
+        assert_eq!(state.resolve("w", "deny"), None);
     }
 
     #[test]

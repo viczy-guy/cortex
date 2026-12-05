@@ -13,7 +13,7 @@ import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { alwaysScope } from "../../shared/rules";
 import { agentIcon, agentName } from "../notch";
-import { answers, type Press, SETTLE_MS } from "./settle";
+import { answers, keyAnswer, type Press, SETTLE_MS } from "./settle";
 
 export function stateLabel(state: SessionView["state"]): string {
   switch (state) {
@@ -49,15 +49,15 @@ export function agentRow(session: SessionView, tag: HTMLElement, tone: string, a
 }
 
 /** What a tool asks to do, in words (#256); any other is "wants to use <tool>". */
-const WANTS: Record<string, "card.wantsRun" | "card.wantsEdit" | "card.wantsWrite" | "card.wantsRead" | "card.wantsFetch"> = {
-  Bash: "card.wantsRun",
-  Edit: "card.wantsEdit",
-  MultiEdit: "card.wantsEdit",
-  NotebookEdit: "card.wantsEdit",
-  Write: "card.wantsWrite",
-  Read: "card.wantsRead",
-  WebFetch: "card.wantsFetch",
-};
+const WANTS = new Map<string, "card.wantsRun" | "card.wantsEdit" | "card.wantsWrite" | "card.wantsRead" | "card.wantsFetch">([
+  ["Bash", "card.wantsRun"],
+  ["Edit", "card.wantsEdit"],
+  ["MultiEdit", "card.wantsEdit"],
+  ["NotebookEdit", "card.wantsEdit"],
+  ["Write", "card.wantsWrite"],
+  ["Read", "card.wantsRead"],
+  ["WebFetch", "card.wantsFetch"],
+]);
 
 /**
  * A permission (#256): who asks for what, in words, and where; what runs;
@@ -66,13 +66,13 @@ const WANTS: Record<string, "card.wantsRun" | "card.wantsEdit" | "card.wantsWrit
  */
 export function approvalCard(approval: PendingApproval, rerender: () => void): HTMLElement {
   const id = approval.request_id;
-  const card = el("div", "card approval");
+  const card = el("div", "card approval permission");
   card.dataset.card = id;
   notePresses(card, id);
   lightUp(card, id);
 
   const agent = approval.session.agent;
-  const wants = WANTS[approval.tool_name];
+  const wants = WANTS.get(approval.tool_name);
   const who = el("span", "card-who");
   who.append(el("b", undefined, agentName(agent)), ` ${wants ? t(wants) : t("card.wantsTool", approval.tool_name)}`);
   const head = el("div", "card-head");
@@ -114,7 +114,10 @@ export function approvalCard(approval: PendingApproval, rerender: () => void): H
   const rule = approval.always_rule;
   if (rule) {
     const always = button("btn-neutral card-always", alwaysLabel(rule), settled(id, () =>
-      void api.respond(id, "always").then(() => ruleSaved(rule, rerender)),
+      void api.respond(id, "always").then((holds) => {
+        // Only a rule written down: not for a card gone meanwhile, nor one the disk refused.
+        if (holds) ruleSaved(rule, rerender);
+      }),
     ));
     always.title = alwaysScope(rule);
     actions.append(always);
@@ -135,32 +138,37 @@ function lightUp(card: HTMLElement, id: string): void {
 }
 
 /**
- * The card a click went to: ↵ allows it and esc denies it, until a click
- * goes elsewhere (#256). Never without that click: the island does not take
- * the keyboard by itself (ADR 0006), and Always has no key.
+ * The permission card a click went to: ↵ allows it and esc denies it, until
+ * a click goes elsewhere (#256). Never without that click: the island does
+ * not take the keyboard by itself (ADR 0006), and Always has no key.
  */
 let armed: string | null = null;
+const CONTROLS = "button, a, input, textarea, select, [contenteditable], [role=button]";
 
-/** A click on the island: on a card, its keys work; anywhere else, no card's do. */
+/**
+ * A click that took the island's keys (`target`), or `null` for any other:
+ * on a permission card, past its buttons, and counting as a click on its
+ * buttons would (`answers`), the card hears ↵ and esc; a click on one of its
+ * buttons, even one dropped as too early, or anywhere else, takes them away.
+ */
 export function armCard(target: EventTarget | null): void {
-  armed = target instanceof Element ? (target.closest<HTMLElement>(".approval")?.dataset.card ?? null) : null;
+  const card = target instanceof Element && !target.closest(CONTROLS) ? target.closest<HTMLElement>(".permission") : null;
+  const id = card?.dataset.card;
+  const now = performance.now();
+  armed = id !== undefined && answers(shownAt.get(id) ?? now, press?.id === id ? press : null, now) ? id : null;
 }
 
-/** ↵ or esc for the card in view, when a click went to it; true when the key was the card's. */
-export function cardKey(event: KeyboardEvent, approval: PendingApproval | undefined): boolean {
-  if (!approval || approval.questions.length > 0 || armed !== approval.request_id) return false;
-  if (event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+/** ↵ or esc for the permission card in view (`inView`, its id); true when the key was the card's. */
+export function cardKey(event: KeyboardEvent, inView: string | null): boolean {
   // A focused control keeps its keys: ↵ on Always is that button's, as a click would be.
-  if (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [contenteditable]")) return false;
-  const decision = event.key === "Enter" ? "allow" : event.key === "Escape" ? "deny" : null;
-  if (!decision) return false;
+  const onControl = event.target instanceof Element && event.target.closest(CONTROLS) !== null;
+  const plain = !(event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || onControl);
+  const decision = keyAnswer(armed, inView, event.key, plain);
+  if (!decision || !armed) return false;
   event.preventDefault();
-  const id = approval.request_id;
-  const now = performance.now();
-  if (answers(shownAt.get(id) ?? now, null, now)) {
-    armed = null;
-    void api.respond(id, decision);
-  }
+  const id = armed;
+  armed = null;
+  void api.respond(id, decision);
   return true;
 }
 
@@ -190,10 +198,10 @@ let press: (Press & { id: string }) | null = null;
 // never times a later key. The click comes in the same turn as the mouseup.
 window.addEventListener("mouseup", () => window.setTimeout(() => { press = null; }), true);
 
-/** Every card notes the presses on its buttons, before they hear the click. */
+/** Every card notes the presses on it, before its buttons, or the click that arms it (`armCard`), hear the click. */
 function notePresses(card: HTMLElement, id: string): void {
   card.addEventListener("mousedown", (event) => {
-    if (event.target instanceof Element && event.target.closest("button")) press = { id, at: performance.now(), count: event.detail };
+    press = { id, at: performance.now(), count: event.detail };
   }, true);
 }
 

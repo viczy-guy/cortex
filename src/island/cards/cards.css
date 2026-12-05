@@ -109,12 +109,12 @@
 /* ---- Approval card ---------------------------------------------------- */
 
 .approval {
-  gap: 12px;
   border-color: color-mix(in srgb, var(--state-waiting) 35%, transparent);
 }
 
-/* Who asks for what, in words; the tool's own name on the right (#256). */
-.approval .card-head { font-size: var(--text-md); }
+/* A permission (#256), not a question: who asks for what, in words; the tool's own name on the right. */
+.permission { gap: 12px; }
+.permission .card-head { font-size: var(--text-md); }
 .card-who { flex: 1; min-width: 0; color: var(--text-dim); }
 .card-who b { color: var(--text); font-weight: 600; }
 .card-tool {
@@ -149,13 +149,13 @@
 .card-risk::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tone-red); }
 
 /* One filled button, Allow, at the right; Always far to the left, as it counts for good. */
-.approval .actions { flex-wrap: wrap; justify-content: flex-end; }
-.approval .card-always { margin-right: auto; }
-.approval .card-deny { color: var(--btn-deny-fg); }
-.approval .btn-allow { border-color: transparent; background: var(--tone-green); color: var(--accent-ink); }
+.permission .actions { flex-wrap: wrap; justify-content: flex-end; }
+.permission .card-always { margin-right: auto; }
+.permission .card-deny { color: var(--btn-deny-fg); }
+.permission .btn-allow { border-color: transparent; background: var(--tone-green); color: var(--accent-ink); }
 /* Dim until a click on them counts (#242). */
-.approval .actions .btn { transition: opacity var(--base) var(--ease), filter var(--fast) ease; }
-.approval:not(.card--ready) .actions .btn { opacity: 0.4; }
+.permission .actions .btn { transition: opacity var(--base) var(--ease), filter var(--fast) ease; }
+.permission:not(.card--ready) .actions .btn { opacity: 0.4; }
 
 .rule-saved {
   display: flex;
@@ -170,7 +170,7 @@
 .rule-saved i { color: var(--tone-green); font-style: normal; font-weight: 800; }
 .rule-saved b { color: var(--text); font-weight: 600; }
 
-.approval .detail i { margin-right: 8px; color: var(--text-faint); font-style: normal; }
+.permission .detail i { margin-right: 8px; color: var(--text-faint); font-style: normal; }
 
 .approval .detail {
   font-family: var(--font-mono);
