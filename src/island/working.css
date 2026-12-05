@@ -50,14 +50,14 @@
   padding: 1.5px;
   border-radius: inherit;
   background: conic-gradient(from var(--lit-turn), transparent 0 52%, var(--lit-a) 70%, transparent 74% 77%, var(--lit-b) 95%, transparent 100%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask: linear-gradient(var(--black) 0 0) content-box, linear-gradient(var(--black) 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .work-working .work-ring { animation: atl-spin 1.4s linear infinite; }
-  .work-reviewing .work-ring { animation: atl-spin 1.1s linear infinite; }
+  .work-working .work-ring { animation: atl-spin var(--spin) linear infinite; }
+  .work-reviewing .work-ring { animation: atl-spin var(--spin) linear infinite; }
   .work-new.work-working, .work-new.work-reviewing { animation: work-arrive 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
   .work-new.work-done { animation: hop 0.42s ease-in-out 2; }
   .work-new.work-waiting, .work-new.work-found { animation: wiggle 0.45s 3; }
