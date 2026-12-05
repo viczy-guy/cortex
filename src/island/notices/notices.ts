@@ -202,27 +202,27 @@ export function sayLine(phrase: Phrase, pull: PullLookup): HTMLElement[] {
   // request: GitHub's own facts.
   const github = first.github;
   const found = github && (github.kind === "review" || github.kind === "failed") ? pull(github.url, github.kind === "review") : undefined;
-  const say =
-    github?.kind === "review" && found?.requested_by
-      ? el("b", undefined, t("box.review", found.requested_by))
-      : github?.kind === "approved" && github.by
-        ? el("b", undefined, t("box.approved", github.by, github.number))
-        : bold(first);
+  const asks = github?.kind === "review" ? found?.requested_by : undefined;
+  const say = asks ? el("b", undefined, t("box.review", asks)) : github?.kind === "approved" && github.by ? el("b", undefined, t("box.approved", github.by, github.number)) : bold(first);
+  // A team's request names nobody who asks: the notice's own place names who opened it, whose photo leads.
+  const where = found && (github?.kind !== "review" || asks) ? pullWhere(found) : first.detail;
   const who = facedBy(first, pull);
-  return [who ? photo(who) : signs([first]), text(say, found ? pullWhere(found) : first.detail), go];
+  return [who ? photo(who) : signs([first]), text(say, where), go];
 }
 
 /** The kinds whose notice names a person (#90), who Rust says; Atlantis and the agents keep their signs. */
 const BY: ReadonlySet<GithubNotice["kind"]> = new Set(["review", "approved", "mention", "comment", "changes_requested", "merged", "merged_unapplied"]);
 
 /**
- * Whose photo a one-notice line shows (#90): for a review, who the line says
- * asks (the pull request it found, of whichever account), else who Rust says.
+ * Whose photo a one-notice line shows (#90): for a review, the person the
+ * line names from the pull request it found (of whichever account): who
+ * asks, or, for a team, who opened it; else who Rust says.
  */
 export function facedBy(notice: ViewNotice, pull: PullLookup): string | undefined {
   const github = notice.github;
   if (!github || !BY.has(github.kind)) return undefined;
-  return github.kind === "review" ? (pull(github.url, true)?.requested_by ?? github.by) : github.by;
+  const found = github.kind === "review" ? pull(github.url, true) : undefined;
+  return (found ? (found.requested_by ?? found.author) : undefined) ?? github.by ?? undefined;
 }
 
 /** Their photo where the line's icon goes (#90): 14 pt, before the name. */

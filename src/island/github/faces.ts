@@ -6,8 +6,9 @@
 import { el } from "../../shared/dom";
 
 const photos = new Map<string, string>();
-/** Bumped when someone's photo comes, changes or goes. */
+/** Each photo's version, from one counter, only while it is here. */
 const versions = new Map<string, number>();
+let version = 0;
 
 /** The photos Rust has, by login in lower case. */
 export function setPhotos(urls: Record<string, string>): void {
@@ -16,9 +17,8 @@ export function setPhotos(urls: Record<string, string>): void {
   for (const [login, url] of Object.entries(urls)) {
     if (url.startsWith("data:image/")) photos.set(login, url);
   }
-  for (const login of new Set([...before.keys(), ...photos.keys()])) {
-    if (before.get(login) !== photos.get(login)) versions.set(login, (versions.get(login) ?? 0) + 1);
-  }
+  for (const [login, url] of photos) if (before.get(login) !== url) versions.set(login, ++version);
+  for (const login of versions.keys()) if (!photos.has(login)) versions.delete(login);
 }
 
 /** Changes with `login`'s photo: a line drawn with it redraws when it comes or is renewed. */
