@@ -1,9 +1,11 @@
 //! The terminal in the island's box (#86, ADR 0006, 13): your login shell in
-//! a pseudo-terminal, in your home folder, started only by your click. What
-//! reaches it is what the island writes (your keys, your paste, the
-//! terminal's replies to the shell); what it prints goes back on the
-//! island's own channel. It ends on your "End", when the shell exits, or
-//! with Ferlo. Only the island calls in here (`capabilities/default.json`).
+//! a pseudo-terminal, in your home folder, started only by your click; or,
+//! on your "Continue" in a conversation's history (#262), its agent's own
+//! CLI going on with it, in its folder. What reaches it is what the island
+//! writes (your keys, your paste, the terminal's replies to the shell); what
+//! it prints goes back on the island's own channel. It ends on your "End",
+//! when the shell exits, or with Ferlo. Only the island calls in here
+//! (`capabilities/default.json`).
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -12,7 +14,10 @@ use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use cortex_core::requests::Agent as Runner;
+use cortex_core::transcripts::Agent;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use serde::Deserialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
@@ -41,6 +46,16 @@ pub const INVALID: &str = "invalid";
 pub const FAILED: &str = "failed";
 /// Ferlo is quitting: nothing new starts.
 pub const CLOSING: &str = "closing";
+/// The agent to continue a conversation with is not on this computer.
+pub const NO_AGENT: &str = "no-agent";
+
+/// A conversation to go on with (#262): which agent's, and its id. Its
+/// folder is read in Rust, never taken from the island.
+#[derive(Deserialize)]
+pub struct Continue {
+    agent: Agent,
+    id: String,
+}
 
 #[derive(Default)]
 pub struct TerminalState {
@@ -77,17 +92,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("terminal mutex poisoned")
 }
 
-/// Your click on the terminal: your shell starts, sized to the box. One at a
-/// time: a new one ends the one before. Off the runtime that serves the
-/// agents' socket.
+/// Your click on the terminal: your shell starts, sized to the box; or the
+/// agent that goes on with conversation `resume`. One at a time: a new one
+/// ends the one before. Off the runtime that serves the agents' socket.
 #[tauri::command]
 pub async fn terminal_open(
     app: AppHandle,
     cols: u16,
     rows: u16,
     output: Channel<InvokeResponseBody>,
+    resume: Option<Continue>,
 ) -> Result<u64, String> {
-    tauri::async_runtime::spawn_blocking(move || open(&app, cols, rows, output))
+    tauri::async_runtime::spawn_blocking(move || open(&app, cols, rows, output, resume))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -97,12 +113,18 @@ fn open(
     cols: u16,
     rows: u16,
     output: Channel<InvokeResponseBody>,
+    resume: Option<Continue>,
 ) -> Result<u64, String> {
     let state = app.state::<TerminalState>();
     let _one = lock(&state.opening);
     if state.closing.load(Ordering::Relaxed) {
         return Err(CLOSING.into());
     }
+    // What starts, found first: one that cannot start leaves the terminal shown as it was.
+    let command = match &resume {
+        Some(resume) => continuing(app, resume)?,
+        None => shell(),
+    };
     let old = lock(&state.shown).take();
     if let Some(old) = old {
         end(app, old);
@@ -126,7 +148,7 @@ fn open(
         .map_err(|e| failed("writer", &e))?;
     let child = pair
         .slave
-        .spawn_command(shell())
+        .spawn_command(command)
         .map_err(|e| failed("shell", &e))?;
     drop(pair.slave);
     let pid = child.process_id();
@@ -377,6 +399,32 @@ fn size(cols: u16, rows: u16) -> PtySize {
     }
 }
 
+/// The agent going on with a conversation: its CLI, found as the box finds
+/// it, with the conversation's id, in the folder it ran in (as its file
+/// says), with the `PATH` the box's agents get.
+fn continuing(app: &AppHandle, resume: &Continue) -> Result<CommandBuilder, String> {
+    let found = crate::transcripts::resume(app, resume.agent, &resume.id)?;
+    let runner = match resume.agent {
+        Agent::Claude => Runner::ClaudeCode,
+        Agent::Codex => Runner::Codex,
+    };
+    let program = crate::requests::find(runner).ok_or(NO_AGENT)?;
+    let mut command = CommandBuilder::new(program);
+    command.args(&found.args);
+    command.cwd(&found.folder);
+    command.env("PWD", &found.folder);
+    command.env("PATH", crate::requests::agent_path());
+    // Dev aid, as the box's: the agent's own home (its sign-in, its
+    // conversations) while Ferlo runs from a throwaway one.
+    #[cfg(debug_assertions)]
+    if let Some(home) = std::env::var_os("CORTEX_DEV_AGENT_HOME") {
+        command.env("HOME", home);
+    }
+    #[cfg(unix)]
+    looks(&mut command);
+    Ok(command)
+}
+
 /// Your shell: on macOS and Linux the one in `$SHELL` (else your account's),
 /// as a login shell, in your home folder; on Windows, PowerShell as Windows
 /// ships it, by its full path (else the system's own shell).
@@ -384,21 +432,7 @@ fn shell() -> CommandBuilder {
     #[cfg(unix)]
     {
         let mut command = CommandBuilder::new_default_prog();
-        command.env("TERM", "xterm-256color");
-        command.env("COLORTERM", "truecolor");
-        let has_locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-            .iter()
-            .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
-        // Started from the Dock or a menu there is no locale: text would not
-        // be UTF-8. macOS knows "UTF-8" alone; glibc wants "C.UTF-8".
-        if !has_locale {
-            let utf8 = if cfg!(target_os = "macos") {
-                "UTF-8"
-            } else {
-                "C.UTF-8"
-            };
-            command.env("LC_CTYPE", utf8);
-        }
+        looks(&mut command);
         command
     }
     #[cfg(windows)]
@@ -421,6 +455,27 @@ fn shell() -> CommandBuilder {
             command.cwd(home);
         }
         command
+    }
+}
+
+/// What a program in the terminal is told it runs in: colors, and text in
+/// UTF-8.
+#[cfg(unix)]
+fn looks(command: &mut CommandBuilder) {
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
+    let has_locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
+    // Started from the Dock or a menu there is no locale: text would not
+    // be UTF-8. macOS knows "UTF-8" alone; glibc wants "C.UTF-8".
+    if !has_locale {
+        let utf8 = if cfg!(target_os = "macos") {
+            "UTF-8"
+        } else {
+            "C.UTF-8"
+        };
+        command.env("LC_CTYPE", utf8);
     }
 }
 

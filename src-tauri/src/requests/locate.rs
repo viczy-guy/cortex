@@ -56,7 +56,7 @@ pub(crate) fn kill_tree(pid: u32, hard: bool) {
 
 /// The `PATH` an agent gets: your login shell's, then Ferlo's own, absolute
 /// entries only, so that nothing is ever looked up in the request's folder.
-pub(super) fn agent_path() -> std::ffi::OsString {
+pub(crate) fn agent_path() -> std::ffi::OsString {
     let login = login_path()
         .map(std::env::split_paths)
         .into_iter()
@@ -126,7 +126,7 @@ fn read_login_path() -> Option<String> {
 /// install folders and, for Claude Code, the one your editor's extension
 /// carries. Only a real executable: on Windows an `.exe`, never a script a
 /// shell would have to read.
-pub(super) fn find(agent: Agent) -> Option<PathBuf> {
+pub(crate) fn find(agent: Agent) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     {
         let var = match agent {

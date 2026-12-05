@@ -42,6 +42,8 @@ const COMMANDS: &[&str] = &[
     "island_set_tabs",
     "agents_extensions",
     "conversations_all",
+    "conversation_history",
+    "conversation_folder",
     "language_set",
     "island_gaze_origin",
     "splash_done",

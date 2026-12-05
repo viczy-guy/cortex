@@ -42,6 +42,39 @@ export interface ConversationListed {
   first: string;
 }
 
+/** A command it ran or a file it touched, on one line (#262). */
+export type HistoryDid = "ran" | "read" | "edited" | "created" | "deleted" | "searched" | "fetched" | "used";
+
+/** One thing in a conversation's history (#262), in the order it happened. */
+export type HistoryEntry =
+  | { kind: "you"; text: string; image: boolean }
+  | { kind: "agent"; text: string }
+  | {
+      kind: "tool";
+      did: HistoryDid;
+      what: string;
+      /** Done, failed, or no answer yet. */
+      ok: boolean | null;
+      added: number;
+      removed: number;
+      /** You allowed it, or refused it, on its card. */
+      asked: boolean | null;
+      error: string | null;
+    }
+  | { kind: "helper"; name: string; ask: string; steps: number | null; ok: boolean | null }
+  | { kind: "pull"; repo: string; number: number; url: string }
+  | { kind: "error"; text: string };
+
+/** A conversation's last messages, read only when it is opened (#262). */
+export interface ConversationHistory {
+  entries: HistoryEntry[];
+  /** Messages before the first shown. */
+  earlier: number;
+  folder: string;
+  /** What continues it in a terminal, for "Copy the command"; `null` when it cannot. */
+  command: string | null;
+}
+
 export interface SessionKey {
   agent: string;
   session_id: string;
@@ -548,6 +581,11 @@ export const api = {
   agentsExtensions: (ask: boolean) => invoke<ExtensionsView>("agents_extensions", { ask }),
   /** Every conversation on this computer, the newest first (#262): read only when asked. */
   conversationsAll: () => invoke<ConversationListed[]>("conversations_all"),
+  /** Its last `messages` messages; refused with `gone` or `failed`. */
+  conversationHistory: (agent: ConversationListed["agent"], id: string, messages: number) =>
+    invoke<ConversationHistory>("conversation_history", { agent, id, messages }),
+  /** Its folder, in the system's file manager; refused with `gone` or `no-folder`. */
+  conversationFolder: (agent: ConversationListed["agent"], id: string) => invoke<void>("conversation_folder", { agent, id }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),
@@ -607,11 +645,11 @@ export const api = {
   requestsRename: (chat: string, name: string) => invoke<boolean>("requests_rename", { chat, name }),
   /** "Explain" under a plan (#162), the run the card shows: refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
   explainPlan: (url: string, plannedAt: string) => invoke<Explanation>("explain_plan", { url, plannedAt }),
-  /** The terminal (#86, ADR 0006, 13): your shell starts; what it prints comes as bytes, its end as `{ exit }`. */
-  terminalOpen: (cols: number, rows: number, onOutput: (message: TerminalOutput) => void) => {
+  /** The terminal (#86, ADR 0006, 13): your shell starts, or the agent going on with `resume` (#262; refused with `gone`, `no-folder` or `no-agent`); what it prints comes as bytes, its end as `{ exit }`. */
+  terminalOpen: (cols: number, rows: number, onOutput: (message: TerminalOutput) => void, resume: TerminalResume | null) => {
     const output = new Channel<TerminalOutput>();
     output.onmessage = onOutput;
-    return invoke<number>("terminal_open", { cols, rows, output });
+    return invoke<number>("terminal_open", { cols, rows, output, resume });
   },
   /** Refused with `not-open`, `full` (the shell is not reading) or `invalid`. */
   terminalWrite: (id: number, data: string) => invoke<void>("terminal_write", { id, data }),
@@ -660,6 +698,12 @@ export interface AtlantisLive {
   since: string;
   url: string | null;
 }
+/** A conversation the terminal goes on with (#262): Rust finds its folder. */
+export interface TerminalResume {
+  agent: ConversationListed["agent"];
+  id: string;
+}
+
 /** What the terminal sends: what the shell printed (bytes; a large piece may come as a list of numbers), or that it ended. */
 export type TerminalOutput = ArrayBuffer | number[] | { exit: number };
 /** Claude Code's three answers about a plan (#162), from `cortex_core::explain`. */

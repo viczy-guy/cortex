@@ -1,9 +1,13 @@
 //! Every conversation Claude Code and the Codex keep on this computer
 //! (#262), for the Agents tab's "All": read from their own files when the
-//! list is shown, and then only what was added to each since. Read only:
-//! nothing here writes to them, and nothing read leaves the computer.
+//! list is shown, and then only what was added to each since; one's history
+//! only when you open it. Read only: nothing here writes to them, and
+//! nothing read leaves the computer. A conversation is found by its id among
+//! the files read here, never by a path the island gives.
 
-use cortex_core::transcripts::{codex_titles, newest_first, ClaudeScan, CodexScan, Listed};
+use cortex_core::transcripts::history::{resume_args, resume_command, History, HistoryScan};
+use cortex_core::transcripts::{codex_titles, newest_first, Agent, ClaudeScan, CodexScan, Listed};
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom};
@@ -108,6 +112,125 @@ fn all(
         }))
         .collect();
     newest_first(listed, own)
+}
+
+/// The conversation is no longer among the files read (or its file went).
+pub const GONE: &str = "gone";
+/// Its folder is no longer there.
+pub const NO_FOLDER: &str = "no-folder";
+const FAILED: &str = "failed";
+
+/// One conversation's history, its folder, and what continues it in a
+/// terminal (`None` for an id that could pass for an option).
+#[derive(Serialize)]
+pub struct HistoryView {
+    #[serde(flatten)]
+    history: History,
+    folder: String,
+    command: Option<String>,
+}
+
+/// Its last `messages` messages, read from its file only now.
+#[tauri::command]
+pub async fn conversation_history(
+    app: AppHandle,
+    agent: Agent,
+    id: String,
+    messages: u32,
+) -> Result<HistoryView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (path, folder) = found(&files(&app), agent, &id).ok_or(GONE)?;
+        let file = File::open(&path).map_err(|e| match e.kind() {
+            ErrorKind::NotFound => GONE.to_owned(),
+            _ => FAILED.to_owned(),
+        })?;
+        let mut scan = HistoryScan::new(messages);
+        let feed = match agent {
+            Agent::Claude => HistoryScan::feed_claude,
+            Agent::Codex => HistoryScan::feed_codex,
+        };
+        read_on(file, 0, MAX_LINE, |line| feed(&mut scan, line)).map_err(|_| FAILED)?;
+        Ok(HistoryView {
+            command: resume_command(agent, &folder, &id, cfg!(windows)),
+            history: scan.history(),
+            folder,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// "Open the folder": the system's file manager shows where it ran.
+#[tauri::command]
+pub async fn conversation_folder(app: AppHandle, agent: Agent, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, folder) = found(&files(&app), agent, &id).ok_or(GONE)?;
+        let path = openable(Path::new(&folder)).ok_or(NO_FOLDER)?;
+        crate::github::open_in_browser(&path.to_string_lossy())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// What continues conversation `id` in the island's terminal: the agent's
+/// arguments and the folder it ran in, as its file says (an existing one).
+pub(crate) struct Resume {
+    pub args: [String; 2],
+    pub folder: PathBuf,
+}
+
+pub(crate) fn resume(app: &AppHandle, agent: Agent, id: &str) -> Result<Resume, String> {
+    resumed(&files(app), agent, id)
+}
+
+fn resumed(files: &Files, agent: Agent, id: &str) -> Result<Resume, String> {
+    let args = resume_args(agent, id).ok_or(GONE)?.map(str::to_owned);
+    let (_, folder) = found(files, agent, id).ok_or(GONE)?;
+    // As it ran there: the agent finds its conversation by that folder.
+    let folder = PathBuf::from(folder);
+    if !(folder.is_absolute() && folder.is_dir()) {
+        return Err(NO_FOLDER.into());
+    }
+    Ok(Resume { args, folder })
+}
+
+fn files(app: &AppHandle) -> std::sync::MutexGuard<'_, Files> {
+    app.state::<TranscriptsState>()
+        .inner()
+        .files
+        .lock()
+        .expect("transcripts poisoned")
+}
+
+/// A conversation's file among those read, and its folder.
+fn found(files: &Files, agent: Agent, id: &str) -> Option<(PathBuf, String)> {
+    match agent {
+        Agent::Claude => files
+            .claude
+            .iter()
+            .filter(|(path, _)| path.file_stem().is_some_and(|stem| stem == id))
+            .find_map(|(path, known)| {
+                Some((path.clone(), known.scan.listed(id, known.helpers)?.folder))
+            }),
+        Agent::Codex => files
+            .codex
+            .iter()
+            .filter(|(_, known)| known.scan.id() == Some(id))
+            .find_map(|(path, known)| Some((path.clone(), known.scan.listed(None)?.folder))),
+    }
+}
+
+/// A folder as the system opens it: one that exists, as it really is, and
+/// never an app (macOS would start it).
+fn openable(folder: &Path) -> Option<PathBuf> {
+    if !folder.is_absolute() {
+        return None;
+    }
+    let real = std::fs::canonicalize(folder).ok()?;
+    let app = real
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"));
+    (real.is_dir() && !app).then_some(real)
 }
 
 /// `CLAUDE_CONFIG_DIR`, else `~/.claude`.
@@ -400,6 +523,65 @@ mod tests {
 
     const ID: &str = "4ef046cc-ad8a-42ff-9978-3822d04228f4";
     const THREAD: &str = "019a1b2c-3d4e-7f60-8a9b-0c1d2e3f4a5b";
+
+    #[test]
+    fn a_conversation_is_found_by_its_id_among_those_read_and_goes_on_only_in_its_folder() {
+        let home = scratch("found");
+        let claude = home.join(".claude");
+        let folder = home.join("loja");
+        std::fs::create_dir_all(&folder).unwrap();
+        let project = claude.join("projects").join("-loja");
+        std::fs::create_dir_all(&project).unwrap();
+        let line = |cwd: &Path| {
+            format!(
+                "{}\n",
+                serde_json::json!({"type": "user", "timestamp": "2026-12-05T10:00:00Z", "cwd": cwd, "message": {"content": "Corrige"}})
+            )
+        };
+        let file = project.join(format!("{ID}.jsonl"));
+        append(&file, &line(&folder));
+        let moved = "5ef046cc-ad8a-42ff-9978-3822d04228f4";
+        append(
+            &project.join(format!("{moved}.jsonl")),
+            &line(&home.join("gone")),
+        );
+        let mut files = Files::default();
+        all(&mut files, Some(&claude), None, &HashSet::new());
+
+        let (path, at) = found(&files, Agent::Claude, ID).unwrap();
+        assert_eq!((path, at), (file.clone(), folder.to_string_lossy().into()));
+        // Only by an id it read, of that agent: never a path.
+        assert!(found(&files, Agent::Codex, ID).is_none());
+        assert!(found(&files, Agent::Claude, "../../etc/passwd").is_none());
+        let resume = resumed(&files, Agent::Claude, ID).unwrap();
+        assert_eq!(resume.args, ["--resume".to_owned(), ID.to_owned()]);
+        assert_eq!(resume.folder, folder);
+        assert_eq!(
+            resumed(&files, Agent::Claude, moved).err().as_deref(),
+            Some(NO_FOLDER)
+        );
+        assert_eq!(
+            resumed(&files, Agent::Claude, "4ef0-never-read")
+                .err()
+                .as_deref(),
+            Some(GONE)
+        );
+
+        // A folder is shown as it really is, and never an app.
+        assert_eq!(openable(&folder), std::fs::canonicalize(&folder).ok());
+        assert_eq!(openable(Path::new("loja")), None);
+        assert_eq!(openable(&file), None);
+        let app = home.join("Tool.app");
+        std::fs::create_dir_all(&app).unwrap();
+        assert_eq!(openable(&app), None);
+        #[cfg(unix)]
+        {
+            let plain = home.join("plain");
+            std::os::unix::fs::symlink(&app, &plain).unwrap();
+            assert_eq!(openable(&plain), None);
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn each_file_is_read_once_and_then_only_what_was_added() {
