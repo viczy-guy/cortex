@@ -15,6 +15,9 @@ follows [Semantic Versioning](https://semver.org).
   at the phrase, hops once only for what went well and never for an error
   (#254).
 - **Settings → Island → Mascot size:** small (as before), medium or large.
+- **Send a suggestion** from Settings → About, or from the menu-bar item:
+  an idea or a problem becomes an issue in Ferlo's repository, sent with
+  your GitHub account; without one, through the browser or copied (#250).
 
 ### Changed
 

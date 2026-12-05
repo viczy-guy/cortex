@@ -1,8 +1,11 @@
 //! The language of every text (#154): the one picked in Settings, else the
 //! system's. The webviews translate their own texts; Rust only draws the
-//! menu-bar item and a window title.
+//! menu-bar item, a window title and a suggestion's kind (its issue's title).
 
-use cortex_core::prefs::{language, Prefs};
+use cortex_core::{
+    prefs::{language, Prefs},
+    suggestion::Kind,
+};
 
 /// The language shown now: "en" or "pt".
 pub fn current(prefs: &Prefs) -> &'static str {
@@ -18,13 +21,25 @@ pub fn settings_title(lang: &str) -> &'static str {
     }
 }
 
-/// The menu-bar item's two entries (macOS).
+/// The menu-bar item's three entries (macOS).
 #[cfg(target_os = "macos")]
-pub fn menu_texts(lang: &str) -> (&'static str, &'static str) {
+pub fn menu_texts(lang: &str) -> (&'static str, &'static str, &'static str) {
     if lang == "pt" {
-        ("Ajustes…", "Encerrar o Ferlo")
+        ("Ajustes…", "Enviar sugestão…", "Encerrar o Ferlo")
     } else {
-        ("Settings…", "Quit Ferlo")
+        ("Settings…", "Send a suggestion…", "Quit Ferlo")
+    }
+}
+
+/// A suggestion's kind, first in its issue's title (#250): the page's words.
+pub fn suggestion_kind(lang: &str, kind: Kind) -> &'static str {
+    match (lang == "pt", kind) {
+        (true, Kind::Idea) => "Ideia",
+        (true, Kind::Broken) => "Algo não funciona",
+        (true, Kind::Other) => "Outro",
+        (false, Kind::Idea) => "Idea",
+        (false, Kind::Broken) => "Something doesn't work",
+        (false, Kind::Other) => "Other",
     }
 }
 

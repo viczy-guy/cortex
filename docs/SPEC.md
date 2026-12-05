@@ -575,11 +575,13 @@ island, and it stands still with Reduce motion.
   check, with **Update and restart** once a verified update is ready. It
   also picks the language (see [Language](#language)).
 - **About** shows the app version, **What's new** (the list of the update
-  screen, see [Opening screen](#opening-screen)), its local-only policy, and
-  Quit Ferlo.
+  screen, see [Opening screen](#opening-screen)), its local-only policy,
+  **Send a suggestion** (see [Suggestions](#suggestions)) and Quit Ferlo.
 
-On macOS, Cortex also has a menu-bar item with **Settings…** and **Quit
-Ferlo** (**Ajustes…** and **Encerrar o Ferlo** in Portuguese). It is a native menu, so it still quits when the island's web view
+On macOS, Cortex also has a menu-bar item with **Settings…**, **Send a
+suggestion…** and **Quit Ferlo** (**Ajustes…**, **Enviar sugestão…** and
+**Encerrar o Ferlo** in Portuguese). Send a suggestion… opens About with the
+cursor in the box. It is a native menu, so it still quits when the island's web view
 does not respond; a background app is not listed in Force Quit.
 Opening Cortex while it runs (the Finder, Launchpad, Spotlight) opens
 Settings.
@@ -702,8 +704,30 @@ summary also carries the Atlantis tab's pull requests (#173).
 
 Cortex opens GitHub links from the current summaries (Atlantis's live logs
 included, #173), the fixed GitHub device
-login page, and the GitHub CLI site through the OS with the URL as one argument
-and no shell.
+login page, the GitHub CLI site, and the suggestions' form and issues (made
+from the fixed repository and an issue's number) through the OS with the URL
+as one argument and no shell.
+
+### Suggestions
+
+Settings → About → **Send a suggestion** (#250, ADR 0007) turns an idea or a
+problem into an issue in Ferlo's repository: it says what it is (**Idea**,
+**Something doesn't work** or **Other**) and holds up to 2,000 characters.
+With a GitHub account Ferlo reads (the one `gh` uses, else the first),
+**Send** creates the issue as that account, only on the click, then shows
+its number with **Open** and **Send another**; the box says the issue is
+public, with the person's name. Without one, **Continue in the browser**
+opens GitHub's form with the title, the text and the version filled in (a
+text too long for the address, past 6,000 characters once encoded, is left
+out of it, and the box says to copy it). **Copy text** copies it all, to
+send another way. The title is the kind and
+the text's first line; the body ends with the version and the system
+("Ferlo 0.12.0 · macOS 26.2") and an HTML comment a workflow on the
+repository looks for: it adds the `sugestão` label, which people outside the
+project cannot set, and puts the issue in the board's Sugestões column once
+the maintainer's token for it is saved. A send that fails says so (GitHub's
+own words stay out: a call with a token never shows what `gh` printed), and
+the text stays.
 
 ## Updates
 

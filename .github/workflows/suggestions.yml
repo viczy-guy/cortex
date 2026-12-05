@@ -1,0 +1,62 @@
+name: Suggestions
+
+# An issue sent from Ferlo (#250, ADR 0007): from the app (the marker in its
+# body) or through its form (the label the form sets). It gets the
+# `sugestão` label, which nobody outside the project can set through the
+# API, and, once the maintainer saves a classic token with the `project`
+# scope as FERLO_BOARD_TOKEN, the board's "Sugestões" column. Nothing the
+# issue says reaches a shell: only its number and id, through the
+# environment.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  file:
+    if: contains(github.event.issue.body, '<!-- ferlo:suggestion -->') || contains(github.event.issue.labels.*.name, 'sugestão')
+    runs-on: ubuntu-latest
+    env:
+      REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - name: Label
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue edit "$NUMBER" --repo "$REPO" --add-label "sugestão"
+
+      - name: Board
+        env:
+          GH_TOKEN: ${{ secrets.FERLO_BOARD_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          ISSUE: ${{ github.event.issue.node_id }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::No FERLO_BOARD_TOKEN yet: labeled, not on the board."
+            exit 0
+          fi
+          # The maintainer's board is his project number 1.
+          ids=$(gh api graphql -f owner="$OWNER" -f query='
+            query($owner: String!) {
+              user(login: $owner) {
+                projectV2(number: 1) {
+                  id
+                  field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } }
+                }
+              }
+            }' --jq '.data.user.projectV2 | [.id, .field.id, ((.field.options[] | select(.name == "Sugestões") | .id) // "")] | @tsv')
+          read -r project field option <<< "$ids"
+          if [ -z "${option:-}" ]; then
+            echo "::error::The board has no Sugestões column."
+            exit 1
+          fi
+          item=$(gh api graphql -f project="$project" -f issue="$ISSUE" -f query='
+            mutation($project: ID!, $issue: ID!) {
+              addProjectV2ItemById(input: {projectId: $project, contentId: $issue}) { item { id } }
+            }' --jq '.data.addProjectV2ItemById.item.id')
+          gh api graphql -f project="$project" -f item="$item" -f field="$field" -f option="$option" -f query='
+            mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
+              updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field, value: {singleSelectOptionId: $option}}) { projectV2Item { id } }
+            }' > /dev/null

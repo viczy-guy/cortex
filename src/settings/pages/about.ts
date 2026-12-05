@@ -1,6 +1,6 @@
 /**
  * Settings → About: the mascot big, the version, What's new (#180), the
- * local-only policy and Quit.
+ * local-only policy, Send a suggestion (#250) and Quit.
  */
 
 import { button, el } from "../../shared/dom";
@@ -9,6 +9,7 @@ import { api } from "../../shared/ipc";
 import { errorLine, setText } from "../../shared/ui/kit";
 import { momentMascot } from "../mascot";
 import { S } from "../state";
+import { suggestionSection } from "./suggestion";
 
 let draw: () => void = () => undefined;
 
@@ -25,7 +26,7 @@ export function aboutPage(page: HTMLElement): void {
   head.append(momentMascot("about"), el("h1", undefined, "Ferlo"), tagline, actions, el("p", "about-note", t("about.note")));
   const quit = el("div", "about-quit");
   quit.append(button("btn-ghost btn-danger", t("about.quit"), () => void api.quit()));
-  page.append(head, error, quit);
+  page.append(head, error, suggestionSection(), quit);
 
   failed = (message) => setText(error, message);
   draw = () => {

@@ -132,6 +132,18 @@ impl GithubState {
             .then(|| self.answered_ms.load(Ordering::Relaxed))
     }
 
+    /// Whether Ferlo reads `login` now: the only account a suggestion may go
+    /// as (#250).
+    pub fn connected(&self, login: &str) -> bool {
+        let inner = self.lock();
+        inner.status.enabled
+            && inner
+                .status
+                .accounts
+                .iter()
+                .any(|a| a.state == "ok" && a.login.eq_ignore_ascii_case(login))
+    }
+
     /// Poll now rather than at the next turn.
     pub fn refresh(&self) {
         if self.enabled() {
@@ -154,7 +166,7 @@ impl GithubState {
     }
 }
 
-fn find_gh() -> Option<PathBuf> {
+pub(crate) fn find_gh() -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("CORTEX_GH") {
         let p = PathBuf::from(path);
@@ -213,7 +225,7 @@ fn installer() -> Option<(&'static str, PathBuf)> {
 }
 
 #[derive(Debug)]
-struct GhError(String);
+pub(crate) struct GhError(pub(crate) String);
 
 fn detail(s: &str) -> String {
     s.lines()
@@ -261,7 +273,7 @@ fn child_command(path: &Path) -> Command {
     command
 }
 
-fn run_gh(gh: &Path, args: &[&str], token: Option<&str>) -> Result<String, GhError> {
+pub(crate) fn run_gh(gh: &Path, args: &[&str], token: Option<&str>) -> Result<String, GhError> {
     let fail = |e: std::io::Error| GhError(detail(&e.to_string()));
     let mut command = child_command(gh);
     command.args(args);
@@ -328,7 +340,8 @@ fn run_gh(gh: &Path, args: &[&str], token: Option<&str>) -> Result<String, GhErr
     }
     String::from_utf8(output).map_err(|_| GhError("unexpected response from gh".into()))
 }
-fn fetch_summary(gh: &Path, login: &str) -> Result<GithubSummary, GhError> {
+/// The account's token, for the environment of that one call: never kept.
+pub(crate) fn account_token(gh: &Path, login: &str) -> Result<String, GhError> {
     if !is_valid_login(login) {
         return Err(GhError("invalid GitHub login".into()));
     }
@@ -342,6 +355,12 @@ fn fetch_summary(gh: &Path, login: &str) -> Result<GithubSummary, GhError> {
     if !is_valid_token(token) {
         return Err(GhError("gh returned no usable token".into()));
     }
+    Ok(token.to_owned())
+}
+
+fn fetch_summary(gh: &Path, login: &str) -> Result<GithubSummary, GhError> {
+    let token = account_token(gh, login)?;
+    let token = token.as_str();
     let response = run_gh(
         gh,
         &[
@@ -628,7 +647,7 @@ pub fn open_url(url: String, app: AppHandle, state: State<'_, GithubState>) -> R
     open_in_browser(&url)
 }
 
-fn open_in_browser(url: &str) -> Result<(), String> {
+pub(crate) fn open_in_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut command = Command::new("open");
     #[cfg(target_os = "linux")]

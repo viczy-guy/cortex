@@ -18,6 +18,7 @@ import { drawLook, lookPage } from "./pages/look";
 import { drawNotices, noticesPage } from "./pages/notices";
 import { drawOverview, overviewPage } from "./pages/overview";
 import { extensionsWaiting, loadExtensions, skillsPage } from "./pages/skills";
+import { focusSuggestion } from "./pages/suggestion";
 import { changed, onChange, type PageId, S, setGo } from "./state";
 
 // The language first: every text below is drawn in it (#154).
@@ -195,11 +196,20 @@ function showReviewer(): void {
   reviewerOwed = true;
   requestAnimationFrame(scrollToReviewer);
 }
-if (new URLSearchParams(window.location.search).get("at") === "reviewer") {
-  showReviewer();
-  // Opened again (another language), it goes back to the page it was on, not here.
-  history.replaceState(null, "", window.location.pathname + window.location.hash);
+/** The menu bar's "Send a suggestion…" (#250): About, the cursor in the box. */
+function showSuggestion(): void {
+  if (pages.get("about")!.item.hidden) {
+    search.input.value = "";
+    filter("");
+  }
+  show("about");
+  focusSuggestion();
 }
+const at = new URLSearchParams(window.location.search).get("at");
+if (at === "reviewer") showReviewer();
+if (at === "suggestion") showSuggestion();
+// Opened again (another language), it goes back to the page it was on, not here.
+if (at) history.replaceState(null, "", window.location.pathname + window.location.hash);
 
 async function start(): Promise<void> {
   // Subscribe before loading; an event received during a load is fresher.
@@ -251,6 +261,7 @@ async function start(): Promise<void> {
   await listen(ISLAND_SCREENS_EVENT, () => void refreshScreens());
   await listen<string>(SETTINGS_AT_EVENT, ({ payload }) => {
     if (payload === "reviewer") showReviewer();
+    if (payload === "suggestion") showSuggestion();
   });
   // Only macOS reports a screen change; elsewhere the list is read again
   // whenever Settings comes forward. A settings file that could not be

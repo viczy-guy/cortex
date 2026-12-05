@@ -17,6 +17,7 @@ mod requests;
 mod rules;
 mod server;
 mod state;
+mod suggestion;
 mod terminal;
 mod updates;
 
@@ -234,6 +235,10 @@ pub fn run() {
             windows::opening_shown,
             away::away_now,
             windows::open_settings,
+            suggestion::suggestion_about,
+            suggestion::suggestion_send,
+            suggestion::suggestion_browser,
+            suggestion::suggestion_open,
             quit,
             rules_list,
             rule_remove,
@@ -361,10 +366,17 @@ pub fn run() {
                 }
             });
 
-            // Dev aid: open Settings at launch, for visual checks without a click.
+            // Dev aid: open Settings at launch, for visual checks without a
+            // click; a place's name (`suggestion`) opens it there.
             #[cfg(debug_assertions)]
-            if std::env::var_os("CORTEX_DEV_OPEN_SETTINGS").is_some() {
-                spawn_open_settings(handle.clone(), false);
+            if let Some(value) = std::env::var_os("CORTEX_DEV_OPEN_SETTINGS") {
+                match value
+                    .to_str()
+                    .filter(|at| windows::SETTINGS_PLACES.contains(at))
+                {
+                    Some(at) => windows::spawn_open_settings_at(handle.clone(), at),
+                    None => spawn_open_settings(handle.clone(), false),
+                }
             }
             // The CLIs found off the main thread, so the box opens at once.
             requests::warm(&handle);

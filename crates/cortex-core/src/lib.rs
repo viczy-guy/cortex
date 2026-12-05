@@ -23,6 +23,7 @@ pub mod protocol;
 pub mod recovery;
 pub mod requests;
 pub mod session;
+pub mod suggestion;
 
 pub use approval::{
     rules_from_json, rules_to_json, AlwaysRule, ApprovalQueue, PendingApproval, Registered,
