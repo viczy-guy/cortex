@@ -197,6 +197,15 @@ const COMMAND_RUNNERS: &[&str] = &[
     "powershell",
     "pwsh",
     "wsl",
+    // Interpreters and package runners: `python -c`, `node -e`, `npx pkg`
+    // run any code (#245). Versioned names (`python3.12`) count as these.
+    "python",
+    "py",
+    "node",
+    "ruby",
+    "perl",
+    "npx",
+    "bunx",
 ];
 
 /// Characters that make the program word stand for something else: an
@@ -488,7 +497,8 @@ fn rule_for(tool_name: &str, detail: &str) -> Option<AlwaysRule> {
         // all run the same runner.
         let name = program.rsplit('/').next().unwrap_or(program).to_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name);
-        if COMMAND_RUNNERS.contains(&name) {
+        let unversioned = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        if COMMAND_RUNNERS.contains(&name) || COMMAND_RUNNERS.contains(&unversioned) {
             return None;
         }
         program.to_owned()
@@ -870,6 +880,15 @@ mod tests {
             "cmd //c del x",
             "coproc rm -rf ~",
             "ls\u{a0}x -la",
+            "python -c 'import os'",
+            "python3 script.py",
+            "python3.12 -c x",
+            "py -c x",
+            "node -e x",
+            "ruby -e x",
+            "perl -e x",
+            "npx cowsay",
+            "bunx cowsay",
         ]
         .into_iter()
         .enumerate()

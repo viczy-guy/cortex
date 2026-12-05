@@ -365,7 +365,9 @@ Sessions stale for 30 min with no events are garbage-collected.
     `{ }`, backticks, backslash, newline), a `VAR=value` prefix, a program
     word with a glob, quotes or `~`, or a command runner (`sudo`, `sh`, `env`,
     `xargs`, `noglob`, `caffeinate`, `pwsh`, …, under any path, case or `.exe`
-    suffix: `/bin/bash`, `BASH`) always shows a card and offers no Always.
+    suffix: `/bin/bash`, `BASH`), an interpreter or package runner (`python`,
+    `node`, `ruby`, `perl`, `npx`, `bunx`, versioned names like `python3.12`
+    included) always shows a card and offers no Always.
     Neither does a command that asks to run outside Claude Code's sandbox
     (`dangerouslyDisableSandbox: true`), and no rule allows one; a command
     the sandbox settings exclude is not told apart. A program word with a
