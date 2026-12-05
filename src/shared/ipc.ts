@@ -216,6 +216,12 @@ export const WORKING_LOOKS = ["ring", "mascot", "light", "quiet"] as const;
 export type WorkingLook = (typeof WORKING_LOOKS)[number];
 export const MASCOT_SIZES = ["small", "medium", "large"] as const;
 export type MascotSize = (typeof MASCOT_SIZES)[number];
+/** The mascot's width on the island and the folded island's height (#254): 18, 24 or 30 points tall. */
+export const MASCOT_SIZE: Record<MascotSize, { width: number; notch: number }> = {
+  small: { width: 30, notch: 30 },
+  medium: { width: 40, notch: 36 },
+  large: { width: 50, notch: 44 },
+};
 export type LookColor = "main" | "body" | "bandana";
 export type OpeningSwitch = "animation" | "sound" | "swap";
 /** The row of icons over the box, one field alone, or a fan out of the island. */

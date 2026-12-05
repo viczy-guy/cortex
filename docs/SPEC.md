@@ -289,10 +289,11 @@ grows into What's new (below); a card never waits for it, and it never
 stays hidden more than 110 seconds (#152). It lands with the squash only
 when the opening's own way out ran. On macOS the check that the island is
 really drawn (#115) runs again 30 seconds after it appears. On a new install (no saved version and
-no "open at login" answer), Settings then opens on the Overview with **Get
-started**: **Connect Claude Code** (the reviewed installer, on Agents) and
-**Connect GitHub** (optional). Each line goes once it is done; later
-launches do not open Settings. It waits for the window to close, What's
+no "open at login" answer), Settings then opens on the Overview, whose
+steps say what is left: **Connect Claude Code** (the reviewed installer, on
+Agents), the mascot (always done: one is picked from the start) and **Sign
+in to GitHub** (optional). A step done gets its check; later launches do
+not open Settings. It waits for the window to close, What's
 new included when the opening grew into it.
 
 The same window shows the updates (#127):
@@ -516,17 +517,29 @@ app's data directory, refreshed on every launch.
 ## Settings
 
 The gear in the island opens a separate, opaque Settings window with a
-sidebar of pages (#151); the arrow keys move through it. A new Settings
-window opens on the Overview.
+sidebar of pages (#151, #244): on top your mascot, the version and whether
+it is up to date; then a search and the pages in groups (Agents, Island,
+Connections). The search keeps the pages whose name or subject words hold
+every word typed (accents ignored); Enter opens the first, the arrow keys
+move through them. A page with a step left shows a count. A new Settings
+window opens on the Overview. Every change is saved at once and says
+**Saved**; a change that fails says why under its row. The window follows
+the system's light or dark look (the island stays dark). On macOS it has
+no title bar: its three buttons sit over the sidebar, and its top edge
+drags it. The mascot shows up at a few moments (the sidebar, the Overview,
+About, an empty list, GitHub signed in); a click makes it react as on the
+island, and it stands still with Reduce motion.
 
-- **Overview** has one line per subject (Claude Code, Always rules, GitHub,
-  Island, Mascot, Sounds, Updates, Open at login) with its state; a click
-  opens its page.
+- **Overview** has the steps to a complete Ferlo (Claude Code connected,
+  the mascot picked, GitHub signed in) with the mascot and a progress bar,
+  then a tile per subject (Claude Code, Always rules, GitHub, Island,
+  Sounds, Updates) with its state; a click opens its page.
 - **Agents**: **Claude Code** shows hook status and offers reviewed
   installation or removal, with the exact diff and a dated backup before
-  writing. **Create an agent** is a disabled card that says it comes in a new
-  version. **Always rules** lists local rules and allows removing one or all;
-  removing all requires a second click within four seconds.
+  writing. **Always rules** lists local rules and allows removing one or all;
+  removing all requires a second click within four seconds. Under **Your
+  agents**, **Create an agent** is a disabled card that says it comes in a
+  new version.
 - **Island** turns the lively mascot on or off, sets the mascot's size on
   the island (small, 18 points tall as before, medium 24 or large 30; the
   folded island grows with it: 30, 36 or 44 px) and the island's screen and

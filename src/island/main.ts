@@ -23,6 +23,7 @@ import {
   ISLAND_PREFS_EVENT,
   type IslandPosition,
   type IslandPrefs,
+  MASCOT_SIZE,
   type MascotSize,
   OPENING_CLOSED_EVENT,
   OUTSIDE_CLICK_EVENT,
@@ -84,12 +85,6 @@ let github: GithubStatus | null = null;
 let updates: UpdateStatus | null = null;
 let updatesError: string | null = null;
 let mascot: Mascot = "eyes";
-/** The mascot's width on the island and the folded island's height (#254): 18, 24 or 30 points tall. */
-const MASCOT_SIZE: Record<MascotSize, { width: number; notch: number }> = {
-  small: { width: 30, notch: 30 },
-  medium: { width: 40, notch: 36 },
-  large: { width: 50, notch: 44 },
-};
 let mascotSize: MascotSize = "small";
 let position: IslandPosition = "top";
 /** It can be dragged along its edge (#184); Rust says where. */

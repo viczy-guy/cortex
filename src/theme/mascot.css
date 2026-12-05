@@ -58,6 +58,9 @@
   .m3d:is([data-float="always"], [data-float="near"].near) .m-float { animation: m-float var(--dur, 3.4s) ease-in-out infinite; }
   .m3d:is([data-float="always"], [data-float="near"].near) .m-shadow { animation: m-shade var(--dur, 3.4s) ease-in-out infinite; }
 }
+/* Nobody sees it (scrolled away, the window hidden): its floating waits.
+   Important: the `animation` shorthands above, more specific, would run it. */
+:is(.m3d.paused, .hidden-page .m3d) :is(.m-float, .m-shadow, .m-z) { animation-play-state: paused !important; }
 @keyframes m-float { 50% { transform: translateY(calc(var(--fl, 4) * -1px)); } }
 @keyframes m-shade { 50% { transform: scale(0.74); opacity: 0.45; } }
 
