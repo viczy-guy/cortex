@@ -135,6 +135,9 @@ pub struct Notice {
     pub file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<u64>,
+    /// A comment's or a mention's words: where a reply from its box goes (#261).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<crate::reply::Place>,
 }
 
 /// A failed workflow run the user started, from GitHub's own notice of it.
@@ -169,6 +172,7 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
         at: None,
         file: None,
         line: None,
+        reply: None,
     };
     let mut out = Vec::new();
     let recent = iso_utc(summary.fetched_at_ms.saturating_sub(APPLIED_WINDOW_MS));
@@ -237,6 +241,7 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
             at: None,
             file: None,
             line: None,
+            reply: None,
         });
     }
     // Changes asked on your own pull requests (#260): amber, they wait for
@@ -329,6 +334,7 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
                 at: None,
                 file: None,
                 line: None,
+                reply: None,
             });
         }
     }
@@ -387,6 +393,7 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
             ),
             file: words.and_then(|w| w.file.clone()),
             line: words.and_then(|w| w.line),
+            reply: words.and_then(|w| crate::reply::place(mark, w)),
         });
     }
     // Turned off in Settings (#260): the island never hears of them.
@@ -1030,7 +1037,7 @@ impl PlanCache {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::marks::tests::{comment, notification};
     use super::*;
     use crate::github::Change;
@@ -1103,7 +1110,7 @@ mod tests {
         }
     }
 
-    fn summary() -> GithubSummary {
+    pub(crate) fn summary() -> GithubSummary {
         GithubSummary {
             login: "me".into(),
             mine: vec![],
@@ -1608,6 +1615,7 @@ mod tests {
             at: None,
             file: None,
             line: None,
+            reply: None,
         }
     }
 
@@ -1769,6 +1777,8 @@ mod tests {
         );
         assert_eq!(all[0].url, "https://github.com/o/loja-web/pull/88");
         assert_eq!(all[0].detail, "loja-web #88");
+        // Nothing to answer without words (#261); an assignment has none.
+        assert_eq!((&all[0].reply, &all[2].reply), (&None, &None));
         let c = &all[1];
         assert_eq!(c.key, "comment:3:78");
         assert_eq!(
@@ -1780,6 +1790,15 @@ mod tests {
             (Some("src/paths.rs"), Some(42))
         );
         assert_eq!(c.url, words.url);
+        // A reply from its box goes to that line's conversation (#261).
+        assert_eq!(
+            c.reply,
+            Some(crate::reply::Place::Line {
+                repo: "o/loja-web".into(),
+                number: 91,
+                top: 77
+            })
+        );
         assert_eq!(
             (all[2].key.as_str(), all[2].detail.as_str()),
             ("assigned:5", "loja-web")
@@ -1794,6 +1813,12 @@ mod tests {
         assert_eq!(
             (m.key.as_str(), m.by.as_deref()),
             ("mention:1", Some("bruno"))
+        );
+        assert_eq!(
+            m.reply,
+            Some(crate::reply::Place::Pull {
+                comment: "IC_kwDOA1b2c35Rja3q".into()
+            })
         );
         // A reply that names nobody, a bot's, your own: the mention stands, without them.
         let mut app = said("ci", "@me build ok").unwrap();

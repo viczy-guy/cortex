@@ -11,6 +11,7 @@ import type { Checks, GithubNotice, PullRequest, Receipt, SessionView } from "..
 import { agentIcon, atlantisIcon, mergeIcon, prIcon } from "../notch";
 import { appliedLine, envTags, planChips, planCounts, sentence } from "../atlantis/plans";
 import { rowOpen, toggleRow, verdictButtons, verdictPanel } from "../github/approve";
+import { replyButton, replyPanel } from "../github/reply";
 import { face } from "../github/faces";
 import { isReview, longestFirst, waited } from "../github/reviews";
 import { pullWhere, type ViewNotice } from "./notices";
@@ -25,6 +26,10 @@ export interface BoxActions {
   pull: (url: string, review: boolean) => PullRequest | undefined;
   /** The account a review request asks, to approve as (#91); none, no buttons. */
   reviewer: (url: string) => string | undefined;
+  /** The account a comment or a mention came to, to reply as (#261); none, no Reply…. */
+  replier: (notice: GithubNotice) => string | undefined;
+  /** A page on GitHub, the notice staying. */
+  open: (url: string) => void;
 }
 
 /**
@@ -158,7 +163,11 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
         parts.push(where);
       }
       if (github.quote) parts.push(bubble(github.by, github.quote));
-      return [...parts, buttons(top, open("box.open"))];
+      // Reply… (#261): its field, or what came of it, in place of the buttons.
+      const login = github.reply ? actions.replier(github) : undefined;
+      const panel = login ? replyPanel(github, login, actions.open, () => actions.act(notice)) : null;
+      if (panel) return [...parts, panel];
+      return [...parts, buttons(top, open("box.open"), ...(login ? [replyButton(github, login)] : []))];
     }
     // A pull request you approved, merged: what went in, and whether Atlantis applied it.
     case "merged":

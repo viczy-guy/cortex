@@ -937,6 +937,27 @@ GitHub's words), and the question and its words stay; they stay too while
 the island folds and opens again. The island holds the keyboard only while
 the field has it, from your click (ADR 0006).
 
+### Replying from the island
+
+A comment's or a mention's box, once its words are read (#261, ADR 0007),
+has **Reply…** beside **Open**, as the first shown account the notice came
+to. It opens a field in the box ("Reply in the conversation on line 42",
+"Reply on the PR", "Reply on the issue"), with the account ("as @you"),
+**Open on GitHub** (the box stays) and **Send ⌘↩** (Ctrl+↩ off macOS), off
+until there are words (up to 2,000 characters); Esc closes the field and
+keeps them. On **Send**, Rust checks the words and that the comment is one it
+read for that account, the one the box showed, and fixes where the reply
+goes: a comment on a line of code is answered in that line's conversation,
+one on a pull request or an issue in its conversation. The box then says
+"Sent ✓ · Undo · goes to GitHub in 5 s"; **Undo** in that time brings the
+words back and nothing goes. After it the reply goes, as that account
+through `gh`, with only your words, and the box says "Replied ✓ · Open"
+until GitHub's next answer moves the notice on. A send that fails says so
+(without GitHub's words) and the words stay; a reply also goes while the
+island folds, or when a newer comment came in its 5 s. A newer comment while
+you write takes the field and its words with the old one. The island holds
+the keyboard only while the field has it, from your click (ADR 0006).
+
 ## Updates
 
 Opt-in (ADR 0004). On first launch the island asks once, "Check for updates

@@ -54,6 +54,12 @@ follows [Semantic Versioning](https://semver.org).
   fails. The review goes as your account through `gh` and says it came from
   Ferlo. In a deck of review requests, a line now opens its box in place
   (#91).
+- **Reply from the island:** a comment's or a mention's box has **Reply…**,
+  which opens a field in the box itself, as your account. ⌘↩ (Ctrl+↩) or
+  **Send** sends: for 5 seconds the box says "Sent ✓ · Undo", and only then
+  the reply goes, beside the comment, in its line's conversation or in the
+  pull request's or issue's. The words stay if the island closes or the send
+  fails (#261).
 
 ### Changed
 

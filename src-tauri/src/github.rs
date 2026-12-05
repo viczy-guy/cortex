@@ -183,6 +183,28 @@ impl GithubState {
         url: &str,
         id: &str,
     ) -> Option<cortex_core::github::PullRequest> {
+        self.read_now(login, |summary| {
+            cortex_core::review::asking(summary, url, id).cloned()
+        })
+    }
+
+    /// Where a reply from the box with this notice (`key`) goes, as `login`,
+    /// while Ferlo reads that account: only beside the comment the box
+    /// showed (`url`) (#261).
+    pub fn reply_place(
+        &self,
+        login: &str,
+        key: &str,
+        url: &str,
+    ) -> Option<cortex_core::reply::Place> {
+        self.read_now(login, |summary| {
+            cortex_core::reply::place_of(summary, key, url)
+        })
+    }
+
+    /// What `read` finds in the last answer for `login`, while Ferlo reads
+    /// that account (GitHub on, the account shown and answering).
+    fn read_now<T>(&self, login: &str, read: impl Fn(&GithubSummary) -> Option<T>) -> Option<T> {
         let inner = self.lock();
         if !inner.status.enabled {
             return None;
@@ -193,8 +215,7 @@ impl GithubState {
             .iter()
             .filter(|a| a.state == "ok" && a.login.eq_ignore_ascii_case(login))
             .filter_map(|a| a.summary.as_ref())
-            .find_map(|summary| cortex_core::review::asking(summary, url, id))
-            .cloned()
+            .find_map(read)
     }
 
     /// The pull request at this address, as last read, with its plan:
@@ -1620,6 +1641,81 @@ mod tests {
         s.lock().status.accounts[0].state = "ok";
         s.lock().status.enabled = false;
         assert_eq!(s.asking("voce", &asked.url, id), None);
+    }
+
+    #[test]
+    fn a_reply_goes_only_beside_a_comment_an_account_read_now_showed() {
+        use cortex_core::notices::{notices, parse_marks, parse_quote};
+        use cortex_core::reply::Place;
+        let mut summary = GithubSummary {
+            login: "voce".into(),
+            mine: vec![],
+            mine_total: 0,
+            review_requests: vec![],
+            review_requests_total: 0,
+            fetched_at_ms: 0,
+            merged: vec![],
+            approved_merged: vec![],
+            marks: vec![],
+            quotes: std::collections::BTreeMap::new(),
+            failed_runs: vec![],
+            notices: vec![],
+            atlantis: vec![],
+            off: vec![],
+        };
+        summary.marks = parse_marks(
+            &serde_json::json!([{
+                "id": "3", "unread": true, "reason": "author", "updated_at": "2026-12-05T10:00:00Z",
+                "repository": {"full_name": "o/r"},
+                "subject": {"title": "Fila", "type": "PullRequest", "url": "https://api.github.com/repos/o/r/pulls/91", "latest_comment_url": "https://api.github.com/repos/o/r/pulls/comments/78"},
+            }])
+            .to_string(),
+        );
+        let url = "https://github.com/o/r/pull/91#discussion_r78";
+        summary.quotes.insert(
+            "repos/o/r/pulls/comments/78".into(),
+            parse_quote(
+                &serde_json::json!({"id": 78, "user": {"login": "carla", "type": "User"}, "body": "Quebra?", "html_url": url})
+                    .to_string(),
+                "voce",
+            ),
+        );
+        summary.notices = notices(&summary);
+        let account = |login: &str, state: &'static str| AccountStatus {
+            login: login.into(),
+            active: true,
+            shown: state != "hidden",
+            state,
+            message: None,
+            summary: Some(summary.clone()),
+            new_since_last_run: vec![],
+        };
+        let s = GithubState::new(Prefs {
+            github: true,
+            ..Prefs::default()
+        });
+        s.lock().status.enabled = true;
+        s.lock().status.accounts = vec![account("Voce", "ok"), account("outra", "hidden")];
+        let key = "comment:3:78";
+        let line = Place::Line {
+            repo: "o/r".into(),
+            number: 91,
+            top: 78,
+        };
+        assert_eq!(s.reply_place("voce", key, url), Some(line));
+        // Another comment than the box showed, another account, one hidden or resting, or GitHub off.
+        assert_eq!(
+            s.reply_place("voce", key, "https://github.com/o/r/pull/91#discussion_r79"),
+            None
+        );
+        assert_eq!(s.reply_place("voce", "comment:3:79", url), None);
+        assert_eq!(s.reply_place("ninguem", key, url), None);
+        assert_eq!(s.reply_place("outra", key, url), None);
+        s.lock().status.accounts[0].state = "resting";
+        assert_eq!(s.reply_place("voce", key, url), None);
+        s.lock().status.accounts[0].state = "ok";
+        s.lock().status.enabled = false;
+        assert_eq!(s.reply_place("voce", key, url), None);
     }
 
     #[test]

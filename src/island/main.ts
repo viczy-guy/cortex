@@ -15,6 +15,7 @@ import {
   type Gaze,
   GITHUB_EVENT,
   GITHUB_PHOTOS_EVENT,
+  type GithubNotice,
   githubShown,
   type GithubStatus,
   HOVER_EVENT,
@@ -57,6 +58,7 @@ import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { keepReviews, setReviewHooks } from "./github/approve";
+import { keepReplies, setReplyHooks } from "./github/reply";
 import { photoKey, setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -427,6 +429,16 @@ function reviewPulls(): Map<string, PullRequest> {
 /** The first shown account a review request asks: the one to approve as (#91). */
 function reviewerOf(url: string): string | undefined {
   return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.review_requests.some((p) => p.url === url))?.login;
+}
+
+/** The first shown account a comment or a mention came to, as the box shows it: the one to reply as (#261). */
+function replierOf(notice: GithubNotice): string | undefined {
+  return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.notices.some((n) => n.key === notice.key && n.url === notice.url && n.reply))?.login;
+}
+
+/** The comments each shown account can reply to, by login in lower case: the comment's address, by notice. */
+function repliesRead(): Map<string, Map<string, string>> {
+  return new Map((github?.enabled ? shownAccounts(github.accounts) : []).map(({ login, summary }) => [login.toLowerCase(), new Map(summary.notices.filter((n) => n.reply).map((n) => [n.key, n.url]))]));
 }
 
 /** The review requests each shown account read, by login in lower case: GitHub's id for each, by address. */
@@ -1586,7 +1598,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf, replier: replierOf, open: openLink }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);
@@ -1903,8 +1915,9 @@ async function start(): Promise<void> {
     // A redraw under the pointer can lose a click: only for a change.
     const same = githubShown(github) === githubShown(event.payload);
     github = event.payload;
-    // A review sent leaves with its request (#91).
+    // A review sent leaves with its request (#91); a reply, with its comment (#261).
     keepReviews(reviewsAsked());
+    keepReplies(repliesRead());
     if (!same) render();
   });
   let photosChanged = false;
@@ -2040,6 +2053,7 @@ async function start(): Promise<void> {
   setFieldHooks(render);
   // Approve… or Request changes… clicked: the island stays open on it until a click outside (#91).
   setReviewHooks(render, () => setPinned(true));
+  setReplyHooks(render, () => setPinned(true));
   setAskHooks(render, (id) => {
     // Sent: the island stays open on the request, until a click elsewhere.
     pinnedByBox = false;

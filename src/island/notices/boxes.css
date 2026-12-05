@@ -331,5 +331,9 @@
 .box-field::placeholder { color: var(--text-placeholder); }
 .box-error { color: var(--btn-deny-fg); font-size: var(--text-sm); }
 .box-done { color: var(--tone-green); font-size: var(--text-sm); font-weight: 600; }
+/* A reply (#261): the account it goes as; Undo and Open inside the line; the seconds left. */
+.box-as { color: var(--text-dim); font-size: var(--text-sm); }
+.box-done .box-inline { padding: 0 2px; color: var(--text); font-size: var(--text-sm); text-decoration: underline; }
+.box-left { margin-left: 8px; color: var(--text-dim); font-weight: 500; font-variant-numeric: tabular-nums; }
 /* A deck's line opened in place: its box, on the deck's own ground (the ticket's notches cut into it). */
 .box-deck-open { display: grid; gap: 8px; margin: 4px 0 8px; }

@@ -24,6 +24,8 @@ pub struct Mark {
     pub thread: String,
     pub repo: String,
     pub number: u64,
+    /// On a pull request, not an issue.
+    pub pull: bool,
     pub title: String,
     /// The pull request or issue on github.com.
     pub url: String,
@@ -84,6 +86,7 @@ pub fn parse_marks(json: &str) -> Vec<Mark> {
             thread: thread.into(),
             repo: repo.into(),
             number,
+            pull,
             title,
             url: format!(
                 "https://github.com/{repo}/{}/{number}",
@@ -179,6 +182,11 @@ pub struct Quote {
     pub file: Option<String>,
     pub line: Option<u64>,
     pub review: Option<u64>,
+    /// Where a reply to it goes (#261): GitHub's own id for it; on a line of
+    /// code, the comment that opened its conversation (itself, or the one it
+    /// answers).
+    pub node_id: Option<String>,
+    pub top: Option<u64>,
 }
 
 /// Words, at most: two lines of a box.
@@ -222,6 +230,14 @@ pub fn parse_quote(json: &str, login: &str) -> Option<Quote> {
             .or_else(|| v["original_line"].as_u64())
             .filter(|line| *line > 0),
         review: v["pull_request_review_id"].as_u64().filter(|id| *id > 0),
+        node_id: v["node_id"]
+            .as_str()
+            .filter(|id| crate::github::is_node_id(id))
+            .map(str::to_owned),
+        top: v["in_reply_to_id"]
+            .as_u64()
+            .or_else(|| v["id"].as_u64())
+            .filter(|id| *id > 0),
     })
 }
 
@@ -340,6 +356,8 @@ pub(crate) mod tests {
     /// A comment as GitHub's REST API returns it.
     pub(crate) fn comment(by: &str, body: &str) -> Value {
         json!({
+            "id": 77,
+            "node_id": "IC_kwDOA1b2c35Rja3q",
             "user": {"login": by, "type": "User"},
             "body": body,
             "html_url": "https://github.com/o/loja-web/pull/91#issuecomment-77",
@@ -427,6 +445,7 @@ pub(crate) mod tests {
         );
         assert_eq!(marks[3].comment, None);
         assert!(marks[1].team && !marks[0].team);
+        assert!(marks[0].pull && !marks[1].pull);
         assert_eq!(marks[0].title, "Fila de jobs");
         // Another repository's address, or a path out of the API: no mark, or no words.
         let mut other = notification("1", "mention", "PullRequest", "pulls/88", Value::Null);
@@ -469,9 +488,15 @@ pub(crate) mod tests {
         v["path"] = json!("src/paths.rs");
         v["line"] = json!(42);
         v["pull_request_review_id"] = json!(6_177_299_554_u64);
+        v["in_reply_to_id"] = json!(70);
         let q = parse_quote(&v.to_string(), "me").unwrap();
         assert_eq!(q.by, "carla");
         assert_eq!(q.review, Some(6_177_299_554));
+        // A reply goes to GitHub's id for it; on a line, to the conversation's first comment.
+        assert_eq!(
+            (q.node_id.as_deref(), q.top),
+            (Some("IC_kwDOA1b2c35Rja3q"), Some(70))
+        );
         assert_eq!(
             q.text,
             "Isso não quebra no Windows? O caminho usa barra. @Me"
@@ -486,8 +511,10 @@ pub(crate) mod tests {
         let mut v = comment("atlantis-acme[bot]", &"x".repeat(400));
         v["user"]["type"] = json!("Bot");
         v["submitted_at"] = v["created_at"].take();
+        v["node_id"] = json!("IC_x\ny");
         let q = parse_quote(&v.to_string(), "me").unwrap();
         assert!(q.bot && !q.mentions);
+        assert_eq!((q.node_id, q.top), (None, Some(77)));
         assert_eq!(q.text.chars().count(), MAX_QUOTE_CHARS + 1);
         assert!(q.text.ends_with('…'));
         assert_eq!(q.at.as_deref(), Some("2026-12-05T10:01:00Z"));

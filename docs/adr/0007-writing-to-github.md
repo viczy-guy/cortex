@@ -1,7 +1,8 @@
 # ADR 0007 — Writing to GitHub: only on a click, to a place fixed in code
 
 **Status:** accepted · 2026-12-05 (the maintainer decided the suggestions on
-2026-12-02, #250; reviews from the island, #91, on 2026-12-04)
+2026-12-02, #250; reviews and replies from the island, #91 and #261, on
+2026-12-04)
 
 ## Context
 
@@ -17,9 +18,12 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    agent's word: each write is one command, which the page calls only from
    its button. Rust cannot tell a click from a call, so the window that
    may call it is trusted as it is for the hooks it installs: only Settings
-   is granted the suggestion's command, only the island a review's (#91),
-   and each runs only Ferlo's own code and draws data with `textContent`
-   (the island already answers the agents' permission cards).
+   is granted the suggestion's command, only the island a review's (#91)
+   and a reply's (#261), and each runs only Ferlo's own code and draws data
+   with `textContent` (the island already answers the agents' permission
+   cards). A reply is held 5 seconds after its click, to be undone, in place
+   of a question (the maintainer's choice, #261): the click's own command
+   holds it in Rust, and a second command only undoes it.
 2. **The place is fixed in Rust.** A suggestion goes only to
    `viczy-guy/cortex` (`cortex_core::suggestion::REPO`). The page sends what
    it is (one of three kinds), the text and the account; never a repository
@@ -29,24 +33,33 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    (another pull request at that address since is refused). The review goes
    to that id, from that read (`addPullRequestReview`,
    `cortex_core::review::MUTATION`): a repository renamed, and its name
-   taken by another, never moves it.
+   taken by another, never moves it. A reply goes only beside a comment Rust
+   read, in its last answer for that account, behind one of its notices:
+   the page's notice and the comment's address only pick it. Where is fixed
+   at the click, from that read (`cortex_core::reply::Place`): on a line of
+   code, that line's conversation, through GitHub's id for the comment that
+   opened it (the REST API's replies); on a pull request or an issue, what
+   GitHub's id for the comment says it is on (`addComment`).
 3. **Checked and capped in `cortex-core`.** The text: not empty, at most
    2,000 characters, line ends made `\n`, no other control character (nor
    the ones that turn text around, which could disguise a title). The title
    is made from it there. GitHub's answer counts only when the issue's
-   page is in the same repository, or when the review it made is the one
-   sent, on that pull request's id. A review's words get the same check;
-   its last line says Ferlo sent it, in the app's language.
+   page is in the same repository, when the review it made is the one
+   sent, on that pull request's id, or when the reply is in that line's
+   conversation or on what the comment is on. A review's and a reply's words
+   get the same check; a review's last line says Ferlo sent it, in the app's
+   language; a reply carries only the words written.
 4. **As the account the page names, through `gh`.** It must be an account
-   Ferlo reads now (for a review, one the pull request asks), checked again
-   once its token is read (turned off, hidden or answered meanwhile, or
+   Ferlo reads now (for a review, one the pull request asks; for a reply, the
+   one the comment came to), checked again once its token is read (turned off, hidden or answered meanwhile, or
    another pull request at that address, nothing goes). Its token goes only into the environment
    of that one `gh api` call, as for reads (ADR 0005); Ferlo stores none.
    The values go as `-f` fields: `gh` reads no file and fills in no
    placeholder from them; a review's are GraphQL variables, never part of
    the query.
 5. **One at a time.** A second click while one is on its way is refused:
-   one suggestion, and one write from the island.
+   one suggestion, and one write from the island (replies wait their 5
+   seconds side by side; their writes, one at a time).
 6. **Without an account,** the browser opens GitHub's own form, filled in,
    and the user sends it there; or the text is copied, to send another way.
 7. **What Ferlo cannot set, a workflow sets.** People outside the project
@@ -71,3 +84,7 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
   as GitHub's own button does: the question names the pull request, never a
   commit. It goes as the first shown account the request asks; another
   account asked reviews on GitHub.
+- A reply goes 5 seconds after its click unless undone, even if the island
+  folded meanwhile or a newer comment came: where was fixed at the click. A
+  newer comment while it is still being written takes the field and its
+  words with the old one.
