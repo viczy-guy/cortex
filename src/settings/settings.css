@@ -171,6 +171,9 @@ span.m-host { cursor: default; }
 .isl-tab-n { width: 16px; flex: none; color: var(--text-3); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: center; }
 .isl-tab-move { justify-content: center; width: 30px; padding: 4px 0; font-size: var(--text-md); }
 .isl-size-value { color: var(--text-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+/* Notices & sounds (#259): the volume, its value beside it. */
+.volume { width: 160px; accent-color: var(--accent); }
+.volume-value { width: 36px; color: var(--text-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: right; }
 
 /* ---- Personalization: the gallery, and the closed island in each preview ------- */
 .choices.mascots { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }

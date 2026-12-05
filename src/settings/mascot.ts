@@ -12,6 +12,7 @@ import { t } from "../shared/i18n";
 import { onClick } from "../shared/mascot-ladder";
 import { aim, endReaction, type LayerOptions, type Layered, layeredMascot, REACTION_MS, showReaction, sulking } from "../shared/mascot-layers";
 import type { Mascot } from "../shared/mascots";
+import { playSound } from "../shared/sounds";
 
 export type Moment = "brand" | "hero" | "about" | "empty" | "done" | "gallery" | "pill" | "island";
 type Mood = "happy" | "wide" | "dizzy" | "angry" | "asleep";
@@ -111,6 +112,7 @@ function poke(live: Live): void {
   live.clicks = clicks;
   if (!reaction) return;
   showReaction(live.l, reaction, calm(), () => { live.clicks = []; });
+  playSound(reaction);
   if (reaction !== "startle") {
     feel(live, reaction, REACTION_MS[reaction]);
     return;

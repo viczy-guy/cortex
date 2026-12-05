@@ -136,7 +136,7 @@ export function overviewPage(page: HTMLElement): void {
     } else set(tileGithub, waiting(S.githubError));
     if (prefs) {
       set(tileIsland, `${positionName(prefs.position)}${prefs.lively ? t("island.livelyShort") : ""}`, [prefs.screen ?? t("island.mainScreen"), "plain"]);
-      set(tileSounds, prefs.sound ? t("common.on") : t("common.off"));
+      set(tileSounds, !prefs.sound || prefs.sound_for === "none" ? t("common.off") : prefs.sound_for === "needs" ? t("notices.for.needs") : t("common.on"));
     } else {
       set(tileIsland, waiting(S.islandError));
       set(tileSounds, waiting(S.islandError));

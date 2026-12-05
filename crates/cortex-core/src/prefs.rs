@@ -53,6 +53,14 @@ pub struct Prefs {
     pub island_tabs: Option<Vec<String>>,
     /// Notices alike join until you look (#258); `None` means on.
     pub join_notices: Option<bool>,
+    /// The notices' sounds (#259): the family, one of [`SOUND_FAMILIES`]
+    /// (`None` is today's notes once); the volume, up to [`MAX_VOLUME`]
+    /// (`None` is all of it); which notices ring, one of [`SOUND_SCOPES`]
+    /// (`None` is all); and the quiet hours (`None` means off).
+    pub sound_family: Option<String>,
+    pub sound_volume: Option<u8>,
+    pub sound_for: Option<String>,
+    pub quiet_hours: Option<bool>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -76,6 +84,23 @@ pub const MASCOT_SIZES: [&str; 3] = ["small", "medium", "large"];
 pub fn is_mascot_size(size: &str) -> bool {
     MASCOT_SIZES.contains(&size)
 }
+
+/// Glass, wood, or today's notes once (#259).
+pub const SOUND_FAMILIES: [&str; 3] = ["glass", "wood", "once"];
+
+pub fn is_sound_family(family: &str) -> bool {
+    SOUND_FAMILIES.contains(&family)
+}
+
+/// A sound for every notice, only for amber and red (what needs you), or none (#259).
+pub const SOUND_SCOPES: [&str; 3] = ["all", "needs", "none"];
+
+pub fn is_sound_scope(scope: &str) -> bool {
+    SOUND_SCOPES.contains(&scope)
+}
+
+/// The sounds' volume, in percent: all of it is the volume they always had.
+pub const MAX_VOLUME: u8 = 100;
 
 /// The open island's tabs, in the factory order (#255).
 pub const ISLAND_TABS: [&str; 5] = ["notices", "agents", "prs", "chats", "atlantis"];
@@ -252,6 +277,19 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .filter(|s| is_mascot_size(s))
             .map(str::to_owned),
         join_notices: v.get("join_notices").and_then(Value::as_bool),
+        sound_family: v["sound_family"]
+            .as_str()
+            .filter(|s| is_sound_family(s))
+            .map(str::to_owned),
+        sound_volume: v["sound_volume"]
+            .as_u64()
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|&n| n <= MAX_VOLUME),
+        sound_for: v["sound_for"]
+            .as_str()
+            .filter(|s| is_sound_scope(s))
+            .map(str::to_owned),
+        quiet_hours: v.get("quiet_hours").and_then(Value::as_bool),
         island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
             let order: Option<Vec<&str>> = tabs.iter().map(Value::as_str).collect();
             kept_tab_order(&order?)
@@ -268,7 +306,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours})
         .to_string()
 }
 #[cfg(test)]
@@ -502,6 +540,37 @@ mod tests {
         assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
         let broken = prefs_from_json(r#"{"version":1,"github":true,"join_notices":"no"}"#);
         assert_eq!(broken.join_notices, None);
+    }
+
+    #[test]
+    fn the_sound_picks_round_trip_and_broken_ones_are_the_factory_ones() {
+        for family in SOUND_FAMILIES {
+            for scope in SOUND_SCOPES {
+                let p = Prefs {
+                    github: true,
+                    sound_family: Some(family.into()),
+                    sound_volume: Some(35),
+                    sound_for: Some(scope.into()),
+                    quiet_hours: Some(true),
+                    ..Prefs::default()
+                };
+                assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+            }
+        }
+        let silent = prefs_from_json(r#"{"version":1,"github":true,"sound_volume":0}"#);
+        assert_eq!(silent.sound_volume, Some(0));
+        let broken = prefs_from_json(
+            r#"{"version":1,"github":true,"sound_family":"brass","sound_for":"some","quiet_hours":"yes"}"#,
+        );
+        assert_eq!(broken.sound_family, None);
+        assert_eq!(broken.sound_for, None);
+        assert_eq!(broken.quiet_hours, None);
+        for volume in ["101", "256", "-1", "50.5", r#""80""#] {
+            let json = format!(r#"{{"version":1,"github":true,"sound_volume":{volume}}}"#);
+            assert_eq!(prefs_from_json(&json).sound_volume, None, "{volume}");
+        }
+        assert!(!is_sound_family("Glass"));
+        assert!(!is_sound_scope("All"));
     }
 
     #[test]

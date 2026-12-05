@@ -25,6 +25,14 @@ follows [Semantic Versioning](https://semver.org).
   per name) sticks to Claude Code's icon. An approval or a question a
   helper asks says which helper. A conversation that stops with helpers still at work says
   "waiting on 2 helpers", and is done when they are (#257).
+- **Pick how Ferlo sounds:** in Settings → Notices & sounds, three
+  families, one timbre for every color and the melody saying what
+  happened: A · Glass, B · Wood and C · Today, once (the factory one: the
+  sounds Ferlo had, played once). Each sound plays once, under a second. A
+  volume for Ferlo's sounds; "Play a sound for: Everything · What needs me ·
+  Nothing"; and quiet hours, from 7 pm to 9 am, when notices show without a
+  sound. One more joining a group plays a quiet "tic", and the mascot's
+  reactions to a click have sounds of their own (#259).
 
 ### Changed
 

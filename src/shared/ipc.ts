@@ -227,7 +227,18 @@ export interface IslandPrefs {
   tabs: IslandTab[];
   /** Notices alike join until you look (#258). */
   join_notices: boolean;
+  /** The notices' sounds (#259): the family, the volume (0 to 100), which notices ring and the quiet hours. */
+  sound_family: SoundFamily;
+  sound_volume: number;
+  sound_for: SoundScope;
+  quiet_hours: boolean;
 }
+/** As `cortex_core::prefs::SOUND_FAMILIES` (#259): glass, wood, or today's notes once. */
+export type SoundFamily = "glass" | "wood" | "once";
+export const SOUND_FAMILIES: readonly SoundFamily[] = ["glass", "wood", "once"];
+/** As `cortex_core::prefs::SOUND_SCOPES` (#259): every notice, amber and red only, or none. */
+export type SoundScope = "all" | "needs" | "none";
+export const SOUND_SCOPES: readonly SoundScope[] = ["all", "needs", "none"];
 /** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
 export type IslandTab = "notices" | "agents" | "prs" | "chats" | "atlantis";
 /** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
@@ -480,6 +491,10 @@ export const api = {
   islandSetScreen: (screen: string | null) => invoke<void>("island_set_screen", { screen }),
   islandSetSound: (enabled: boolean) => invoke<void>("island_set_sound", { enabled }),
   islandSetJoinNotices: (enabled: boolean) => invoke<void>("island_set_join_notices", { enabled }),
+  islandSetSoundFamily: (family: SoundFamily) => invoke<void>("island_set_sound_family", { family }),
+  islandSetSoundVolume: (volume: number) => invoke<void>("island_set_sound_volume", { volume }),
+  islandSetSoundFor: (scope: SoundScope) => invoke<void>("island_set_sound_for", { scope }),
+  islandSetQuietHours: (enabled: boolean) => invoke<void>("island_set_quiet_hours", { enabled }),
   islandSetLively: (enabled: boolean) => invoke<void>("island_set_lively", { enabled }),
   islandGazeOrigin: (x: number, y: number) => invoke<void>("island_gaze_origin", { x, y }),
   autostartStatus: () => invoke<AutostartStatus>("autostart_status"),
