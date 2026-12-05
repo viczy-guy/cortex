@@ -27,6 +27,7 @@ pub mod requests;
 pub mod review;
 pub mod session;
 pub mod suggestion;
+pub mod transcripts;
 
 pub use approval::{
     rules_from_json, rules_to_json, AlwaysRule, ApprovalQueue, PendingApproval, Registered,

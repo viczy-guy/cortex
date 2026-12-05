@@ -8,6 +8,13 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Added
 
+- **Every conversation, in the Agents tab:** "Now · All". All lists every
+  Claude Code and Codex conversation on this computer (from VS Code, the
+  app, the terminal or the island), by day, with its folder, where it
+  began, how many messages, its helpers and the pull request it opened; the
+  one at work now is ringed. Search the titles, folders and first messages,
+  and filter by agent and by where it began. Ferlo reads them on this
+  computer only while the list is shown, and never changes them (#262).
 - **The mascot has volume:** its face slides toward the mouse over a
   thicker body, and it floats a point with the mouse near. Clicks make it
   happy, dizzy (blue, spiral eyes) or, going on, angry (red, steam), then

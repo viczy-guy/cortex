@@ -17,10 +17,12 @@ export interface FieldOptions {
   onSubmit: () => void;
   /** Esc: the field's own, never the island's. */
   onEscape: () => void;
+  /** One line, for a search (#262): ↩ is `onSubmit` too. */
+  line?: true;
 }
 
 interface Field {
-  node: HTMLTextAreaElement;
+  node: HTMLTextAreaElement | HTMLInputElement;
   options: FieldOptions;
   /** Where the caret was while the field had the keys; none once you left it. */
   caret: { start: number; end: number } | null;
@@ -47,26 +49,33 @@ export const fieldComposing = (): boolean => composing;
 export const fieldText = (key: string): string => fields.get(key)?.node.value ?? "";
 
 /** The field for `key`, as it was left; `focus` puts the keys in it once drawn (your click opened it). */
-export function textField(key: string, options: FieldOptions, focus = false): HTMLTextAreaElement {
+export function textField(key: string, options: FieldOptions, focus = false): HTMLTextAreaElement | HTMLInputElement {
   let field = fields.get(key);
   if (!field) {
-    const node = document.createElement("textarea");
-    node.className = "box-field";
-    node.rows = 3;
+    const node = options.line ? document.createElement("input") : document.createElement("textarea");
+    if (node instanceof HTMLInputElement) {
+      node.type = "search";
+      node.className = "box-field box-field--line";
+    } else {
+      node.className = "box-field";
+      node.rows = 3;
+    }
+    // Either one, to its events: an element.
+    const events: HTMLElement = node;
     const made: Field = { node, options, caret: null };
     const keep = (): void => {
-      made.caret = { start: node.selectionStart, end: node.selectionEnd };
+      made.caret = { start: node.selectionStart ?? 0, end: node.selectionEnd ?? 0 };
     };
-    node.addEventListener("input", () => {
+    events.addEventListener("input", () => {
       keep();
       made.options.onInput();
     });
-    for (const type of ["select", "keyup", "click"] as const) node.addEventListener(type, keep);
-    node.addEventListener("focus", () => {
+    for (const type of ["select", "keyup", "click"] as const) events.addEventListener(type, keep);
+    events.addEventListener("focus", () => {
       keep();
       holdKeys("field", true);
     });
-    node.addEventListener("blur", () => {
+    events.addEventListener("blur", () => {
       // A redraw moves it, which blurs it in Chromium (WebView2) while still drawn: judged once
       // the island drew and gave the keys back. Only a blur with the field drawn, without them, is yours.
       queueMicrotask(() => {
@@ -75,18 +84,18 @@ export function textField(key: string, options: FieldOptions, focus = false): HT
         holdKeys("field", false);
       });
     });
-    node.addEventListener("compositionstart", () => {
+    events.addEventListener("compositionstart", () => {
       composing = true;
     });
-    node.addEventListener("compositionend", () => {
+    events.addEventListener("compositionend", () => {
       composing = false;
       redraw();
     });
-    node.addEventListener("keydown", (event) => {
+    events.addEventListener("keydown", (event) => {
       // Typing here moves nothing else on the island (its tabs, its cards).
       event.stopPropagation();
       if (event.isComposing) return;
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey || made.options.line)) {
         event.preventDefault();
         made.options.onSubmit();
       } else if (event.key === "Escape") {

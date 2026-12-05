@@ -68,6 +68,7 @@ import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } fro
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
+import { allItems, agentsView, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
 import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
@@ -1654,20 +1655,11 @@ function tabList(tab: IslandTab, tabs: Tabs): HTMLElement {
 }
 
 function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
+  if (tab === "agents") return agentItems(tabs.info.get(tab)?.count ?? 0);
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
       return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render, writer: atlantisWriter }, lit)];
-    case "agents":
-      return byUrgency(snapshot.sessions, toneOf).map((session) => {
-        const tone = toneOf(session);
-        const ago = waited(new Date(session.last_event_ms).toISOString());
-        const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
-        if (session.helpers.length === 0) return row;
-        const group = el("div", `agent-group tone-${tone}`);
-        group.append(row, helperRows(session, sessionKey(session), mascot, render));
-        return group;
-      });
     case "prs":
       for (const row of tabs.reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
       return [
@@ -1681,6 +1673,28 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
     case "atlantis":
       return [atlantisList(tabs.cards)];
   }
+}
+
+/** The Agents tab: the ones at work now, or every conversation on this computer (#262). */
+function agentItems(count: number): HTMLElement[] {
+  const top = viewSwitch(count, render);
+  if (agentsView() === "all") {
+    const live = new Map(snapshot.sessions.map((s) => [s.key.session_id, { tone: toneOf(s), label: stateLabel(s.state) }]));
+    return [top, ...allItems(live, render)];
+  }
+  if (count === 0) return [top, tabEmpty("agents", mascot)];
+  return [
+    top,
+    ...byUrgency(snapshot.sessions, toneOf).map((session) => {
+      const tone = toneOf(session);
+      const ago = waited(new Date(session.last_event_ms).toISOString());
+      const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
+      if (session.helpers.length === 0) return row;
+      const group = el("div", `agent-group tone-${tone}`);
+      group.append(row, helperRows(session, sessionKey(session), mascot, render));
+      return group;
+    }),
+  ];
 }
 
 /** The Conversations tab (#225): the open one shows its requests. */

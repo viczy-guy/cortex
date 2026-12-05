@@ -18,6 +18,30 @@ export type SessionState =
   | "finished"
   | "error";
 
+/** Where a conversation began (#262): the island's are the ones it asked. */
+export type ConversationOrigin = "vscode" | "app" | "terminal" | "island" | "other";
+
+/** A conversation Claude Code or the Codex keeps on this computer (#262). */
+export interface ConversationListed {
+  agent: "claude" | "codex";
+  /** The agent's own id: Claude Code's session, the Codex's thread. */
+  id: string;
+  /** Its title, else its first message, cut; empty with neither. */
+  title: string;
+  folder: string;
+  origin: ConversationOrigin;
+  /** When it began and when it last moved, as the agent wrote them (ISO). */
+  started: string;
+  updated: string;
+  /** Your messages and its answers. */
+  messages: number;
+  /** Its helpers' own conversations. */
+  helpers: number;
+  pull: { repo: string; number: number; url: string } | null;
+  /** Its first message: for the search only. */
+  first: string;
+}
+
 export interface SessionKey {
   agent: string;
   session_id: string;
@@ -522,6 +546,8 @@ export const api = {
   /** Settings → Skills and plugins (#227). */
   /** `ask`: ask Claude Code again if it has not answered (the page shown). */
   agentsExtensions: (ask: boolean) => invoke<ExtensionsView>("agents_extensions", { ask }),
+  /** Every conversation on this computer, the newest first (#262): read only when asked. */
+  conversationsAll: () => invoke<ConversationListed[]>("conversations_all"),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),
