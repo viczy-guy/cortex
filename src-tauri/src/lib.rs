@@ -223,6 +223,7 @@ pub fn run() {
             prefs::look_set_opening,
             prefs::look_set_box_layout,
             prefs::look_set_working,
+            prefs::island_set_mascot_size,
             extensions::agents_extensions,
             prefs::language_set,
             gaze::island_gaze_origin,

@@ -99,19 +99,29 @@ are doing.
   2.5 to 6 s, looks around now and then while the mouse rests, and naps
   after 10 minutes with no agent working, no notice standing and no mouse
   movement (eyes closed, a still "z"). The
-  mouse coming near the island, an agent, a notice or a click wakes it. A
-  click on the island (not on a button) squashes it with a smile; three
-  within 1.5 s make it dizzy for 2 s. When the color rises it jumps with wide
-  eyes, smiling for green and turquoise and shaking for red. Only while the mascot is lively,
+  mouse coming near the island, an agent, a notice or a click wakes it.
+  It has volume (#254): flat layers (a darker copy behind for the
+  thickness, the body, the face) slide by different amounts toward the
+  mouse, the face the most, and with the mouse near it floats a point.
+  A click on the island (not on a button) makes it happy (a squash, a
+  heart); three within 1.5 s dizzy (blue, spiral eyes, stars); six within
+  4 s angry (red, the anger mark, steam), then it sulks for 3 s (a "…",
+  clicks ignored); asleep, a click startles it (a "!"). Blue and red show
+  only there, always with their symbol. When the color rises it turns its
+  face to the phrase and back, hops once only for green and turquoise
+  (smiling), smiles for pink, and opens its eyes wide for the rest: never a
+  jump for an error. Only while the mascot is lively,
   Cortex reads the cursor ten times a second while it moves and a few times a
   second once it rests (on macOS straight from Core Graphics, never waking
   the main thread); it tells the island only when the direction changes, one
   of 5 × 3 (`cortex_core::gaze`), measured from the mascot, whose place the
-  island reports when it draws or resizes. Eyes and lids switch without
-  easing: on a 30 × 18 point face an ease does not show, and each frame is a
-  repaint. On macOS a locked screen stops it all, since a repaint of a locked
-  island keeps WebKit busy until unlock (#51). Reduce motion removes the
-  jumps, shakes and dizziness; the eyes still follow. Where
+  island reports when it draws or resizes. The layers ease, slid by the
+  compositor; lids switch without easing. With reduced motion nothing
+  slides, floats or moves: the eyes jump to the direction as before, and a
+  reaction's color and symbol still come and go. On macOS a locked screen stops it all, since a repaint of a locked
+  island keeps WebKit busy until unlock (#51), and ends a reaction at once.
+  Reduce motion removes the jumps, shakes and wobbles; the eyes still
+  follow. Where
   the cursor cannot be read (Wayland), the eyes look ahead.
 - **Agents at work on the closed island** (#226), a choice in Settings →
   Personalization → Agents at work: **Icon in a ring** (the default: the icon
@@ -517,8 +527,10 @@ window opens on the Overview.
   writing. **Create an agent** is a disabled card that says it comes in a new
   version. **Always rules** lists local rules and allows removing one or all;
   removing all requires a second click within four seconds.
-- **Island** turns the lively mascot on or off, and sets the island's
-  screen and position.
+- **Island** turns the lively mascot on or off, sets the mascot's size on
+  the island (small, 18 points tall as before, medium 24 or large 30; the
+  folded island grows with it: 30, 36 or 44 px) and the island's screen and
+  position.
 - **Personalization** (#194) is what changes the app's face:
   - **Mascot**: a gallery of twenty-one, or none, the Sticker and the Bolt
     in front. A mascot with a body of its own keeps its colors, and the

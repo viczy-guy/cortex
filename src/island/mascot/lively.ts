@@ -1,29 +1,29 @@
 /**
  * The lively mascot (#145): eyes on the mouse, blinks, a look around, a nap,
- * and a reaction to clicks and to the island's color. One SVG lives across
- * renders, so its eyes and moves survive the redraws. Nothing runs while the
+ * and a reaction to clicks and to the island's color. With volume (#254): its
+ * face slides toward the mouse and it floats a point with the mouse near; a
+ * click makes it happy, dizzy or angry (src/shared/mascot-ladder.ts). One
+ * mascot lives across renders, so its eyes and moves survive the redraws. Nothing runs while the
  * mascot is not lively or naps, and nothing is touched while the screen is
  * locked: a repaint of a locked island keeps WebKit busy until unlock (#51).
  */
 
 import { api, type Gaze } from "../../shared/ipc";
-import { type Mascot, mascotReach, mascotSvg } from "../../shared/mascots";
+import { onClick } from "../../shared/mascot-ladder";
+import { aim as aimAt, endReaction, type Layered, layeredMascot, type Move, play, REACTION_MS, showReaction, sulking } from "../../shared/mascot-layers";
+import type { Mascot } from "../../shared/mascots";
 
 /** No agent busy, no notice standing and no mouse for this long: a nap. */
 const NAP_MS = 10 * 60_000;
 const NAP_CHECK_MS = 30_000;
 const BLINK_MS = 120;
-const CLICKS_FOR_DIZZY = 3;
-const DIZZY_WINDOW_MS = 1500;
-const DIZZY_MS = 2000;
-const MOVES = ["boop", "shake", "wobble"] as const;
 
-type Mood = "happy" | "wide" | "dizzy";
-type Move = (typeof MOVES)[number];
+type Mood = "happy" | "wide" | "dizzy" | "angry";
 
-let node: SVGSVGElement | null = null;
+let mascotNow: Layered | null = null;
+let node: HTMLDivElement | null = null;
 let drawn: Mascot | null = null;
-let reach = mascotReach("eyes");
+let drawnWidth = 0;
 let lively = true;
 /** The screen is unlocked. */
 let awake = true;
@@ -53,12 +53,15 @@ const rand = (low: number, high: number): number => low + Math.random() * (high 
 const live = (): boolean => lively && awake && node !== null;
 const calm = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The mascot to draw: the same node until the user picks another. */
-export function livelyMascot(mascot: Mascot): SVGSVGElement | null {
-  if (mascot !== drawn) {
+/** The mascot to draw, `width` px wide (its size on the island, #254): the same node until the user picks another. */
+export function livelyMascot(mascot: Mascot, width: number): HTMLDivElement | null {
+  if (mascot !== drawn || width !== drawnWidth) {
+    if (mascotNow) endReaction(mascotNow);
+    clicks = [];
     drawn = mascot;
-    reach = mascotReach(mascot);
-    node = mascotSvg(mascot);
+    drawnWidth = width;
+    mascotNow = layeredMascot(mascot, { w: width, island: true, float: "near", floatPx: 1, turn: 0.8 }, "mascot");
+    node = mascotNow?.root ?? null;
     if (node) dress(node);
     paint();
     schedule();
@@ -68,20 +71,10 @@ export function livelyMascot(mascot: Mascot): SVGSVGElement | null {
   return node;
 }
 
-function dress(svg: SVGSVGElement): void {
-  if (svg.querySelector(".m-closed")) svg.classList.add("has-closed");
-  if (svg.querySelector(".m-happy")) svg.classList.add("has-happy");
-  const z = document.createElementNS("http://www.w3.org/2000/svg", "text");
-  z.setAttribute("class", "m-z");
-  z.setAttribute("x", "33");
-  z.setAttribute("y", "5");
-  z.textContent = "z";
-  svg.append(z);
-  // A move is played once: left on, a redraw that moves the node would play it again.
-  svg.addEventListener("animationend", (event) => {
-    const target = event.target;
-    if (target === svg) svg.classList.remove("bounce");
-    else if (target instanceof Element && target.classList.contains("m-body")) target.classList.remove(...MOVES);
+function dress(root: HTMLDivElement): void {
+  // A jump is played once: left on, a redraw that moves the node would play it again.
+  root.addEventListener("animationend", (event) => {
+    if (event.target === root) root.classList.remove("bounce");
   });
 }
 
@@ -106,6 +99,8 @@ export function setLively(on: boolean): void {
   if (on === lively) return;
   lively = on;
   if (!on) {
+    if (mascotNow) endReaction(mascotNow);
+    clicks = [];
     napping = false;
     mood = null;
     aim = [0, 0];
@@ -122,6 +117,8 @@ export function onGaze(gaze: Gaze): void {
     if (awake) {
       awake = false;
       window.clearTimeout(moodTimer);
+      // A reaction's timers would change the locked island's classes for seconds (#51).
+      if (mascotNow) endReaction(mascotNow);
       schedule();
     }
     return;
@@ -140,6 +137,7 @@ export function onGaze(gaze: Gaze): void {
 /** Back from a locked screen: what was cut short ends now. */
 function settle(): void {
   mood = null;
+  if (mascotNow) endReaction(mascotNow);
   node?.classList.remove("blink");
   paint();
   schedule();
@@ -165,40 +163,51 @@ export function setReading(on: boolean, under = false): void {
   } else look(...(on ? read : AHEAD));
 }
 
-/** A click on the island: a squash and a smile; three quick ones, dizzy. */
+/** A click on the island: happy; three quick ones, dizzy; going on, angry; asleep, startled (#254). */
 export function poke(): void {
-  if (!live()) return;
-  if (napping) {
-    wakeUp();
-    feel("wide", 700);
-    return;
-  }
-  if (mood === "dizzy") return;
-  const now = Date.now();
-  clicks = clicks.filter((at) => now - at < DIZZY_WINDOW_MS);
-  clicks.push(now);
-  if (clicks.length >= CLICKS_FOR_DIZZY && !calm()) {
-    clicks = [];
-    move("wobble");
-    feel("dizzy", DIZZY_MS);
-    return;
-  }
-  move("boop");
-  feel("happy", 1000);
+  if (!live() || !mascotNow) return;
+  const layered = mascotNow;
+  const next = onClick(clicks, Date.now(), { asleep: napping, dizzy: mood === "dizzy", sulking: sulking(layered) });
+  clicks = next.clicks;
+  const reaction = next.reaction;
+  if (!reaction) return;
+  if (reaction === "startle") wakeUp(false);
+  showReaction(layered, reaction, calm(), () => { if (mascotNow === layered) clicks = []; });
+  feel(reaction === "startle" ? "wide" : reaction, REACTION_MS[reaction]);
 }
 
 /**
- * The island's color rose: the jump it always had and, when the mascot is
- * lively, eyes that say why: a smile for green, Atlantis's turquoise (#173)
- * and the pink welcome back (#157), wide for the rest, a shake for red.
+ * The island's color rose. Lively (#254): it turns its face to the phrase and
+ * back, hops once only for what went well (green, Atlantis's turquoise #173),
+ * smiles for the pink welcome back (#157), and opens its eyes wide for the
+ * rest: never a jump for an error. Not lively, the jump it always had.
  * Nothing while the screen is locked.
  */
 export function react(tone: "green" | "atlantis" | "blue" | "amber" | "red" | "pink"): void {
   if (!node || (lively && !awake)) return;
   setBusy(true);
-  if (lively && tone === "red") move("shake");
-  else jump();
-  if (live()) feel(tone === "green" || tone === "atlantis" || tone === "pink" ? "happy" : "wide", 900);
+  if (!live()) {
+    jump();
+    return;
+  }
+  const good = tone === "green" || tone === "atlantis";
+  if (good) move("hop");
+  feel(good || tone === "pink" ? "happy" : "wide", tone === "red" ? 1400 : 900);
+  glance();
+}
+
+/** Toward the phrase beside it, once it is drawn, then back to the mouse. */
+function glance(): void {
+  window.requestAnimationFrame(() => {
+    const phrase = document.querySelector(".say-text");
+    if (!node || !phrase || napping) return;
+    const from = node.getBoundingClientRect();
+    const to = phrase.getBoundingClientRect();
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    look(Math.sign(Math.round(dx)), Math.abs(dy) > from.height ? Math.sign(dy) : 0.3);
+    window.setTimeout(() => { if (live() && !napping && mood !== "dizzy") look(...target()); }, 1400);
+  });
 }
 
 function jump(): void {
@@ -209,13 +218,14 @@ function jump(): void {
   node.classList.add("bounce");
 }
 
-function wakeUp(): void {
+/** Awake again; `hop` false when a startle plays its own. */
+function wakeUp(hop = true): void {
   napping = false;
   lastMove = Date.now();
   paint();
   blink();
   window.setTimeout(blink, 300);
-  jump();
+  if (hop) jump();
   schedule();
 }
 
@@ -231,35 +241,14 @@ function feel(next: Mood, ms: number): void {
 }
 
 function move(kind: Move): void {
-  const body = node?.querySelector<SVGGElement>(".m-body");
-  if (!body || calm()) return;
-  body.classList.remove(...MOVES);
-  void body.getBoundingClientRect();
-  body.classList.add(kind);
+  if (!mascotNow || calm()) return;
+  play(mascotNow, kind);
 }
 
-/** Eyes (or the whole head, for a mascot without separate eyes) toward -1..1 each way. */
+/** The face toward -1..1 each way: it slides while lively; otherwise, and with Reduce motion, only the eyes jump there. */
 function look(lx: number, ly: number): void {
-  if (!node) return;
-  const target = node.querySelector<SVGGElement>(".m-look") ?? node.querySelector<SVGGElement>(".m-head");
-  if (!target) return;
-  let x = lx * reach.reach[0];
-  let y = ly * reach.reach[1];
-  if (reach.pixel) {
-    x = Math.round(lx * 1.4);
-    y = Math.round(ly * 1.2);
-  }
-  shift(target, x, y);
-  // The eyebrows go with the eyes, like a face; only across while a mood lifts or sinks
-  // them, which would push the ninja's into its mask.
-  const brows = node.querySelector<SVGGElement>(".m-follow");
-  if (brows && target.classList.contains("m-look")) shift(brows, x, mood ? 0 : y < 0 ? y : y * reach.browDown);
-}
-
-function shift(target: SVGGElement, x: number, y: number): void {
-  // Written as the browser reads it back ("1.9px", not "1.90px"): the same place is not written again.
-  const transform = x === 0 && y === 0 ? "" : `translate(${+x.toFixed(2)}px, ${+y.toFixed(2)}px)`;
-  if (target.style.transform !== transform) target.style.transform = transform;
+  if (!mascotNow) return;
+  aimAt(mascotNow, lx, ly, { turn: lively && !calm(), mood: mood !== null });
 }
 
 function blink(): void {
@@ -272,7 +261,7 @@ function blink(): void {
 function paint(): void {
   if (!node) return;
   const on = lively;
-  for (const name of ["happy", "wide", "dizzy"] as const) node.classList.toggle(name, on && mood === name);
+  for (const name of ["happy", "wide", "dizzy", "angry"] as const) node.classList.toggle(name, on && mood === name);
   node.classList.toggle("asleep", on && napping);
   node.classList.toggle("near", on && near);
   if (!on) node.classList.remove("blink");

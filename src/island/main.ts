@@ -23,6 +23,7 @@ import {
   ISLAND_PREFS_EVENT,
   type IslandPosition,
   type IslandPrefs,
+  type MascotSize,
   OPENING_CLOSED_EVENT,
   OUTSIDE_CLICK_EVENT,
   type PendingApproval,
@@ -83,6 +84,13 @@ let github: GithubStatus | null = null;
 let updates: UpdateStatus | null = null;
 let updatesError: string | null = null;
 let mascot: Mascot = "eyes";
+/** The mascot's width on the island and the folded island's height (#254): 18, 24 or 30 points tall. */
+const MASCOT_SIZE: Record<MascotSize, { width: number; notch: number }> = {
+  small: { width: 30, notch: 30 },
+  medium: { width: 40, notch: 36 },
+  large: { width: 50, notch: 44 },
+};
+let mascotSize: MascotSize = "small";
 let position: IslandPosition = "top";
 /** It can be dragged along its edge (#184); Rust says where. */
 let draggable = true;
@@ -638,7 +646,7 @@ function foldedKey(): string {
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
   // Who works (#226), as drawn.
   const signs = `${signsKey()}${away ? " still" : ""}`;
-  return `${tone}|${mascot}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
+  return `${tone}|${mascot}|${mascotSize}|${position}|${reviews}|${failing}|${bounce}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
 }
 
 /** The folded island is pink while the summary stands, unless a phrase speaks over it (#157). */
@@ -1091,7 +1099,7 @@ function render(): void {
  * so the lively mascot keeps its eyes (#145).
  */
 function mascotNode(): Element {
-  const svg = livelyMascot(mascot);
+  const svg = livelyMascot(mascot, MASCOT_SIZE[mascotSize].width);
   const node: Element = svg ?? el("span", "brand-dot");
   if (bounce) {
     bounce = false;
@@ -1104,7 +1112,7 @@ function mascotNode(): Element {
 
 /** The click landed on the mascot (or its dot). */
 function onMascot(event: Event): boolean {
-  return event.target instanceof Element && event.target.closest("svg.mascot, .brand-dot") !== null;
+  return event.target instanceof Element && event.target.closest(".mascot, .brand-dot") !== null;
 }
 
 /** The box opens on your click, and the island stays open until a click elsewhere; with the fan, the icons come out first, unless something waits on you. */
@@ -1200,6 +1208,14 @@ function toggle(): void {
   expanded = !expanded;
   autoExpanded = false;
   render();
+}
+
+/** The mascot's size on the island (#254); true when it changed. */
+function setMascotSize(size: MascotSize): boolean {
+  const changed = size !== mascotSize;
+  mascotSize = size;
+  root.style.setProperty("--notch-height", `${MASCOT_SIZE[size].notch}px`);
+  return changed;
 }
 
 function setCutout(value: IslandCutout | null): void {
@@ -1743,7 +1759,8 @@ async function start(): Promise<void> {
       for (const map of [unseen, kept, awaySummary, requestNotices]) for (const [key, view] of map) map.set(key, view.again());
       if (saying) saying = saying.again();
     }
-    if (!relabel && mascot === payload.mascot && position === payload.position) return;
+    const resized = setMascotSize(payload.mascot_size);
+    if (!relabel && !resized && mascot === payload.mascot && position === payload.position) return;
     draggable = payload.drags;
     mascot = payload.mascot;
     // The camera is only on top; Rust's word on it comes apart from this one.
@@ -1827,7 +1844,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

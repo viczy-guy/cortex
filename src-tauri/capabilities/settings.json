@@ -23,6 +23,7 @@
     "allow-look-set-opening",
     "allow-look-set-box-layout",
     "allow-look-set-working",
+    "allow-island-set-mascot-size",
     "allow-agents-extensions",
     "allow-language-set",
     "allow-github-status",

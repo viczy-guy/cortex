@@ -1,8 +1,8 @@
 //! Private preferences storage.
 pub use cortex_core::prefs::Prefs;
 use cortex_core::prefs::{
-    checked_prefs_from_json, is_box_layout, is_language, is_mascot, is_working_look, prefs_to_json,
-    DEFAULT_MASCOT,
+    checked_prefs_from_json, is_box_layout, is_language, is_mascot, is_mascot_size,
+    is_working_look, prefs_to_json, DEFAULT_MASCOT,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -46,6 +46,8 @@ pub struct IslandPrefs {
     /// How the closed island shows an agent at work (#226): "ring", "mascot",
     /// "light" or "quiet".
     pub working: String,
+    /// The mascot's size on the island (#254): "small", "medium" or "large".
+    pub mascot_size: String,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -89,6 +91,7 @@ impl From<&Prefs> for IslandPrefs {
             box_layout: prefs.box_layout.as_deref().unwrap_or("row").to_owned(),
             size: prefs.island_size,
             working: prefs.working.as_deref().unwrap_or("ring").to_owned(),
+            mascot_size: prefs.mascot_size.as_deref().unwrap_or("small").to_owned(),
         }
     }
 }
@@ -203,6 +206,17 @@ pub fn look_set_working(app: AppHandle, look: String) -> Result<(), String> {
         return Err("Unknown look.".into());
     }
     let prefs = update(|p| p.working = Some(look))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// Settings → Island (#254): the mascot's size on the island, one of `MASCOT_SIZES`.
+#[tauri::command]
+pub fn island_set_mascot_size(app: AppHandle, size: String) -> Result<(), String> {
+    if !is_mascot_size(&size) {
+        return Err("Unknown size.".into());
+    }
+    let prefs = update(|p| p.mascot_size = Some(size))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }
