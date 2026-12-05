@@ -3,7 +3,7 @@
 // the types of the file it imports.
 import assert from "node:assert/strict";
 
-import { arrive, drawn, EMPTY, ends, GROUP_MS, members, next, SAY_MS, SAY_SHORT_MS } from "../src/island/notices/arrivals.ts";
+import { arrive, covered, drawn, EMPTY, ends, GROUP_MS, members, next, SAY_MS, SAY_SHORT_MS } from "../src/island/notices/arrivals.ts";
 
 const all = () => true;
 const come = (state, key, tone, at, kind = null) => arrive(state, { key, tone, kind }, at);
@@ -118,6 +118,84 @@ const saying = (state) => state.saying?.entry.id ?? null;
   const { joined } = come(s, "f2", "red", 100, "failed");
   assert.equal(joined, false);
   assert.deepEqual(s.groups, []);
+}
+
+// A notice that comes again in another color is said where it goes now: an
+// agent that finished, then failed, leaves the group of those that finished.
+{
+  let s = drawn(come(EMPTY, "a", "green", 0, "done").state, 0);
+  s = come(s, "b", "green", 100, "done").state;
+  const group = saying(s);
+  s = come(s, "a", "red", 1000).state;
+  assert.equal(saying(s), "a", "the failure at once");
+  assert.equal(s.waiting[0].id, group, "the group, cut short, waits");
+  assert.deepEqual(members(s, s.waiting[0]), ["b"], "without it");
+}
+
+// Waiting in green, it comes again in red: it goes first, and its old place goes.
+{
+  let s = drawn(come(EMPTY, "x", "blue", 0).state, 0);
+  s = come(s, "a", "green", 100).state;
+  s = come(s, "b", "green", 200).state;
+  s = come(s, "a", "red", 300).state;
+  assert.equal(saying(s), "a");
+  assert.deepEqual(s.waiting.map((e) => e.id), ["x", "b"]);
+}
+
+// On screen in green, it comes again in amber: that phrase is over, the amber one is drawn anew.
+{
+  let s = drawn(come(EMPTY, "a", "green", 0).state, 0);
+  s = come(s, "a", "amber", 1000).state;
+  assert.equal(saying(s), "a");
+  assert.equal(s.saying.entry.tone, "amber");
+  assert.equal(s.saying.start, null);
+}
+
+// A busy group does not hold the line: with another waiting, a join shows
+// the new count and keeps the phrase's end.
+{
+  let s = drawn(come(EMPTY, "r1", "blue", 0, "review").state, 0);
+  s = come(s, "g", "green", 500).state;
+  const end = ends(s.saying);
+  s = come(s, "r2", "blue", 2000, "review").state;
+  assert.equal(ends(s.saying), end);
+  assert.deepEqual(members(s, s.saying.entry), ["r1", "r2"]);
+}
+
+// "4 new notices" leaves out one that comes again: it speaks on its own.
+{
+  let s = drawn(come(EMPTY, "a", "green", 0).state, 0);
+  for (const key of ["b", "c", "d"]) s = come(s, key, "green", 100).state;
+  s = drawn(next(s, SAY_SHORT_MS, all), SAY_SHORT_MS);
+  assert.deepEqual(s.saying.entry.many, ["b", "c", "d"]);
+  s = come(s, "c", "red", SAY_SHORT_MS + 500).state;
+  assert.equal(saying(s), "c");
+  assert.deepEqual(s.waiting[0].many, ["b", "d"]);
+}
+
+// A card covered the island: the phrase is said again, whole, once it folds.
+{
+  let s = drawn(come(EMPTY, "a", "green", 0).state, 0);
+  s = covered(s);
+  assert.equal(ends(s.saying), Infinity, "not while covered");
+  s = drawn(s, 9000);
+  assert.equal(ends(s.saying), 9000 + SAY_MS);
+}
+
+// A group said in "4 new notices" that grew and came back: each notice once.
+{
+  let s = drawn(come(EMPTY, "a", "green", 0).state, 0);
+  s = come(s, "r1", "blue", 100, "review").state;
+  s = come(s, "x", "green", 100).state;
+  s = come(s, "y", "green", 100).state;
+  s = drawn(next(s, SAY_SHORT_MS, all), SAY_SHORT_MS);
+  assert.deepEqual(s.saying.entry.many, ["r1", "x", "y"]);
+  // r2 joins the group, which waits again; a red cuts "3 new notices" short; then z.
+  s = come(s, "r2", "blue", 2600, "review").state;
+  s = drawn(come(s, "f", "red", 2700).state, 2700);
+  s = come(s, "z", "green", 2800).state;
+  s = next(s, 2700 + SAY_SHORT_MS, all);
+  assert.deepEqual(s.saying.entry.many, ["r1", "x", "y", "r2", "z"]);
 }
 
 console.log("check-notices: ok");

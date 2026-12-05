@@ -96,8 +96,8 @@ const JOINS: Partial<Record<GithubNotice["kind"], string>> = { review: "review",
 /** The kind a notice joins others of while you have not looked (#258): calm ones alike; `null`, never. */
 export function joinKind(notice: ViewNotice): string | null {
   if (notice.github) return JOINS[notice.github.kind] ?? null;
-  // An agent, or a conversation asked from the island, that finished.
-  return notice.tone === "green" ? "done" : null;
+  // An agent that finished, by its folder; a conversation asked from the island is named by its answer: it never joins.
+  return notice.session && notice.tone === "green" ? "done" : null;
 }
 
 const ATLANTIS: ReadonlySet<GithubNotice["kind"]> = new Set(["plan_ready", "plan_destroys", "plan_failed", "applied", "apply_failed"]);

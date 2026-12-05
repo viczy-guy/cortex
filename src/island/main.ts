@@ -60,7 +60,7 @@ import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLo
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
 import { agentNotice, awayLine, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
-import { arrive, type Arrivals, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
+import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
 import { chatOf, chatRows, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
@@ -279,7 +279,8 @@ function phraseNow(standing: ViewNotice[]): (Phrase & { id: string; tone: Exclud
   const byKey = new Map(standing.map((n) => [n.key, n]));
   const notices = members(arrivals, said.entry).flatMap((key) => byKey.get(key) ?? []);
   const top = topTone(notices.map((n) => n.tone));
-  return top === "gray" ? null : { id: said.entry.id, tone: top, notices, many: said.entry.many !== undefined };
+  // "4 new notices" with one left standing is that one's own line.
+  return top === "gray" ? null : { id: said.entry.id, tone: top, notices, many: said.entry.many !== undefined && notices.length > 1 };
 }
 
 /**
@@ -370,12 +371,13 @@ function updateTone(): void {
         unlooked.add(view.key);
         const { state, joined } = arrive(arrivals, { key: view.key, tone: view.tone, kind: joinNotices ? joinKind(view) : null }, now);
         arrivals = state;
+        // Joined, a new review still makes the count hop (#179), without a sound.
+        if (isReview(view)) hopReviews = true;
         if (joined) continue;
         ring = topTone([ring, view.tone]);
         review ||= isReview(view);
       }
     }
-    if (review) hopReviews = true;
     if (soundReady && sound && ring !== "gray") {
       const rang = playSound(ring);
       // Under a louder sound, a moment later: a new review always rings (#179).
@@ -437,17 +439,6 @@ function openReview(row: ReviewRow): void {
   arrived.delete(row.key);
   void api.openUrl(row.pull.url).catch(() => { /* The notice is cleared either way. */ });
   render();
-}
-
-/** A click on a review phrase (#179): one opens its pull request; several, the PRs tab, open until a click outside. */
-function openReviews(notices: ViewNotice[]): void {
-  const [one, ...more] = notices;
-  if (one && more.length === 0) {
-    actOn(one);
-    return;
-  }
-  setPinned(true);
-  showTab("prs");
 }
 
 /** The island open on a tab, its list open: a phrase clicked, a sign, a request sent (#255). */
@@ -668,7 +659,8 @@ const fanKey = (): string => `fan:${requestsView()?.agents.map((a) => `${a.id}${
 
 function foldedKey(phrase: Phrase | null, badge: HTMLElement | null): string {
   const { reviews, failing } = prTotals();
-  const say = phrase ? phrase.notices.map((n) => `${n.key}|${n.say}|${n.detail}`).join() : "";
+  // Who asks for a review comes with GitHub's next answer, after the notice.
+  const say = phrase ? phrase.notices.map((n) => `${n.key}|${n.say}|${n.detail}|${n.github?.kind === "review" ? pullByUrl(n.github.url, true)?.requested_by ?? "" : ""}`).join() : "";
   const pink = !phrase && showsSummary() ? summaryNow.map((n) => n.tone).join() : "";
   // The Atlantis sign turns until nobody looks (#173): then it is drawn once more, still.
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
@@ -1034,9 +1026,19 @@ function render(): void {
         seeAll();
         return;
       }
-      const reviews = phrase?.notices.every(isReview) ? phrase.notices : [];
-      if (reviews.length > 0) {
-        openReviews(reviews);
+      // GitHub's line does what it says (#258): its pull request, its plan, or
+      // a group's tab (#179), open until a click outside. You looked: the line
+      // and the number go.
+      const [one, ...more] = phrase && !phrase.many ? phrase.notices : [];
+      if (one?.github) {
+        quiet();
+        unlooked.clear();
+        const atlantis = one.plan !== undefined && !isReview(one);
+        if (more.length > 0) {
+          setPinned(true);
+          showTab(atlantis ? "atlantis" : "prs");
+        } else if (atlantis) goToCard(one);
+        else actOn(one);
         return;
       }
       acknowledge();
@@ -1082,7 +1084,7 @@ function render(): void {
   if (userOpen) {
     quiet();
     unlooked.clear();
-  }
+  } else arrivals = covered(arrivals);
 
   // A redraw (any agent event) must not scroll the user back to the top.
   const scrolled = new Map<string, number>();

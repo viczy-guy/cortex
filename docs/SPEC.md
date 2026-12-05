@@ -163,7 +163,12 @@ are doing.
   to 540 points) and the phrase is the whole line, the icons of who works
   coming back once it goes; beside the camera it takes a row under it. It
   comes in once: the island grows, the words slide in, the island glows
-  once. Opening the island, or a click on it, ends the line: nothing waits.
+  once. A card opening the island over a phrase holds the line; the phrase
+  is said again, whole, once it folds. Opening the island, or a click on
+  it, ends the line: nothing waits. A click on GitHub's line does what it
+  says: it opens the pull request or the run, the plan's card in the
+  Atlantis tab, or a group's tab (PRs, or Atlantis for plans), and closes
+  the groups and the number.
 - Notices alike join until the user looks (#258; Settings → Notices &
   sounds → "Join similar notices until you look", on by default): review
   requests, own pull requests approved, agents that finished, plans ready or
@@ -174,7 +179,9 @@ are doing.
   new count, else it speaks again in its turn. A group closes when the
   island opens or is clicked, and by itself 10 minutes after its first
   notice: the next one rings again. Red and amber never join, nor do
-  different kinds. A click on a group of review requests opens the PRs tab.
+  different kinds; a notice that comes again as something else (an agent
+  that finished, then failed) leaves its group. A conversation asked from
+  the island never joins: its answer names it.
 - The number in the mascot's corner (#258): the notices that came since the
   user last looked (opened the island or clicked it) and still stand, in
   the color of the most urgent of them; opening the island zeroes it.
