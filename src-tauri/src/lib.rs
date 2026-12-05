@@ -12,6 +12,7 @@ mod github;
 mod hooks;
 mod island;
 mod language;
+mod photos;
 mod prefs;
 mod requests;
 mod rules;
@@ -213,6 +214,7 @@ pub fn run() {
             github::github_install,
             github::github_cancel_task,
             github::open_url,
+            photos::github_photos,
             snapshot,
             island::island_fit,
             island::island_pin,

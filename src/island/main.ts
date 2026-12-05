@@ -14,6 +14,7 @@ import {
   GAZE_EVENT,
   type Gaze,
   GITHUB_EVENT,
+  GITHUB_PHOTOS_EVENT,
   githubShown,
   type GithubStatus,
   HOVER_EVENT,
@@ -55,6 +56,7 @@ import { hears, playSound, setSoundPrefs } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
+import { setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
@@ -1886,6 +1888,12 @@ async function start(): Promise<void> {
     github = event.payload;
     if (!same) render();
   });
+  let photosChanged = false;
+  await listen<Record<string, string>>(GITHUB_PHOTOS_EVENT, (event) => {
+    photosChanged = true;
+    setPhotos(event.payload);
+    render();
+  });
   let updatesChanged = false;
   await listen<UpdateStatus>(UPDATES_EVENT, (event) => {
     updatesChanged = true;
@@ -2053,7 +2061,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

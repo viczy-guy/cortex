@@ -21,6 +21,7 @@
     "allow-open-settings",
     "allow-open-url",
     "allow-github-status",
+    "allow-github-photos",
     "allow-hooks-status",
     "allow-hooks-preview",
     "allow-hooks-install",

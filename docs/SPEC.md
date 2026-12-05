@@ -867,6 +867,27 @@ meanwhile is no news (the notifications list comes once a minute, so a
 comment from the minute before can still ring). The summary also carries the Atlantis tab's pull
 requests (#173).
 
+Photos (#90): where a person did it (asked for the user's review, or opened
+the pull request when GitHub does not say who asked; approved, asked for
+changes, wrote the words a notice shows, merged), the island shows their
+GitHub photo: 14 pt in the folded line, where GitHub's sign goes, a folded
+approval then naming its newest approver ("ana approved your PR #252"); 24
+pt in a box's balloon and a review's ticket; 16 pt before "approved by" and
+at the end of a merge's top line. The island's page takes no image from
+the web (its CSP allows only its own and `data:`): after each check the
+app downloads up to 3 of the photos it lacks from
+`https://avatars.githubusercontent.com/<login>?s=40` (which, unlike
+`github.com/<login>.png`, also has the photos of the accounts an
+enterprise manages) with the system's `curl` (HTTPS only, at most 3
+redirects, 10 s and 16 KiB; no token),
+keeps them in `github-photos.json` in its data folder (100 people at most,
+the least recently tried leaving first) and hands them to the island as
+`data:` URLs, each a PNG, JPEG, GIF or WebP by its first bytes, all of
+them again whenever one arrives. A failed download is tried again after
+half an hour, a photo again after a week, the old one kept meanwhile.
+Without `curl`, offline or until a photo arrives: the person's initial in a
+circle.
+
 Cortex opens GitHub links from the current summaries (Atlantis's live logs
 included, #173), the fixed GitHub device
 login page, the GitHub CLI site, and the suggestions' form and issues (made

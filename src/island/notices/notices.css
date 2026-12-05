@@ -58,6 +58,18 @@
 }
 .say-sign > .pr-icon { width: 14px; height: 14px; color: var(--text-dim); }
 .say-sign > .atl-icon { width: 14px; height: 14px; color: var(--tone-atlantis); }
+/* Who did it, 14 pt (#90): their photo, or their initial without one. */
+.say-face {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--text-strong);
+  font: 700 8px var(--font);
+  object-fit: cover;
+}
 .say-act {
   flex: none;
   margin-left: auto;

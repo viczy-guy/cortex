@@ -41,6 +41,11 @@ follows [Semantic Versioning](https://semver.org).
   applied. The box shows who and their words; each can be turned off in
   Settings → GitHub → Also notify. Ferlo only reads: it marks nothing as
   read (#260).
+- **Who did it, with their photo:** whoever asks for your review, approved,
+  asked for changes, commented, mentioned you or merged shows with their
+  GitHub photo, in the folded island and in the boxes; without one, their
+  initial. A folded approval now names who gave it: "ana approved your PR
+  #252". Ferlo downloads each small photo once and keeps it (#90).
 
 ### Changed
 
