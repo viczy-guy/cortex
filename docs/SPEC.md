@@ -251,7 +251,8 @@ are doing.
   `github-notices.json` in the app data directory (not while a shown account
   has no answer yet), and the first good answer of each account after launch
   (not after turning GitHub on or showing an account) names the new ones,
-  which make the summary once the opening screen goes. Dismiss leaves the
+  which make the summary once the opening screen goes; against a file saved
+  before #260, which holds none of its kinds, those are not new. Dismiss leaves the
   island folded until the pointer comes back. On Linux only a sleep and a closed Cortex count.
 - Cards come one at a time; the ones after it wait in view below, and the
   bar says "1 of N".
@@ -758,34 +759,44 @@ previous active gh account after adding an account. If gh is missing, Settings
 offers to install it with Homebrew on macOS or winget on Windows when available,
 or links to the GitHub CLI site. Cortex validates each account token and passes
 it only in the environment of that account's `gh api` children, without
-storing or logging it. The accounts gh lists and each account's token stay in
-memory for 5 minutes (#260), so a request starts gh once; a failed request,
-Refresh now, turning GitHub off or on, and the end of a sign-in or an install
-forget them.
+storing or logging it. The accounts gh lists (when every one of them
+answered) and each account's token stay in memory for 5 minutes (#260), so a
+request starts gh once; Refresh now, turning GitHub off or on, and the end of
+a sign-in or an install forget them. An account whose check fails loses its
+token, has gh's accounts asked again and rests a minute, keeping its last
+answer; the others go on.
 
 Each check of an account runs these requests, all reads (#131): the summary
 query above, kept under 150 nodes so that it costs one point of GitHub's
-5,000 an hour (#260); GitHub's unread notices of the last day, read no sooner
-than GitHub's `X-Poll-Interval` (60 s usually, at most an hour honored) after
-the last read, Refresh now included, and asked with the last answer's `ETag`
-(`If-None-Match`): an unchanged list answers 304, which GitHub does not
-count, and what was read stands. Of those notices, "… workflow run failed for
-…" (an action the user started) is kept, one per workflow and branch, and
-(#260) a mention of the user or a team of theirs on a pull request or an
-issue, a comment on an own pull request and an assignment to a pull request,
-one per thread, at most 20. Then, up to 3 a check, the words behind them:
-the comment each of those points at, and each own pull request's latest
-change request; each is read once (a failed read is tried again after 5
-minutes) for who wrote it, its first line that is not a quote, up to 280
-characters, and a review comment's file and line. And, for up to 2 pull
-requests with an Atlantis run past its plan whose `updatedAt` changed since
-their comments were last read (the least recently tried first, per
-account), their last 8 comments (#161). Cortex never marks a notice read.
+5,000 an hour (#260); and GitHub's unread notices of the last day, in two
+lists: all of them, of which "… workflow run failed for …" (an action the
+user started) is kept, one per workflow and branch; and (#260) those the
+user takes part in, which the rest cannot push off a busy first page, of
+which are kept a mention of the user or a team of theirs on a pull request
+or an issue, a comment on an own pull request and an assignment to a pull
+request, one per thread, at most 20. Both are read no sooner than GitHub's
+`X-Poll-Interval` (60 s usually, at most an hour honored; a "not modified"
+that does not say keeps the last) after the last read, Refresh now
+included, each asked with its last answer's `ETag` (`If-None-Match`): an
+unchanged list answers 304, which GitHub does not count, and what was read
+stands. Then, up to 3 a check, the words behind them: the comment a mention
+or a comment points at, and each change request standing on an own pull
+request; each is read once (a failed read is tried again after 5 minutes)
+for who wrote it, its text without the lines it quotes, as one line, up to
+280 characters, a review comment's file and line, and the review it came
+in. An account's first answer, which is no news, waits for all of the marks'
+words (up to 23 reads): a comment held back for them would ring after it.
+And, for up to 2 pull requests with an Atlantis run past its plan whose
+`updatedAt` changed since their comments were last read (the least recently
+tried first, per account), their last 8 comments (#161). Cortex never marks
+a notice read.
 
 Atlantis (#161, `cortex_core::atlantis`): the summary query also reads the
 statuses of each pull request's last commit, with their links, and the
-user's last 5 merged pull requests, and the last 5 merged ones the user
-reviewed, kept when their latest review approved (#260). `atlantis/plan` and `atlantis/apply`
+user's last 5 merged pull requests, and the last 10 merged ones the user
+reviewed that GitHub counts approved, kept when the user's latest opinion
+approved (#260). Opinions are each reviewer's latest approval or change
+request: a comment after one does not hide it. `atlantis/plan` and `atlantis/apply`
 tell the stage (planning, planned, plan failed, applying, applied, apply
 failed; an apply counts when it came after the latest plan), each
 `atlantis/plan: <project>` its counts ("Plan: 2 to add, 1 to change, 0 to
@@ -833,16 +844,22 @@ destroys or replaces something (own or review), an own plan ready that only
 adds or changes, a failed plan, an own apply done (for an hour, merged or
 not) or failed, a failed action (opening the repository's Actions page, since
 GitHub's notice names no run; one on the branch of an own pull request is left
-to that pull request's notice). An Atlantis notice is new with each run.
+to that pull request's notice, unless Atlantis's failure speaks for that pull
+request: a workflow that never started fails no check run, #260). An Atlantis notice is new with each run.
 And (#260; each can be turned off in Settings → GitHub → "Also notify", all
-on by default): a mention, with its words when they name the user or a team
-of theirs brought it; a comment on an own pull request, once its words are
-read, unless the user, a bot or the pull request's Atlantis account wrote it;
-an assignment; a change request on an own pull request, amber, with its
-words; and a pull request the user approved, merged in the last hour, amber
-when its Atlantis plan had changes and was never applied, or its apply
-failed. A comment is new with each comment, a change request with each
-review, a merge once. The summary also carries the Atlantis tab's pull
+on by default): a mention, once per thread, with its words while they name
+the user (or a team, for a team's mention) and are not the user's own or a
+bot's; a comment on an own pull request, once its words are read, each
+comment once, unless the user, a bot or an account that writes Atlantis's
+statuses wrote it, or it came in a change request told already; an
+assignment, without words; each change request standing on an own pull
+request, one per review, amber, with its words, never a bot's; and a pull
+request the user approved, merged in the last hour, amber when its Atlantis
+plan was not applied (planned with changes, still planning, failed, locked,
+or its apply failed), and not at all when the user merged it and nothing
+was left unapplied. Turned off, a kind leaves the island at once, and a
+check under way is not taken; turned back on, what stood meanwhile is no
+news. The summary also carries the Atlantis tab's pull
 requests (#173).
 
 Cortex opens GitHub links from the current summaries (Atlantis's live logs

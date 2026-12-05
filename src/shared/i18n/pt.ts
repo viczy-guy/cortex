@@ -84,7 +84,7 @@ export const pt: Messages = {
   "nav.words.island": "posição tela mascote vivo tamanho",
   "nav.words.look": "mascote cores abertura trabalhando caixa",
   "nav.words.notices": "som sons cores avisos juntar família volume silêncio horário",
-  "nav.words.github": "github contas gh pull request",
+  "nav.words.github": "github contas gh pull request avisar menções comentários mudanças atribuições merge",
   "nav.words.general": "atualização atualizações idioma iniciar",
   "nav.words.about": "versão novidades sair sugestão ideia problema",
   "side.upToDate": (version: string) => `v${version} · em dia`,

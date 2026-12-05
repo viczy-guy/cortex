@@ -159,7 +159,7 @@ pub const QUERY: &str = r#"query {
   mine: search(query: "is:open is:pr author:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
     issueCount
     nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt headRefName repository { nameWithOwner } author { login } additions deletions changedFiles
-      latestReviews(last: 10) { nodes { state submittedAt databaseId author { login } } }
+      latestOpinionatedReviews(last: 10) { nodes { state submittedAt fullDatabaseId author { __typename login } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
   reviews: search(query: "is:open is:pr review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
@@ -172,8 +172,9 @@ pub const QUERY: &str = r#"query {
     nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login }
       commits(last: 1) { nodes { commit { status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
-  approved: search(query: "is:pr is:merged reviewed-by:@me archived:false sort:updated-desc", type: ISSUE, first: 5) {
-    nodes { ... on PullRequest { number title url isDraft updatedAt mergedAt mergedBy { login } baseRefName viewerLatestReview { state } repository { nameWithOwner } author { login } additions deletions changedFiles
+  approved: search(query: "is:pr is:merged reviewed-by:@me review:approved archived:false sort:updated-desc", type: ISSUE, first: 10) {
+    nodes { ... on PullRequest { number title url isDraft updatedAt mergedAt mergedBy { login } baseRefName repository { nameWithOwner } author { login } additions deletions changedFiles
+      latestOpinionatedReviews(last: 10) { nodes { state author { login } } }
       commits(last: 1) { nodes { commit { status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
 }"#;
@@ -231,15 +232,10 @@ pub struct PullRequest {
     pub approved_by: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approved_at: Option<String>,
-    /// The user's own: who asks for changes as their latest review, the
-    /// newest first; when the newest did, and that review's id, for its
-    /// words (#260).
+    /// The user's own: each reviewer whose latest opinion asks for changes,
+    /// the newest first; never a bot's (#260).
     #[serde(skip)]
-    pub changes_by: Vec<String>,
-    #[serde(skip)]
-    pub changes_at: Option<String>,
-    #[serde(skip)]
-    pub changes_review: Option<u64>,
+    pub changes: Vec<Change>,
     /// One merged that the user reviewed: when, by whom, into which branch,
     /// and whether the user's latest review approved it (#260).
     #[serde(skip)]
@@ -250,6 +246,15 @@ pub struct PullRequest {
     pub base: Option<String>,
     #[serde(skip)]
     pub you_approved: bool,
+}
+
+/// A change request standing on the user's pull request (#260): who, when,
+/// and the review's id, for its words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub by: String,
+    pub at: Option<String>,
+    pub review: Option<u64>,
 }
 
 /// One of a pull request's checks, by its name (#255).
@@ -326,12 +331,12 @@ fn check_runs(n: &Value) -> Vec<CheckRun> {
     runs
 }
 
-/// Who left `state` ("APPROVED", "CHANGES_REQUESTED") as their latest
-/// review, the newest first, when that newest did and its id: the first
-/// named is the one the time is about.
-fn latest_reviews(n: &Value, state: &str) -> (Vec<String>, Option<String>, Option<u64>) {
-    let mut reviews: Vec<(&str, Option<&str>, Option<u64>)> = n
-        .pointer("/latestReviews/nodes")
+/// Each reviewer's latest opinion in `state`, the newest first: who, when,
+/// the review's id, and whether a bot gave it. Opinions leave comments out:
+/// a reply after a request does not hide it (#260).
+fn opinions<'a>(n: &'a Value, state: &str) -> Vec<(&'a str, Option<&'a str>, Option<u64>, bool)> {
+    let mut reviews: Vec<_> = n
+        .pointer("/latestOpinionatedReviews/nodes")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -340,25 +345,22 @@ fn latest_reviews(n: &Value, state: &str) -> (Vec<String>, Option<String>, Optio
             let login = review["author"]["login"]
                 .as_str()
                 .filter(|s| !s.is_empty() && s.chars().count() <= MAX_LOGIN_CHARS)?;
+            // A BigInt, which GitHub sends as text.
+            let id = &review["fullDatabaseId"];
             Some((
                 login,
                 review["submittedAt"].as_str().filter(|t| t.len() <= 25),
-                review["databaseId"].as_u64().filter(|id| *id > 0),
+                id.as_str()
+                    .and_then(|id| id.parse().ok())
+                    .or_else(|| id.as_u64())
+                    .filter(|id| *id > 0),
+                review["author"]["__typename"] == "Bot",
             ))
         })
         .collect();
     // ISO 8601 sorts as text; one without a time goes last.
     reviews.sort_by(|a, b| b.1.cmp(&a.1));
-    let (at, id) = reviews
-        .first()
-        .map_or((None, None), |(_, when, id)| (when.map(str::to_owned), *id));
-    let mut by: Vec<String> = Vec::new();
-    for (login, _, _) in reviews {
-        if !by.iter().any(|b| b == login) && by.len() < MAX_APPROVERS {
-            by.push(login.to_owned());
-        }
-    }
-    (by, at, id)
+    reviews
 }
 
 /// A line of text from GitHub: control characters made spaces, trimmed.
@@ -398,6 +400,10 @@ pub struct GithubSummary {
     pub notices: Vec<crate::notices::Notice>,
     /// The pull requests in the island's Atlantis tab (#173).
     pub atlantis: Vec<crate::notices::Watched>,
+    /// The notices turned off when this answer was read (#260): one turned
+    /// back on is no news at the next answer, only what came after.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub off: Vec<String>,
 }
 impl GithubSummary {
     /// Own pull requests whose checks are failing.
@@ -510,8 +516,17 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                 .filter(|t| t.len() <= 25)
                 .unwrap_or_default();
             let (requested_at, requested_by) = requested(n, viewer);
-            let (approved_by, approved_at, _) = latest_reviews(n, "APPROVED");
-            let (changes_by, changes_at, changes_review) = latest_reviews(n, "CHANGES_REQUESTED");
+            let approvals = opinions(n, "APPROVED");
+            let changes = opinions(n, "CHANGES_REQUESTED")
+                .into_iter()
+                .filter(|(.., bot)| !bot)
+                .take(MAX_APPROVERS)
+                .map(|(by, at, review, _)| Change {
+                    by: by.into(),
+                    at: at.map(str::to_owned),
+                    review,
+                })
+                .collect();
             let size = |field: &str| n[field].as_u64().unwrap_or(0);
             let login = |field: &str| {
                 n[field]["login"]
@@ -558,11 +573,15 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                 deletions: size("deletions"),
                 files: size("changedFiles"),
                 check_runs: check_runs(n),
-                approved_by,
-                approved_at,
-                changes_by,
-                changes_at,
-                changes_review,
+                approved_by: approvals
+                    .iter()
+                    .take(MAX_APPROVERS)
+                    .map(|(by, ..)| (*by).to_owned())
+                    .collect(),
+                approved_at: approvals
+                    .first()
+                    .and_then(|(_, at, ..)| at.map(str::to_owned)),
+                changes,
                 merged_at: n["mergedAt"]
                     .as_str()
                     .filter(|t| t.len() <= 25)
@@ -572,7 +591,9 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                     .as_str()
                     .map(clean_line)
                     .filter(|b| !b.is_empty() && b.chars().count() <= 255),
-                you_approved: n["viewerLatestReview"]["state"] == "APPROVED",
+                you_approved: approvals
+                    .iter()
+                    .any(|(by, ..)| by.eq_ignore_ascii_case(viewer)),
             })
         })
         .take(MAX_PULLS)
@@ -614,6 +635,7 @@ pub fn parse_summary(json: &str, now_ms: u64) -> Option<GithubSummary> {
         failed_runs: Vec::new(),
         notices: Vec::new(),
         atlantis: Vec::new(),
+        off: Vec::new(),
     })
 }
 #[cfg(test)]
@@ -981,7 +1003,7 @@ mod tests {
         contexts.extend((0..10).map(|i| json!({"__typename": "CheckRun", "name": format!("job {i}"), "status": "COMPLETED", "conclusion": "SUCCESS"})));
         n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] =
             json!({"nodes": contexts});
-        n["latestReviews"] = json!({"nodes": [
+        n["latestOpinionatedReviews"] = json!({"nodes": [
             {"state": "APPROVED", "submittedAt": "2026-12-05T10:00:00Z", "author": {"login": "ana"}},
             {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T12:00:00Z", "author": {"login": "davi"}},
             {"state": "APPROVED", "submittedAt": "2026-12-05T11:00:00Z", "author": {"login": "bruno"}},
@@ -1080,47 +1102,62 @@ mod tests {
         }
     }
     #[test]
-    fn who_asks_for_changes_and_their_review_are_read_from_the_latest_reviews() {
+    fn each_reviewer_asking_for_changes_is_read_from_their_latest_opinion_never_a_bot() {
         let mut n = node();
-        n["latestReviews"] = json!({"nodes": [
-            {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T10:00:00Z", "databaseId": 11, "author": {"login": "davi"}},
-            {"state": "APPROVED", "submittedAt": "2026-12-05T12:00:00Z", "databaseId": 12, "author": {"login": "ana"}},
-            {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T11:00:00Z", "databaseId": 13, "author": {"login": "bruno"}},
-            {"state": "COMMENTED", "submittedAt": "2026-12-05T13:00:00Z", "databaseId": 14, "author": {"login": "carla"}},
+        n["latestOpinionatedReviews"] = json!({"nodes": [
+            {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T10:00:00Z", "fullDatabaseId": "6177299554", "author": {"__typename": "User", "login": "davi"}},
+            {"state": "APPROVED", "submittedAt": "2026-12-05T12:00:00Z", "fullDatabaseId": "12", "author": {"__typename": "User", "login": "ana"}},
+            {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T11:00:00Z", "fullDatabaseId": 13, "author": {"__typename": "User", "login": "bruno"}},
+            // A bot asking on every push is no person waiting.
+            {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T12:30:00Z", "fullDatabaseId": "15", "author": {"__typename": "Bot", "login": "lint-bot"}},
+            {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T09:00:00Z", "fullDatabaseId": "x1", "author": {"__typename": "User", "login": "edu"}},
         ]});
         let s = parse_summary(&response(vec![n]).to_string(), 0).unwrap();
         let p = &s.mine[0];
-        assert_eq!(p.changes_by, ["bruno", "davi"]);
-        assert_eq!(p.changes_at.as_deref(), Some("2026-12-05T11:00:00Z"));
-        assert_eq!(p.changes_review, Some(13));
+        let change = |by: &str, at: &str, review: Option<u64>| Change {
+            by: by.into(),
+            at: Some(at.into()),
+            review,
+        };
+        assert_eq!(
+            p.changes,
+            [
+                change("bruno", "2026-12-05T11:00:00Z", Some(13)),
+                change("davi", "2026-12-05T10:00:00Z", Some(6_177_299_554)),
+                // An id that is no number: the request stands, without its words.
+                change("edu", "2026-12-05T09:00:00Z", None),
+            ]
+        );
         assert_eq!(p.approved_by, ["ana"]);
         // Nobody asking: nothing, and nothing of it in the JSON.
         let plain = parse_summary(&response(vec![node()]).to_string(), 0).unwrap();
-        assert!(plain.mine[0].changes_by.is_empty() && plain.mine[0].changes_review.is_none());
+        assert!(plain.mine[0].changes.is_empty());
         assert!(serde_json::to_value(&plain.mine[0])
             .unwrap()
-            .get("changes_by")
+            .get("changes")
             .is_none());
     }
 
     #[test]
     fn only_merged_pull_requests_the_user_approved_are_kept_with_who_merged_them() {
-        let merged = |number: u64, state: &str, merged_at: Value| {
+        let merged = |number: u64, opinions: Value, merged_at: Value| {
             let mut n = node();
             n["number"] = json!(number);
             n["url"] = json!(format!("https://github.com/o/r/pull/{number}"));
             n["mergedAt"] = merged_at;
             n["mergedBy"] = json!({"login": "ana"});
             n["baseRefName"] = json!("main");
-            n["viewerLatestReview"] = json!({"state": state});
+            n["latestOpinionatedReviews"] = json!({ "nodes": opinions });
             n
         };
+        let by = |login: &str, state: &str| json!({"state": state, "author": {"login": login}});
         let mut v = response(vec![]);
         v["data"]["approved"] = json!({"nodes": [
-            merged(1, "APPROVED", json!("2026-12-05T10:00:00Z")),
-            merged(2, "CHANGES_REQUESTED", json!("2026-12-05T10:00:00Z")),
-            merged(3, "COMMENTED", json!("2026-12-05T10:00:00Z")),
-            merged(4, "APPROVED", Value::Null),
+            // A reply after approving leaves the approval standing.
+            merged(1, json!([by("bob", "CHANGES_REQUESTED"), by("Alice", "APPROVED")]), json!("2026-12-05T10:00:00Z")),
+            merged(2, json!([by("alice", "CHANGES_REQUESTED")]), json!("2026-12-05T10:00:00Z")),
+            merged(3, json!([by("bob", "APPROVED")]), json!("2026-12-05T10:00:00Z")),
+            merged(4, json!([by("alice", "APPROVED")]), Value::Null),
         ]});
         let s = parse_summary(&v.to_string(), 0).unwrap();
         assert_eq!(s.approved_merged.len(), 1);
@@ -1161,6 +1198,9 @@ mod tests {
         // GitHub charges one request per connection on each node, a point
         // per 100: check suites on 40 pull requests made it 2 (measured 05/12).
         assert!(!QUERY.contains("checkSuites"));
-        assert!(QUERY.contains("approved: search(") && QUERY.contains("first: 5"));
+        // Opinions, which a later comment does not hide; the approved ones
+        // only, ten of them, as the search cannot ask "approved by me".
+        assert!(!QUERY.contains("latestReviews(") && !QUERY.contains("viewerLatestReview"));
+        assert!(QUERY.contains("reviewed-by:@me review:approved") && QUERY.contains("first: 10"));
     }
 }

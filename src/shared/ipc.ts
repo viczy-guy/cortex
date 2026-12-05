@@ -242,6 +242,15 @@ export const SOUND_SCOPES: readonly SoundScope[] = ["all", "needs", "none"];
 /** As `cortex_core::notices::NOTICE_SWITCHES` (#260): GitHub's notices Settings can turn off. */
 export type NoticeSwitch = "mention" | "comment" | "changes_requested" | "assigned" | "merged";
 export const NOTICE_SWITCHES: readonly NoticeSwitch[] = ["mention", "comment", "changes_requested", "assigned", "merged"];
+/** Which switch turns each of GitHub's notices off, as `NoticeKind::switch`; the rest have none. */
+export const NOTICE_SWITCH: Partial<Record<GithubNotice["kind"], NoticeSwitch>> = {
+  mention: "mention",
+  comment: "comment",
+  changes_requested: "changes_requested",
+  assigned: "assigned",
+  merged: "merged",
+  merged_unapplied: "merged",
+};
 /** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
 export type IslandTab = "notices" | "agents" | "prs" | "chats" | "atlantis";
 /** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
@@ -731,6 +740,8 @@ export interface GithubSummary {
   notices: GithubNotice[];
   /** Runs going first, then locked plans, then what moved in the last hour (#173). */
   atlantis: Watched[];
+  /** The notices turned off when it was read (#260). */
+  off?: NoticeSwitch[];
 }
 export interface AccountStatus {
   login: string;

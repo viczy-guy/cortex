@@ -84,7 +84,7 @@ export const en = {
   "nav.words.island": "position screen mascot lively size",
   "nav.words.look": "mascot colors opening working box",
   "nav.words.notices": "sounds colors notices join family volume quiet hours",
-  "nav.words.github": "github accounts gh pull request",
+  "nav.words.github": "github accounts gh pull request notify mentions comments changes assigned merge",
   "nav.words.general": "updates language login startup",
   "nav.words.about": "version news quit suggestion idea problem",
   "side.upToDate": (version: string) => `v${version} · up to date`,

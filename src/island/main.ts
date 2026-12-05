@@ -26,6 +26,8 @@ import {
   type IslandTab,
   MASCOT_SIZE,
   type MascotSize,
+  NOTICE_SWITCH,
+  type NoticeSwitch,
   OPENING_CLOSED_EVENT,
   OUTSIDE_CLICK_EVENT,
   type PendingApproval,
@@ -115,6 +117,8 @@ const unseen = new Map<string, ViewNotice>();
 const seenNotices = new Set<string>();
 /** Each account's GitHub notices already there; an account's first answer is not news. */
 const knownNotices = new Map<string, Set<string>>();
+/** The notices each account's last answer had turned off (#260): turned back on, what stood is not news. */
+const offBefore = new Map<string, readonly NoticeSwitch[]>();
 /** GitHub's notices of the shown accounts, worked out once per render. */
 let githubNow: ViewNotice[] = [];
 /** Each session's state, to speak on a change that has a phrase. */
@@ -302,6 +306,8 @@ function freshGithubNotices(): ViewNotice[] {
     const keys = new Set(summary.notices.map((n) => githubNotice(n).key));
     const known = knownNotices.get(login);
     knownNotices.set(login, keys);
+    const wasOff = offBefore.get(login) ?? [];
+    offBefore.set(login, summary.off ?? []);
     if (!known) {
       // Not news, except what came while Cortex was closed: that is kept for the summary (#157).
       for (const notice of summary.notices) {
@@ -315,6 +321,8 @@ function freshGithubNotices(): ViewNotice[] {
     }
     for (const notice of summary.notices) {
       const view = githubNotice(notice);
+      const switched = NOTICE_SWITCH[notice.kind];
+      if (switched && wasOff.includes(switched)) continue;
       if (!known.has(view.key) && !before.has(view.key) && !seenNotices.has(view.key) && !fresh.some((f) => f.key === view.key)) fresh.push(view);
     }
   }
@@ -1041,7 +1049,8 @@ function render(): void {
         const atlantis = one.plan !== undefined && !isReview(one);
         if (more.length > 0) {
           setPinned(true);
-          showTab(atlantis ? "atlantis" : "prs");
+          // Mentions, comments, assignments and merges (#260) are listed only with the notices.
+          showTab(NOTICE_SWITCH[one.github.kind] ? "notices" : atlantis ? "atlantis" : "prs");
         } else if (atlantis) goToCard(one);
         else actOn(one);
         return;

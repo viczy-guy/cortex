@@ -4,7 +4,7 @@
 //! notification read.
 
 use super::{is_repo_name, NoticeKind};
-use crate::github::PullRequest;
+use crate::github::{Change, PullRequest};
 use crate::session::truncate;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,7 +27,8 @@ pub struct Mark {
     pub title: String,
     /// The pull request or issue on github.com.
     pub url: String,
-    /// Its latest comment, as the API path its words are read from.
+    /// Its latest comment, as the API path its words are read from; none
+    /// for an assignment, which shows no words.
     pub comment: Option<String>,
     pub updated_at: String,
 }
@@ -88,7 +89,7 @@ pub fn parse_marks(json: &str) -> Vec<Mark> {
                 "https://github.com/{repo}/{}/{number}",
                 if pull { "pull" } else { "issues" }
             ),
-            comment,
+            comment: comment.filter(|_| kind != NoticeKind::Assigned),
             updated_at: updated_at.into(),
         });
         if marks.len() == MAX_MARKS {
@@ -151,10 +152,10 @@ fn api_comment(url: &str) -> Option<String> {
     .then(|| path.to_owned())
 }
 
-/// The API path of the review that asks for changes on a pull request of
-/// the user's, for its words (#260).
-pub fn review_path(pull: &PullRequest) -> Option<String> {
-    let id = pull.changes_review?;
+/// The API path of a review that asks for changes on a pull request of the
+/// user's, for its words (#260).
+pub fn review_path(pull: &PullRequest, change: &Change) -> Option<String> {
+    let id = change.review?;
     is_repo_name(&pull.repo)
         .then(|| format!("repos/{}/pulls/{}/reviews/{id}", pull.repo, pull.number))
 }
@@ -166,15 +167,18 @@ pub struct Quote {
     pub by: String,
     /// An app's (Atlantis's, a CI's): its comments are no news.
     pub bot: bool,
-    /// They name the user: "@login".
+    /// They name the user: "@login"; a team: "@org/team".
     pub mentions: bool,
+    pub teams: bool,
     /// On one line, a reply's quoted lines left out, cut.
     pub text: String,
     pub url: String,
     pub at: Option<String>,
-    /// On a line of code: the file, and the line.
+    /// On a line of code: the file, and the line; and the review it came
+    /// in, which may be a change request told already.
     pub file: Option<String>,
     pub line: Option<u64>,
+    pub review: Option<u64>,
 }
 
 /// Words, at most: two lines of a box.
@@ -205,6 +209,7 @@ pub fn parse_quote(json: &str, login: &str) -> Option<Quote> {
         by: by.into(),
         bot: v["user"]["type"] == "Bot",
         mentions: names(body, login),
+        teams: names_team(body),
         text: truncate(&one_line(&own.join(" ")), MAX_QUOTE_CHARS),
         url: url.into(),
         at,
@@ -216,6 +221,7 @@ pub fn parse_quote(json: &str, login: &str) -> Option<Quote> {
             .as_u64()
             .or_else(|| v["original_line"].as_u64())
             .filter(|line| *line > 0),
+        review: v["pull_request_review_id"].as_u64().filter(|id| *id > 0),
     })
 }
 
@@ -229,6 +235,20 @@ fn names(text: &str, login: &str) -> bool {
         let after = text[i + at.len()..].chars().next();
         let part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
         !before.is_some_and(part) && !after.is_some_and(|c| part(c) || c == '/')
+    })
+}
+
+/// Whether `text` names a team as GitHub does: "@org/team", not inside a
+/// longer word or an address.
+fn names_team(text: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    text.match_indices('@').any(|(i, _)| {
+        let rest = &text[i + 1..];
+        let org = rest.find(|c: char| !word(c)).unwrap_or(rest.len());
+        let team = rest[org..].strip_prefix('/').map_or(0, |team| {
+            team.find(|c: char| !word(c)).unwrap_or(team.len())
+        });
+        !text[..i].chars().next_back().is_some_and(word) && org > 0 && team > 0
     })
 }
 
@@ -256,9 +276,9 @@ impl QuoteCache {
     }
 
     /// Forgets `login`'s words for any path but these, and gives the paths
-    /// to read now: never read, or not read [`QUOTE_RETRY_MS`] ago; at most
-    /// [`MAX_QUOTE_FETCH`].
-    pub fn due(&mut self, login: &str, paths: &[String], now_ms: u64) -> Vec<String> {
+    /// to read now, in their order: never read, or not read
+    /// [`QUOTE_RETRY_MS`] ago; at most `limit`.
+    pub fn due(&mut self, login: &str, paths: &[String], now_ms: u64, limit: usize) -> Vec<String> {
         let prefix = Self::key(login, "");
         let keep: BTreeSet<String> = paths.iter().map(|p| Self::key(login, p)).collect();
         self.read
@@ -270,7 +290,7 @@ impl QuoteCache {
                 Some((at, None)) => now_ms.saturating_sub(*at) >= QUOTE_RETRY_MS,
                 Some(_) => false,
             };
-            if fresh && !due.contains(path) && due.len() < MAX_QUOTE_FETCH {
+            if fresh && !due.contains(path) && due.len() < limit {
                 due.push(path.clone());
             }
         }
@@ -345,7 +365,8 @@ pub(crate) mod tests {
                 "pulls/92",
                 json!("https://api.github.com/repos/o/loja-web/pulls/92")
             ),
-            notification("5", "assign", "PullRequest", "pulls/93", Value::Null),
+            // An assignment shows no words: its thread's comments are not read.
+            notification("5", "assign", "PullRequest", "pulls/93", comment.clone()),
             // Read already, or for what other searches tell.
             read,
             notification(
@@ -404,6 +425,7 @@ pub(crate) mod tests {
             marks[2].comment.as_deref(),
             Some("repos/o/loja-web/pulls/comments/78")
         );
+        assert_eq!(marks[3].comment, None);
         assert!(marks[1].team && !marks[0].team);
         assert_eq!(marks[0].title, "Fila de jobs");
         // Another repository's address, or a path out of the API: no mark, or no words.
@@ -446,13 +468,15 @@ pub(crate) mod tests {
         );
         v["path"] = json!("src/paths.rs");
         v["line"] = json!(42);
+        v["pull_request_review_id"] = json!(6_177_299_554_u64);
         let q = parse_quote(&v.to_string(), "me").unwrap();
         assert_eq!(q.by, "carla");
+        assert_eq!(q.review, Some(6_177_299_554));
         assert_eq!(
             q.text,
             "Isso não quebra no Windows? O caminho usa barra. @Me"
         );
-        assert!(q.mentions && !q.bot);
+        assert!(q.mentions && !q.bot && !q.teams);
         assert_eq!(
             (q.file.as_deref(), q.line),
             (Some("src/paths.rs"), Some(42))
@@ -480,6 +504,16 @@ pub(crate) mod tests {
                 .unwrap()
                 .mentions
         );
+        // A team, as GitHub names one; not an address, nor a lone "@".
+        let teams = |body: &str| {
+            parse_quote(&comment("carla", body).to_string(), "me")
+                .unwrap()
+                .teams
+        };
+        assert!(teams("@acme/infra, olhem") && teams("cc (@acme/sre-br)"));
+        assert!(
+            !teams("x@acme/infra") && !teams("@acme/") && !teams("@/infra") && !teams("@ acme/x")
+        );
         // No author, a link off GitHub: no words.
         assert_eq!(parse_quote(&comment("-x", "hi").to_string(), "me"), None);
         let mut off = comment("carla", "hi");
@@ -493,25 +527,27 @@ pub(crate) mod tests {
         let paths: Vec<String> = (1..=5)
             .map(|i| format!("repos/o/r/issues/comments/{i}"))
             .collect();
-        let due = cache.due("Me", &paths, 0);
+        let due = cache.due("Me", &paths, 0, MAX_QUOTE_FETCH);
         assert_eq!(due, paths[..MAX_QUOTE_FETCH]);
+        // An account's first answer reads them all (#260).
+        assert_eq!(cache.due("Me", &paths, 0, MAX_MARKS), paths);
         let quote = parse_quote(&comment("carla", "oi").to_string(), "me");
         cache.record("me", &paths[0], quote.clone(), 0);
         cache.record("me", &paths[1], None, 0);
         cache.record("me", &paths[2], quote.clone(), 0);
-        assert_eq!(cache.due("me", &paths, 1000), paths[3..]);
+        assert_eq!(cache.due("me", &paths, 1000, MAX_QUOTE_FETCH), paths[3..]);
         let words = cache.words("me", &paths);
         assert_eq!(words.len(), 3);
         assert_eq!(words[&paths[0]], quote);
         assert_eq!(words[&paths[1]], None);
         // What could not be read is asked for again after a while.
         assert_eq!(
-            cache.due("me", &paths[..2], QUOTE_RETRY_MS),
+            cache.due("me", &paths[..2], QUOTE_RETRY_MS, MAX_QUOTE_FETCH),
             [paths[1].clone()]
         );
         // A notice gone takes its words; another account keeps its own.
         cache.record("ana", &paths[0], quote.clone(), 0);
-        cache.due("me", &paths[1..2], 0);
+        cache.due("me", &paths[1..2], 0, MAX_QUOTE_FETCH);
         assert_eq!(cache.words("me", &paths).len(), 1);
         assert_eq!(cache.words("ana", &paths).len(), 1);
     }

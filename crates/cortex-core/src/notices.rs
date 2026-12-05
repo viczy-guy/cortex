@@ -204,26 +204,17 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
         notice.plan = Some(plan.clone());
         out.push(notice);
     }
-    for pull in &summary.mine {
-        // Atlantis tells why its own failures fail the checks, unless another
-        // status fails too.
-        let atlantis_failed = pull.plan.as_ref().is_some_and(|p| {
-            !p.checks_failed
-                && matches!(
-                    p.stage,
-                    Stage::PlanFailed | Stage::Locked | Stage::ApplyFailed
-                )
-        });
-        if pull.checks == Checks::Failing && !atlantis_failed {
-            out.push(pr(NoticeKind::Failed, "failed", pull, "checks".into()));
-        }
+    for pull in summary.mine.iter().filter(|pull| failure_told(pull)) {
+        out.push(pr(NoticeKind::Failed, "failed", pull, "checks".into()));
     }
     for run in &summary.failed_runs {
-        // On one of the user's own pull requests: "A PR failed!" says it.
+        // On one of the user's own pull requests: "A PR failed!" says it,
+        // unless Atlantis's notice speaks for that one: a workflow that never
+        // started has no check run to fail its checks with (#260).
         if summary
             .mine
             .iter()
-            .any(|p| p.repo == run.repo && p.head == run.reference)
+            .any(|p| p.repo == run.repo && p.head == run.reference && failure_told(p))
         {
             continue;
         }
@@ -247,25 +238,27 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
             line: None,
         });
     }
-    // Your own pull requests someone asks changes on (#260): amber, they wait for you.
+    // Changes asked on your own pull requests (#260): amber, they wait for
+    // you. One per review: another withdrawn never brings one back.
     for pull in &summary.mine {
-        let Some(by) = pull.changes_by.first() else {
-            continue;
-        };
-        let words = review_path(pull).and_then(|path| summary.quotes.get(&path).cloned().flatten());
-        let mut notice = pr(NoticeKind::ChangesRequested, "changes", pull, String::new());
-        notice.key.push_str(&format!(
-            ":{}",
-            pull.changes_at.as_deref().unwrap_or_default()
-        ));
-        notice.detail = where_(pull);
-        notice.by = Some(by.clone());
-        notice.at = pull.changes_at.clone();
-        if let Some(words) = words {
-            notice.url = words.url;
-            notice.quote = Some(words.text).filter(|text| !text.is_empty());
+        for change in &pull.changes {
+            let words = review_path(pull, change)
+                .and_then(|path| summary.quotes.get(&path).cloned().flatten());
+            let mut notice = pr(NoticeKind::ChangesRequested, "changes", pull, String::new());
+            notice.key.push_str(&format!(
+                ":{}:{}",
+                change.by,
+                change.at.as_deref().unwrap_or_default()
+            ));
+            notice.detail = where_(pull);
+            notice.by = Some(change.by.clone());
+            notice.at = change.at.clone();
+            if let Some(words) = words {
+                notice.url = words.url;
+                notice.quote = Some(words.text).filter(|text| !text.is_empty());
+            }
+            out.push(notice);
         }
-        out.push(notice);
     }
     // A pull request you approved merged in the last hour (#260); amber when
     // its Atlantis plan was never applied: the cloud is not what the code says.
@@ -275,10 +268,22 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
             continue;
         };
         let unapplied = pull.plan.as_ref().is_some_and(|plan| match plan.stage {
-            Stage::Planned => plan.add + plan.change + plan.replace + plan.destroy > 0,
-            Stage::ApplyFailed => true,
-            _ => false,
+            Stage::Applied | Stage::Applying => false,
+            // "No changes": nothing to apply.
+            Stage::Planned => [plan.add, plan.change, plan.replace, plan.destroy]
+                .iter()
+                .any(|n| *n > 0),
+            // Planning, failed or locked: nothing was applied.
+            _ => true,
         });
+        // Merged by you: no news, unless its plan was never applied.
+        let yours = pull
+            .merged_by
+            .as_deref()
+            .is_some_and(|by| by.eq_ignore_ascii_case(&summary.login));
+        if yours && !unapplied {
+            continue;
+        }
         let kind = if unapplied {
             NoticeKind::MergedUnapplied
         } else {
@@ -324,35 +329,38 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
         }
     }
     // What GitHub's notifications mark (#260). A comment shows once its
-    // words are read, so Atlantis's and a bot's are never told; a mention
-    // waits for them too, to say who. Words that are not read stay out.
+    // words are read, each comment once: never the user's own, a bot's or
+    // Atlantis's, nor one a change request told already. A mention, once per
+    // thread, with its words while they name the user (or the team that
+    // brought it); an assignment, without words.
     for mark in &summary.marks {
-        let words = match mark.comment.as_deref().map(|path| summary.quotes.get(path)) {
-            Some(None) => continue,
-            Some(Some(words)) => words.as_ref(),
-            None => None,
-        };
-        let own = |words: &&Quote| words.by.eq_ignore_ascii_case(&summary.login);
-        let words = match mark.kind {
-            NoticeKind::Comment => match words.filter(|w| !own(w) && !w.bot) {
-                Some(words) if !atlantis_says(summary, &mark.url, &words.by) => Some(words),
-                _ => continue,
-            },
-            NoticeKind::Mention => words.filter(|w| !own(w) && (w.mentions || mark.team)),
-            _ => None,
-        };
-        let id = words
-            .and(mark.comment.as_deref())
-            .and_then(|path| path.rsplit('/').next())
-            .map(|id| format!(":{id}"))
-            .unwrap_or_default();
-        let tag = match mark.kind {
-            NoticeKind::Mention => "mention",
-            NoticeKind::Comment => "comment",
-            _ => "assigned",
+        let read = mark.comment.as_deref().map(|path| summary.quotes.get(path));
+        let words = read.flatten().and_then(Option::as_ref);
+        let person = |words: &&Quote| !words.by.eq_ignore_ascii_case(&summary.login) && !words.bot;
+        let (key, words) = match mark.kind {
+            NoticeKind::Comment => {
+                let Some(words) = words.filter(person).filter(|w| {
+                    !atlantis_account(summary, &w.by) && !told_by_change(summary, &mark.url, w)
+                }) else {
+                    continue;
+                };
+                let id = mark
+                    .comment
+                    .as_deref()
+                    .and_then(|path| path.rsplit('/').next())
+                    .unwrap_or_default();
+                (format!("comment:{}:{id}", mark.thread), Some(words))
+            }
+            NoticeKind::Mention => (
+                format!("mention:{}", mark.thread),
+                words
+                    .filter(person)
+                    .filter(|w| w.mentions || (mark.team && w.teams)),
+            ),
+            _ => (format!("assigned:{}", mark.thread), None),
         };
         out.push(Notice {
-            key: format!("{tag}:{}{id}", mark.thread),
+            key,
             kind: mark.kind,
             // "You were assigned #93" names the number already.
             detail: if mark.kind == NoticeKind::Assigned {
@@ -380,20 +388,57 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
     out
 }
 
-/// "cortex #128": where a pull request is.
-fn where_(pull: &PullRequest) -> String {
-    bounded(&format!("{} #{}", short(&pull.repo), pull.number))
+/// Whether an own pull request's failing checks get "A PR failed!": not
+/// when Atlantis failed and nothing else did, which its notice tells.
+fn failure_told(pull: &PullRequest) -> bool {
+    let atlantis_failed = pull.plan.as_ref().is_some_and(|p| {
+        !p.checks_failed
+            && matches!(
+                p.stage,
+                Stage::PlanFailed | Stage::Locked | Stage::ApplyFailed
+            )
+    });
+    pull.checks == Checks::Failing && !atlantis_failed
 }
 
-/// Whether `by` is the account that runs Atlantis on this pull request of
-/// the user's: its plans come as comments, and are told as plans.
-fn atlantis_says(summary: &GithubSummary, url: &str, by: &str) -> bool {
+/// Whether `by` runs Atlantis: the account that writes its statuses on any
+/// pull request in sight, merged ones too. Its comments are told as plans.
+fn atlantis_account(summary: &GithubSummary, by: &str) -> bool {
     summary
         .mine
         .iter()
-        .filter(|pull| pull.url.eq_ignore_ascii_case(url))
+        .chain(&summary.review_requests)
+        .chain(&summary.merged)
+        .chain(&summary.approved_merged)
         .filter_map(|pull| pull.plan.as_ref())
         .any(|plan| plan.author.eq_ignore_ascii_case(by))
+}
+
+/// Whether these words came in a review that asks for changes on that pull
+/// request of the user's: its notice tells them already.
+fn told_by_change(summary: &GithubSummary, url: &str, words: &Quote) -> bool {
+    words.review.is_some()
+        && summary
+            .mine
+            .iter()
+            .filter(|pull| pull.url.eq_ignore_ascii_case(url))
+            .flat_map(|pull| &pull.changes)
+            .any(|change| change.review == words.review)
+}
+
+/// Leaves out the notices turned off in Settings → GitHub → "Also notify"
+/// (#260); the others always show.
+pub fn keep_switched_on(notices: &mut Vec<Notice>, off: &[String]) {
+    notices.retain(|n| {
+        n.kind
+            .switch()
+            .is_none_or(|name| !off.iter().any(|o| o == name))
+    });
+}
+
+/// "cortex #128": where a pull request is.
+fn where_(pull: &PullRequest) -> String {
+    bounded(&format!("{} #{}", short(&pull.repo), pull.number))
 }
 
 /// A pull request in the island's Atlantis tab (#173).
@@ -483,18 +528,31 @@ pub const MAX_KNOWN_BYTES: u64 = (MAX_KNOWN * (2 * MAX_KNOWN_KEY + 3)
 /// Each account's notice keys at its last answer, by lowercase login.
 pub type Known = BTreeMap<String, BTreeSet<String>>;
 
+/// Kinds a file saved before #260 could not hold: against one, never news.
+const SINCE_260: [&str; 5] = ["changes:", "merged:", "mention:", "comment:", "assigned:"];
+/// The entry that marks a file saved with them.
+const SAVED_WITH_260: &str = "#260";
+
 /// What the last run saw, compared once per account: only its first good
 /// answer after launch tells what came while Cortex was closed (#157).
 #[derive(Debug, Default)]
 pub struct LastRun {
     known: Option<Known>,
+    /// Saved by a version without #260's kinds: they are not news.
+    before_260: bool,
     compared: BTreeSet<String>,
 }
 
 impl LastRun {
-    pub fn new(known: Option<Known>) -> Self {
+    /// What [`known_from_json`] read.
+    pub fn new(saved: Option<(Known, bool)>) -> Self {
+        let (known, before_260) = match saved {
+            Some((known, with_260)) => (Some(known), !with_260),
+            None => (None, false),
+        };
         Self {
             known,
+            before_260,
             compared: BTreeSet::new(),
         }
     }
@@ -519,6 +577,7 @@ impl LastRun {
         notices
             .iter()
             .filter(|n| n.key.len() <= MAX_KNOWN_KEY && !keys.contains(&n.key))
+            .filter(|n| !(self.before_260 && SINCE_260.iter().any(|tag| n.key.starts_with(tag))))
             .map(|n| n.key.clone())
             .collect()
     }
@@ -536,23 +595,27 @@ pub fn remember<'a>(
     }
 }
 
-/// The keys the last run saved; `None` when they cannot be read, and then
-/// nothing counts as news.
-pub fn known_from_json(text: &str) -> Option<Known> {
-    let accounts: BTreeMap<String, Vec<String>> = serde_json::from_str(text).ok()?;
-    Some(capped(
+/// The keys the last run saved, and whether it could save #260's kinds;
+/// `None` when they cannot be read, and then nothing counts as news.
+pub fn known_from_json(text: &str) -> Option<(Known, bool)> {
+    let mut accounts: BTreeMap<String, Vec<String>> = serde_json::from_str(text).ok()?;
+    let with_260 = accounts.remove(SAVED_WITH_260).is_some();
+    let known = capped(
         accounts
             .into_iter()
             .map(|(login, keys)| (login, keys.into_iter().collect())),
-    ))
+    );
+    Some((known, with_260))
 }
 
 pub fn known_to_json(known: &Known) -> String {
-    let kept = capped(
+    let mut kept = capped(
         known
             .iter()
             .map(|(login, keys)| (login.clone(), keys.clone())),
     );
+    // No login has a "#": the mark never names an account.
+    kept.insert(SAVED_WITH_260.into(), BTreeSet::new());
     serde_json::to_string(&kept).unwrap_or_else(|_| "{}".into())
 }
 
@@ -596,14 +659,23 @@ const POLL_FLOOR_SECS: u64 = 60;
 const POLL_CEILING_SECS: u64 = 60 * 60;
 
 /// A `gh api --include` answer: its status, the seconds GitHub asks to wait
-/// before the next read (`X-Poll-Interval`, 60 when absent), its `ETag`, and
-/// the body.
+/// before the next read (`X-Poll-Interval`), its `ETag`, and the body.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Answer<'a> {
     pub status: u16,
-    pub poll_secs: u64,
+    pub poll_secs: Option<u64>,
     pub etag: Option<String>,
     pub body: &'a str,
+}
+
+impl Answer<'_> {
+    /// How long to wait before the next read: what GitHub asks, else 60 s;
+    /// a "not modified" that does not say keeps what was asked `last`.
+    pub fn wait_secs(&self, last: Option<u64>) -> u64 {
+        self.poll_secs
+            .or(last.filter(|_| self.status == 304))
+            .unwrap_or(POLL_FLOOR_SECS)
+    }
 }
 
 /// `None` without a status line, or without the blank line that ends the headers.
@@ -615,7 +687,7 @@ pub fn read_answer(text: &str) -> Option<Answer<'_>> {
         return None;
     }
     let status = status_line.next()?.parse::<u16>().ok()?;
-    let (mut poll_secs, mut etag) = (POLL_FLOOR_SECS, None);
+    let (mut poll_secs, mut etag) = (None, None);
     loop {
         let (line, next) = rest.split_once('\n')?;
         rest = next;
@@ -634,7 +706,7 @@ pub fn read_answer(text: &str) -> Option<Answer<'_>> {
         let (name, value) = (name.trim(), value.trim());
         if name.eq_ignore_ascii_case("x-poll-interval") {
             if let Ok(asked) = value.parse::<u64>() {
-                poll_secs = asked.clamp(POLL_FLOOR_SECS, POLL_CEILING_SECS);
+                poll_secs = Some(asked.clamp(POLL_FLOOR_SECS, POLL_CEILING_SECS));
             }
         } else if name.eq_ignore_ascii_case("etag") && is_etag(value) {
             etag = Some(value.to_owned());
@@ -654,10 +726,17 @@ fn is_etag(value: &str) -> bool {
             .all(|b| (0x21..=0x7e).contains(&b) && b != b'"')
 }
 
-/// The REST path for the unread notices of the last day.
-pub fn notifications_path(now_ms: u64) -> String {
+/// The REST path for the unread notices of the last day; `participating`,
+/// only those the user takes part in (#260): mentions, comments,
+/// assignments, without the failed actions.
+pub fn notifications_path(now_ms: u64, participating: bool) -> String {
     format!(
-        "notifications?since={}&per_page=50",
+        "notifications?{}since={}&per_page=50",
+        if participating {
+            "participating=true&"
+        } else {
+            ""
+        },
         iso_utc(now_ms.saturating_sub(RUNS_WINDOW_MS))
     )
 }
@@ -946,6 +1025,7 @@ impl PlanCache {
 mod tests {
     use super::marks::tests::{comment, notification};
     use super::*;
+    use crate::github::Change;
     use serde_json::json;
 
     fn pull(repo: &str, number: u64) -> PullRequest {
@@ -969,9 +1049,7 @@ mod tests {
             check_runs: Vec::new(),
             approved_by: Vec::new(),
             approved_at: None,
-            changes_by: Vec::new(),
-            changes_at: None,
-            changes_review: None,
+            changes: Vec::new(),
             merged_at: None,
             merged_by: None,
             base: None,
@@ -1031,6 +1109,7 @@ mod tests {
             failed_runs: vec![],
             notices: vec![],
             atlantis: vec![],
+            off: vec![],
         }
     }
 
@@ -1102,6 +1181,16 @@ mod tests {
             notices[3].plan.is_none(),
             "the plan that destroys has its own notice"
         );
+        // Atlantis failed on #128 and nothing else seemed to: its notice
+        // speaks for the pull request, so a workflow that never started
+        // (no check run to fail) is told by its own (#260).
+        let mut s = s.clone();
+        let mut failed_plan = plan(Stage::PlanFailed, 0, 0);
+        failed_plan.checks_failed = false;
+        s.mine[0].plan = Some(failed_plan);
+        s.failed_runs = vec![run("feat/128")];
+        let kinds: Vec<NoticeKind> = super::notices(&s).iter().map(|n| n.kind).collect();
+        assert!(kinds.contains(&NoticeKind::Action) && !kinds.contains(&NoticeKind::Failed));
     }
 
     #[test]
@@ -1407,8 +1496,12 @@ mod tests {
         assert_eq!(iso_utc(1_709_251_199_000), "2024-02-29T23:59:59Z");
         assert_eq!(iso_utc(951_868_800_000), "2000-03-01T00:00:00Z");
         assert_eq!(
-            notifications_path(1_795_451_881_000),
+            notifications_path(1_795_451_881_000, false),
             "notifications?since=2026-11-22T16:38:01Z&per_page=50"
+        );
+        assert_eq!(
+            notifications_path(1_795_451_881_000, true),
+            "notifications?participating=true&since=2026-11-22T16:38:01Z&per_page=50"
         );
     }
 
@@ -1419,20 +1512,22 @@ mod tests {
             read_answer(answer),
             Some(Answer {
                 status: 200,
-                poll_secs: 120,
+                poll_secs: Some(120),
                 etag: Some("W/\"8f73\"".into()),
                 body: "[{\"id\":\"1\"}]"
             })
         );
-        // Nothing changed: GitHub says so, with no body, at no cost (#260).
+        // Nothing changed: GitHub says so, with no body, at no cost (#260);
+        // silent about the wait, it keeps the one asked last.
         let same = read_answer("HTTP/2.0 304 Not Modified\r\nEtag: \"8f73\"\r\n\r\n").unwrap();
         assert_eq!(
             (same.status, same.etag.as_deref(), same.body),
             (304, Some("\"8f73\""), "")
         );
+        assert_eq!((same.wait_secs(Some(300)), same.wait_secs(None)), (300, 60));
         // Absent, too short, too long or not a number: within the bounds.
         let wait = |headers: &str| {
-            read_answer(&format!("HTTP/2.0 200 OK\n{headers}\n[]")).map(|a| a.poll_secs)
+            read_answer(&format!("HTTP/2.0 200 OK\n{headers}\n[]")).map(|a| a.wait_secs(Some(300)))
         };
         assert_eq!(wait(""), Some(60));
         assert_eq!(wait("X-Poll-Interval: 5\n"), Some(60));
@@ -1493,6 +1588,7 @@ mod tests {
             failed_runs: Vec::new(),
             notices: keys.iter().map(|k| keyed(k)).collect(),
             atlantis: Vec::new(),
+            off: Vec::new(),
         }
     }
 
@@ -1503,7 +1599,7 @@ mod tests {
             &mut known,
             [("Ana", &answered(&["review:a", "action:1:t"]))],
         );
-        let mut run = LastRun::new(Some(known.clone()));
+        let mut run = LastRun::new(Some((known.clone(), true)));
         let long = format!("review:{}", "x".repeat(MAX_KNOWN_KEY));
         let now = [keyed("review:a"), keyed("approved:b"), keyed(&long)];
         // A failed answer is no answer: the account is compared later.
@@ -1512,11 +1608,25 @@ mod tests {
         assert!(run.news("ana", true, &[keyed("failed:c")]).is_empty());
         // An account the last run never heard from: its first answer is not news.
         assert!(run.news("Bo", true, &now).is_empty());
-        let mut run = LastRun::new(Some(known.clone()));
+        let mut run = LastRun::new(Some((known.clone(), true)));
         run.forget();
         assert!(run.news("ana", true, &now).is_empty());
         assert!(LastRun::new(None).news("ana", true, &now).is_empty());
-        assert_eq!(known_from_json(&known_to_json(&known)), Some(known));
+        assert_eq!(known_from_json(&known_to_json(&known)), Some((known, true)));
+    }
+
+    #[test]
+    fn a_file_saved_before_the_new_kinds_never_makes_them_news() {
+        // Saved by 0.11: no mark, and no key of #260's kinds could be in it.
+        let old = serde_json::json!({ "ana": ["review:a"] }).to_string();
+        let mut run = LastRun::new(known_from_json(&old));
+        let now = [
+            keyed("review:a"),
+            keyed("approved:b"),
+            keyed("changes:https://github.com/o/r/pull/1:davi:2026-12-01T10:00:00Z"),
+            keyed("assigned:5"),
+        ];
+        assert_eq!(run.news("ana", true, &now), ["approved:b"]);
     }
 
     #[test]
@@ -1540,9 +1650,9 @@ mod tests {
         let long = "x".repeat(MAX_KNOWN_KEY + 1);
         let many: Vec<String> = (0..MAX_KNOWN + 5).map(|i| format!("k{i}")).collect();
         let text = serde_json::json!({ "ana": many, "bo": ["b"] }).to_string();
-        let read = known_from_json(&text).unwrap();
+        let (read, with_260) = known_from_json(&text).unwrap();
         assert_eq!(read["ana"].len(), MAX_KNOWN);
-        assert!(read["bo"].is_empty());
+        assert!(read["bo"].is_empty() && !with_260);
         // The most that can be written can be read back.
         let widest: Known = (0..crate::github::MAX_ACCOUNTS)
             .map(|a| {
@@ -1556,7 +1666,7 @@ mod tests {
         assert!(known_to_json(&widest).len() as u64 <= MAX_KNOWN_BYTES);
         let text = serde_json::json!({ "ana": ["ok", long] }).to_string();
         assert_eq!(
-            known_from_json(&text).unwrap()["ana"],
+            known_from_json(&text).unwrap().0["ana"],
             ["ok".to_owned()].into()
         );
         for bad in ["", "[]", "{\"a\": [1]}", "null", "{\"a\": [\"b\"]"] {
@@ -1565,8 +1675,9 @@ mod tests {
     }
 
     #[test]
-    fn marks_become_notices_once_their_words_are_read() {
+    fn marks_become_notices_with_their_words_under_keys_that_hold() {
         let mut s = summary();
+        let comment_77 = json!("https://api.github.com/repos/o/loja-web/issues/comments/77");
         let marks = parse_marks(
             &json!([
                 notification(
@@ -1574,7 +1685,7 @@ mod tests {
                     "mention",
                     "PullRequest",
                     "pulls/88",
-                    json!("https://api.github.com/repos/o/loja-web/issues/comments/77")
+                    comment_77.clone()
                 ),
                 notification(
                     "3",
@@ -1583,14 +1694,16 @@ mod tests {
                     "pulls/91",
                     json!("https://api.github.com/repos/o/loja-web/pulls/comments/78")
                 ),
-                notification("5", "assign", "PullRequest", "pulls/93", Value::Null),
+                notification("5", "assign", "PullRequest", "pulls/93", comment_77),
             ])
             .to_string(),
         );
         s.marks = marks;
-        // Words not read yet: only the assignment, which has none to wait for.
+        // Words not read yet: the mention shows, naming nobody; a comment
+        // waits to know whose it is; an assignment has none to wait for.
         let kinds = |s: &GithubSummary| notices(s).iter().map(|n| n.kind).collect::<Vec<_>>();
-        assert_eq!(kinds(&s), [NoticeKind::Assigned]);
+        assert_eq!(kinds(&s), [NoticeKind::Mention, NoticeKind::Assigned]);
+        assert_eq!(notices(&s)[0].key, "mention:1");
         let mention = "repos/o/loja-web/issues/comments/77".to_string();
         let on_line = "repos/o/loja-web/pulls/comments/78".to_string();
         let mut words = parse_quote(
@@ -1634,20 +1747,31 @@ mod tests {
             ("assigned:5", "loja-web")
         );
         assert_eq!(all[2].at.as_deref(), Some("2026-12-05T10:00:00Z"));
-        // A mention's words only when they name the user (or their team).
-        let named = parse_quote(&comment("bruno", "@me, 5 s não é pouco?").to_string(), "me");
-        s.quotes.insert(mention.clone(), named);
+        // A mention's words once they name the user, under the same key: it
+        // never rings twice for them.
+        let said = |by: &str, body: &str| parse_quote(&comment(by, body).to_string(), "me");
+        s.quotes
+            .insert(mention.clone(), said("bruno", "@me, 5 s não é pouco?"));
         let m = &notices(&s)[0];
         assert_eq!(
             (m.key.as_str(), m.by.as_deref()),
-            ("mention:1:77", Some("bruno"))
+            ("mention:1", Some("bruno"))
         );
-        s.quotes.insert(
-            mention.clone(),
-            parse_quote(&comment("bruno", "depois").to_string(), "me"),
-        );
-        assert_eq!(notices(&s)[0].by, None);
-        // Your own words, an app's or Atlantis's on your pull request: no comment to tell.
+        // A reply that names nobody, a bot's, your own: the mention stands, without them.
+        let mut app = said("ci", "@me build ok").unwrap();
+        app.bot = true;
+        for quote in [said("bruno", "depois"), Some(app), said("me", "@me")] {
+            s.quotes.insert(mention.clone(), quote);
+            let m = &notices(&s)[0];
+            assert_eq!((m.key.as_str(), m.by.as_deref()), ("mention:1", None));
+        }
+        // A team's mention takes words that name a team.
+        s.marks[0].team = true;
+        s.quotes
+            .insert(mention.clone(), said("bruno", "@acme/infra olhem isso"));
+        assert_eq!(notices(&s)[0].by.as_deref(), Some("bruno"));
+        // Your own words, an app's or Atlantis's on your pull request (even
+        // once merged, out of your open ones): no comment to tell.
         let mut own = words.clone();
         own.by = "Me".into();
         let mut app = words.clone();
@@ -1656,34 +1780,58 @@ mod tests {
         atlantis.by = "atlantis-acme".into();
         let mut planned = pull("o/loja-web", 91);
         planned.plan = Some(plan(Stage::Planned, 1, 0));
-        s.mine = vec![planned];
-        for quote in [own, app, atlantis] {
-            s.quotes.insert(on_line.clone(), Some(quote));
-            assert!(!kinds(&s).contains(&NoticeKind::Comment));
+        for (open, merged) in [(vec![planned.clone()], vec![]), (vec![], vec![planned])] {
+            (s.mine, s.merged) = (open, merged);
+            for quote in [&own, &app, &atlantis] {
+                s.quotes.insert(on_line.clone(), Some(quote.clone()));
+                assert!(!kinds(&s).contains(&NoticeKind::Comment));
+            }
         }
+        // Words that came in a change request: its own notice tells them.
+        let mut asked = pull("o/loja-web", 91);
+        asked.changes = vec![Change {
+            by: "carla".into(),
+            at: None,
+            review: Some(13),
+        }];
+        s.mine = vec![asked];
+        s.merged = vec![];
+        words.review = Some(13);
+        s.quotes.insert(on_line.clone(), Some(words.clone()));
+        assert!(!kinds(&s).contains(&NoticeKind::Comment));
+        words.review = Some(14);
+        s.quotes.insert(on_line, Some(words));
+        assert!(kinds(&s).contains(&NoticeKind::Comment));
     }
 
     #[test]
-    fn changes_asked_on_your_pull_request_are_amber_with_their_words_once_read() {
+    fn each_change_asked_on_your_pull_request_is_amber_with_its_words_once_read() {
         let mut s = summary();
         let mut asked = pull("o/loja-web", 94);
-        asked.changes_by = vec!["davi".into(), "ana".into()];
-        asked.changes_at = Some("2026-12-05T11:00:00Z".into());
-        asked.changes_review = Some(13);
+        let change = |by: &str, at: &str, review: u64| Change {
+            by: by.into(),
+            at: Some(at.into()),
+            review: Some(review),
+        };
+        asked.changes = vec![
+            change("davi", "2026-12-05T11:00:00Z", 13),
+            change("ana", "2026-12-05T10:00:00Z", 12),
+        ];
         s.mine = vec![asked.clone(), pull("o/loja-web", 95)];
-        let n = &notices(&s)[0];
+        let all = notices(&s);
+        assert_eq!(all.len(), 2);
+        let n = &all[0];
         assert_eq!(n.kind, NoticeKind::ChangesRequested);
         assert_eq!(
             n.key,
-            "changes:https://github.com/o/loja-web/pull/94:2026-12-05T11:00:00Z"
+            "changes:https://github.com/o/loja-web/pull/94:davi:2026-12-05T11:00:00Z"
         );
         assert_eq!((n.by.as_deref(), n.quote.as_deref()), (Some("davi"), None));
         assert_eq!(
             (n.detail.as_str(), n.url.as_str()),
             ("loja-web #94", asked.url.as_str())
         );
-        assert_eq!(notices(&s).len(), 1);
-        let path = review_path(&asked).unwrap();
+        let path = review_path(&asked, &asked.changes[0]).unwrap();
         assert_eq!(path, "repos/o/loja-web/pulls/94/reviews/13");
         let mut words = parse_quote(
             &comment("davi", "O menu fecha sozinho no celular.").to_string(),
@@ -1695,9 +1843,12 @@ mod tests {
         let n = &notices(&s)[0];
         assert_eq!(n.quote.as_deref(), Some("O menu fecha sozinho no celular."));
         assert_eq!(n.url, words.url);
+        // Davi's withdrawn: Ana's stands as it was, never told again.
+        s.mine[0].changes.remove(0);
+        assert_eq!(notices(&s)[0].key, all[1].key);
         // A repository name that could not be a path: no words asked.
         asked.repo = "o/../x".into();
-        assert_eq!(review_path(&asked), None);
+        assert_eq!(review_path(&asked, &asked.changes[0]), None);
     }
 
     #[test]
@@ -1713,25 +1864,30 @@ mod tests {
             p.plan = plan;
             p
         };
+        let at = "2026-12-05T11:30:00Z";
         let mut applied = plan(Stage::Applied, 2, 0);
         applied.at = "2026-12-05T11:40:00Z".into();
         let mut no_changes = plan(Stage::Planned, 0, 0);
         no_changes.at = "2026-12-05T11:40:00Z".into();
+        let mut yours = merged(420, at, Some(applied.clone()));
+        yours.merged_by = Some("Me".into());
+        let mut yours_unapplied = merged(421, at, Some(plan(Stage::Planned, 1, 0)));
+        yours_unapplied.merged_by = Some("me".into());
         s.approved_merged = vec![
-            merged(412, "2026-12-05T11:30:00Z", Some(applied)),
-            merged(
-                413,
-                "2026-12-05T11:30:00Z",
-                Some(plan(Stage::Planned, 2, 0)),
-            ),
-            merged(
-                414,
-                "2026-12-05T11:30:00Z",
-                Some(plan(Stage::ApplyFailed, 2, 0)),
-            ),
-            merged(415, "2026-12-05T11:30:00Z", Some(no_changes)),
-            merged(416, "2026-12-05T11:30:00Z", None),
+            merged(412, at, Some(applied)),
+            merged(413, at, Some(plan(Stage::Planned, 2, 0))),
+            merged(414, at, Some(plan(Stage::ApplyFailed, 2, 0))),
+            merged(415, at, Some(no_changes)),
+            merged(416, at, None),
             merged(417, "2026-12-05T10:59:59Z", None),
+            // Failed, locked or still planning: nothing was applied.
+            merged(418, at, Some(plan(Stage::PlanFailed, 0, 0))),
+            merged(419, at, Some(plan(Stage::Locked, 1, 0))),
+            merged(422, at, Some(plan(Stage::Planning, 0, 0))),
+            merged(423, at, Some(plan(Stage::Applying, 1, 0))),
+            // Merged by you: only when its plan was never applied.
+            yours,
+            yours_unapplied,
         ];
         let all = notices(&s);
         let told: Vec<(u64, NoticeKind)> = all.iter().map(|n| (n.number, n.kind)).collect();
@@ -1743,6 +1899,11 @@ mod tests {
                 (414, NoticeKind::MergedUnapplied),
                 (415, NoticeKind::Merged),
                 (416, NoticeKind::Merged),
+                (418, NoticeKind::MergedUnapplied),
+                (419, NoticeKind::MergedUnapplied),
+                (422, NoticeKind::MergedUnapplied),
+                (423, NoticeKind::Merged),
+                (421, NoticeKind::MergedUnapplied),
             ]
         );
         let n = &all[0];
@@ -1755,6 +1916,23 @@ mod tests {
         assert_eq!(n.plan.as_ref().map(|p| p.stage), Some(Stage::Applied));
         s.fetched_at_ms += hour;
         assert!(notices(&s).is_empty());
+    }
+
+    #[test]
+    fn notices_turned_off_are_left_out_and_the_rest_stay() {
+        let mut s = summary();
+        let mut asked = pull("o/r", 1);
+        asked.changes = vec![Change {
+            by: "davi".into(),
+            at: None,
+            review: None,
+        }];
+        asked.checks = Checks::Failing;
+        s.mine = vec![asked];
+        let mut all = notices(&s);
+        keep_switched_on(&mut all, &["changes_requested".into(), "nonsense".into()]);
+        let kinds: Vec<NoticeKind> = all.iter().map(|n| n.kind).collect();
+        assert_eq!(kinds, [NoticeKind::Failed]);
     }
 
     #[test]
