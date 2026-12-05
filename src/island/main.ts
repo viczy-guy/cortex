@@ -1932,7 +1932,7 @@ async function start(): Promise<void> {
     const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button], .mascot, .brand-dot") : null;
     const took = !control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier") ? pinByClick() : false;
     // A click that took the keys gives ↵ and esc to the card it went to (#256); any other takes them away.
-    armCard(took ? event.target : null);
+    armCard(took ? event : null);
   }, { capture: true });
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {

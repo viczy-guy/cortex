@@ -146,18 +146,24 @@ let armed: string | null = null;
 const CONTROLS = "button, a, input, textarea, select, [contenteditable], [role=button]";
 
 /**
- * A click that took the island's keys (`target`), or `null` for any other:
- * pressed and let go on a permission card past its buttons, and counting as
- * a click on its buttons would (`answers`), it gives the card ↵ and esc; a
- * click on one of its buttons, even one dropped as too early or dragged off
- * it, or anywhere else, takes them away.
+ * A click that took the island's keys, or `null` for any other: pressed and
+ * let go on a permission card past its buttons, and counting as a click on
+ * its buttons would (`answers`), it gives the card ↵ and esc; a click on one
+ * of its buttons, even one dropped as too early or dragged on or off it, or
+ * anywhere else, takes them away.
  */
-export function armCard(target: EventTarget | null): void {
-  const card = target instanceof Element && !target.closest(CONTROLS) ? target.closest<HTMLElement>(".permission") : null;
+export function armCard(click: MouseEvent | null): void {
+  armed = null;
+  const target = click?.target;
+  if (!click || !(target instanceof Element) || target.closest(CONTROLS)) return;
+  const card = target.closest<HTMLElement>(".permission");
   const id = card?.dataset.card;
-  const from = id !== undefined && press?.id === id && !press.control ? press : null;
+  // Where it was let go: a press dragged onto a button sends its click to the card all the same.
+  const at = document.elementFromPoint(click.clientX, click.clientY);
+  if (!card || id === undefined || !at || at.closest(CONTROLS) || !card.contains(at)) return;
+  const from = press?.id === id && !press.control ? press : null;
   const now = performance.now();
-  armed = id !== undefined && from !== null && answers(shownAt.get(id) ?? now, from, now) ? id : null;
+  if (from && answers(shownAt.get(id) ?? now, from, now)) armed = id;
 }
 
 /** ↵ or esc for the permission card in view (`inView`, its id); true when the key was the card's. */
@@ -178,20 +184,16 @@ export function cardKey(event: KeyboardEvent, inView: string | null): boolean {
 let saved: { scope: string; until: number } | null = null;
 const SAVED_MS = 2500;
 
-/** What a screen reader says of it: one region kept apart from the redraws, its words written anew, as Settings' "Saved". */
-let heard: HTMLElement | null = null;
+/** What a screen reader says of it: one region there from the start, apart from the redraws, its words written anew. */
+const heard = el("div", "heard-only");
+heard.setAttribute("role", "status");
+document.body.append(heard);
 
 function ruleSaved(rule: AlwaysRule, rerender: () => void): void {
   saved = { scope: alwaysScope(rule), until: performance.now() + SAVED_MS };
-  if (!heard) {
-    heard = el("div", "heard-only");
-    heard.setAttribute("role", "status");
-    document.body.append(heard);
-  }
-  const region = heard;
   const words = `${t("card.ruleSaved")} · ${saved.scope}`;
-  region.textContent = "";
-  requestAnimationFrame(() => { region.textContent = words; });
+  heard.textContent = "";
+  requestAnimationFrame(() => { heard.textContent = words; });
   rerender();
   window.setTimeout(rerender, SAVED_MS);
 }

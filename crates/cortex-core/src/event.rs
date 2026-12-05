@@ -94,6 +94,10 @@ pub struct HookEvent {
     /// (`CLAUDE_PROJECT_DIR`, which the relay adds): unlike `cwd`, a `cd`
     /// does not move it (#256).
     pub project: Option<String>,
+    /// Surely Claude Code's: it names no agent, or names `claude-code`. One
+    /// naming an agent badly falls back to it as `agent`, but is not it: what
+    /// only Claude Code's schema means counts only here (#256).
+    pub claude_code: bool,
     /// The request asked from the island this event belongs to (ADR 0006),
     /// as the relay of a run Ferlo started marks it. Only a well-formed id is
     /// kept; the app then honors only the ids it started itself.
@@ -153,9 +157,7 @@ impl HookEvent {
             .unwrap_or_else(AgentId::default_agent);
 
         let get_str = |key: &str| obj.get(key).and_then(Value::as_str).map(str::to_owned);
-        // Claude Code's alone (#256): an agent it started inherits its
-        // variable, and an event naming another agent, or naming one badly, is not its.
-        let claude = obj
+        let claude_code = obj
             .get("cortex_agent")
             .is_none_or(|a| a.as_str() == Some(DEFAULT_AGENT));
 
@@ -168,7 +170,9 @@ impl HookEvent {
             prompt: get_str("prompt"),
             message: get_str("message"),
             cwd: get_str("cwd"),
-            project: get_str("cortex_project").filter(|p| claude && !p.is_empty()),
+            // Claude Code's alone (#256): an agent it started inherits its variable.
+            project: get_str("cortex_project").filter(|p| claude_code && !p.is_empty()),
+            claude_code,
             request: get_str("cortex_request").filter(|id| crate::requests::is_request_id(id)),
         })
     }

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::diff::{self, DiffLine};
-use crate::event::{HookEvent, DEFAULT_AGENT, QUESTION_TOOL};
+use crate::event::{HookEvent, QUESTION_TOOL};
 use crate::session::SessionKey;
 
 /// A pending request expires after this long and resolves to `Ask`.
@@ -297,8 +297,7 @@ impl ApprovalQueue {
         let (diff, diff_hidden) = diff_of(ev);
         // A risk is a fact only for the tool it belongs to: the sandbox is
         // Claude Code's shell's, whose schema has that field.
-        let outside_sandbox =
-            unsandboxed && tool_name == "Bash" && ev.agent.as_str() == DEFAULT_AGENT;
+        let outside_sandbox = unsandboxed && tool_name == "Bash" && ev.claude_code;
         let outside_project = outside_project(ev, &tool_name);
 
         let approval = PendingApproval {
@@ -905,18 +904,24 @@ mod tests {
         };
         assert!(!card.outside_sandbox && card.always_rule.is_none());
         q.take("r0");
-        let theirs = HookEvent::parse(
-            &serde_json::json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
-                "cortex_agent": "my-agent", "tool_name": "Bash",
-                "tool_input": {"command": "ls", "dangerouslyDisableSandbox": true}})
-            .to_string(),
-        )
-        .unwrap();
-        let Registered::Card(card) = q.register(&theirs, "r0".into(), 0) else {
-            panic!("must show a card");
-        };
-        assert!(!card.outside_sandbox && card.always_rule.is_none());
-        q.take("r0");
+        // Another agent's, or one named badly: its Bash may mean something else.
+        for agent in ["my-agent", "Bad Name"] {
+            let theirs = HookEvent::parse(
+                &serde_json::json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
+                    "cortex_agent": agent, "tool_name": "Bash",
+                    "tool_input": {"command": "ls", "dangerouslyDisableSandbox": true}})
+                .to_string(),
+            )
+            .unwrap();
+            let Registered::Card(card) = q.register(&theirs, "r0".into(), 0) else {
+                panic!("must show a card");
+            };
+            assert!(
+                !card.outside_sandbox && card.always_rule.is_none(),
+                "{agent}"
+            );
+            q.take("r0");
+        }
         // A rule given inside the sandbox does not reach outside it.
         q.register(&bash_event("cargo test"), "r2".into(), 1);
         q.take_always("r2");

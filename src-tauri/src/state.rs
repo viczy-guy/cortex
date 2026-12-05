@@ -183,9 +183,9 @@ impl AppState {
 
     /// Resolve a pending approval from the UI. `always` records a rule.
     /// `None` for unknown/stale ids (nothing is sent anywhere); otherwise
-    /// whether all of it holds: an Always rule not kept (the list full) or not
-    /// written down is `Some(false)`, so the card never says "Rule saved"
-    /// for it (#256).
+    /// whether all of it holds: an Always with no rule kept (none for this
+    /// request, or the list full) or not written down is `Some(false)`, so
+    /// the card never says "Rule saved" for it (#256).
     pub fn resolve(&self, request_id: &str, ui_decision: &str) -> Option<bool> {
         let decision = match ui_decision {
             "allow" | "always" => Decision::Allow,
@@ -206,22 +206,25 @@ impl AppState {
                 close_wait(&mut domain, &approval.session);
                 drop(domain);
                 self.send(request_id, DecisionResponse::new(Decision::Ask));
-                return Some(true);
+                return Some(ui_decision != "always");
             }
             close_wait(&mut domain, &approval.session);
             approval
                 .always_rule
-                .is_none_or(|rule| domain.approvals.rules().contains(&rule))
+                .is_some_and(|rule| domain.approvals.rules().contains(&rule))
         };
         // Answer the agent first: it must never wait on our disk.
         self.send(request_id, DecisionResponse::new(decision));
         if ui_decision == "always" {
+            // No rule kept, nothing to write: allowed once.
+            if !kept {
+                return Some(false);
+            }
             // Not saved means asked again after a restart: the safe direction.
             if let Err(error) = self.persist_rules() {
                 eprintln!("cortex: {error}");
                 return Some(false);
             }
-            return Some(kept);
         }
         Some(true)
     }
@@ -378,6 +381,26 @@ mod tests {
         ));
         assert_eq!(state.resolve("w", "deny"), Some(true));
         assert_eq!(state.resolve("w", "deny"), None);
+        // An Always with no rule to keep is answered, but holds no rule (and writes none).
+        let compound = HookEvent::parse(r#"{"hook_event_name":"PermissionRequest","session_id":"s","tool_name":"Bash","tool_input":{"command":"ls; rm -rf x"}}"#).unwrap();
+        assert!(matches!(
+            state.register_blocking(&compound, "c".into()),
+            Blocking::Wait(_)
+        ));
+        // Never a rule here: one would be written to the real file.
+        assert!(state
+            .snapshot()
+            .approvals
+            .iter()
+            .all(|a| a.always_rule.is_none()));
+        assert_eq!(state.resolve("c", "always"), Some(false));
+        let question = HookEvent::parse(r#"{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which?","header":"H","multiSelect":false,"options":[{"label":"A","description":""},{"label":"B","description":""}]}]}}"#).unwrap();
+        assert!(matches!(
+            state.register_blocking(&question, "q".into()),
+            Blocking::Wait(_)
+        ));
+        assert_eq!(state.resolve("q", "always"), Some(false));
+        assert_eq!(state.rules().len(), 1);
     }
 
     #[test]
