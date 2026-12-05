@@ -197,8 +197,9 @@ are doing.
   many projects), the alerts (data at risk: an RDS database, an S3 bucket, a
   DynamoDB table, a KMS key, a secret, a user pool, a DNS zone… destroyed or
   replaced; production; drift, "the apply undoes it"; a long plan whose list
-  is partial), the changes grouped by project and type, the most dangerous
-  project first, "N projects without changes". A create-only
+  is partial), the changes by project, the most dangerous project first,
+  and by action, "Create (2): …", "Destroy (1): …" in red, three named at
+  most (#163), "N projects without changes". A create-only
   plan on a review request rides on its review notice. Each account's first GitHub answer (after
   launch, after turning GitHub on, or once the account is shown again) speaks
   nothing: what was there is not news; a notice that went and comes back
@@ -965,6 +966,30 @@ A reply goes only while its account is shown: hidden by then, it fails, and
 its box comes back with the account. A newer comment while you write takes
 the field and its words with the old one. The island holds the keyboard only
 while the field has it, from your click (ADR 0006).
+
+### Atlantis from the island
+
+A pull request with Atlantis has a line under its checks (#163), in a
+review request's box and on its row in the PRs tab, both lists: where its
+latest plan stands, "Atlantis: plan ✓ PROD · +2 to add · ~1 to change · −0
+to destroy" (the numbers as Terraform prints them, a replacement counted in
+both; the account's tag when it is production; what goes in red),
+"planning…" or "applying…" with the ring, "plan ✗ · See the error" (which
+opens Atlantis's comment), "locked by #331", "applied · 2 added, 1
+changed". Without Atlantis, no line. Once planned, **More** opens, in the
+line, the **Summary** (the changes by project and by action, under the
+line), **Explain** (#162, its answers under the line too) and **Full
+plan**; what is open stays open for that pull request wherever it shows
+(More only when it holds something; a long plan's partial list counts no
+action).
+An Atlantis notice's box has the Summary on a button that says the plan in
+a sentence, **Open PR** (the notice goes) and **More** (Explain, Full plan),
+or **Full plan** when it failed. One of your pull requests approved, with
+its checks green (or none) and its plan applied (or no Atlantis, or a plan
+that changes nothing: nothing to apply), says "✓
+Ready to merge · Open on GitHub" on its row, its approval's box, its applied
+plan's box and its Atlantis card: the merge stays on GitHub, which opens
+on the pull request.
 
 ## Updates
 

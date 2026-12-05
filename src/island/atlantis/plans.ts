@@ -146,7 +146,7 @@ export function sentence(plan: Plan): string {
 }
 
 /** The alerts the core found, in words; the first two are the serious ones. */
-export function alerts(plan: Plan): { hot: boolean; text: string }[] {
+export function alerts(plan: Plan): { hot: boolean; text: string; partial?: true }[] {
   return plan.alerts.map((alert) => {
     switch (alert) {
       case "data":
@@ -156,7 +156,7 @@ export function alerts(plan: Plan): { hot: boolean; text: string }[] {
       case "drift":
         return { hot: false, text: t("alert.drift") };
       case "partial":
-        return { hot: false, text: t("alert.partial") };
+        return { hot: false, text: t("alert.partial"), partial: true };
       case "no_detail":
         return { hot: false, text: t("alert.noDetail") };
     }
@@ -181,7 +181,8 @@ function applied(plan: Plan): Done {
   return plan.applied ?? printed(plan);
 }
 
-const printed = (plan: Plan): Done => ({ add: plan.add + plan.replace, change: plan.change, destroy: plan.destroy + plan.replace });
+/** A plan's three numbers as Terraform prints them: a replacement adds one and destroys one. */
+export const printed = (plan: Plan): Done => ({ add: plan.add + plan.replace, change: plan.change, destroy: plan.destroy + plan.replace });
 
 /** A plan's three numbers in its notice's box (#255): "+2 to add ~1 to change −0 to destroy", a zero dimmed. */
 export function planCounts(plan: Plan): HTMLElement {
@@ -206,24 +207,54 @@ export function appliedLine(plan: Plan): HTMLElement {
   return line;
 }
 
-/** A plan's summary (#161), inside its Atlantis card (#173): the sentence, the alerts and the list. */
-export function planSummary(plan: Plan): HTMLElement[] {
+/** A plan's summary (#161), inside its Atlantis card (#173): the sentence, the alerts and the Resumo of the pull request at `url`. */
+export function planSummary(plan: Plan, url: string): HTMLElement[] {
   const parts: HTMLElement[] = [el("div", "plan-sum", sentence(plan))];
-  for (const alert of alerts(plan)) parts.push(el("div", `plan-alert${alert.hot ? " plan-alert--hot" : ""}`, alert.text));
-  if (plan.groups.length > 0) {
-    const list = el("ul", "plan-groups");
-    list.dataset.scroll = "plan";
-    let project: string | null = null;
-    for (const group of plan.groups) {
-      if (group.project && group.project !== project) list.append(el("li", "plan-project", group.project));
-      project = group.project;
-      const item = el("li");
-      item.title = group.address;
-      item.append(el("span", `plan-op plan-op--${group.op}`, SIGNS[group.op]), el("span", "plan-what", group.count > 1 ? `${kindName(group.kind, group.count)} ×${group.count}` : group.address));
+  const list = resumo(plan, url);
+  // A partial list says so at its end.
+  for (const alert of alerts(plan).filter((a) => !(list && a.partial))) parts.push(el("div", `plan-alert${alert.hot ? " plan-alert--hot" : ""}`, alert.text));
+  if (list) parts.push(list);
+  return parts;
+}
+
+/** The actions of the Resumo, in the order a plan is read: what goes, in red, last. */
+const ACTS = { add: "plan.act.add", change: "plan.act.change", replace: "plan.act.replace", destroy: "plan.act.destroy" } as const;
+
+/**
+ * The Resumo (#163): what changes, by project (the most dangerous first)
+ * and by action, "Create (2): …", "Destroy (1): …" in red, three named at
+ * most; none without the plan's comment read. A partial list counts no
+ * action: its groups add up to less than the plan.
+ */
+export function resumo(plan: Plan, url: string): HTMLElement | null {
+  if (plan.groups.length === 0) return null;
+  const list = el("ul", "plan-groups");
+  // Several can be open at once: each keeps its own scroll through a redraw.
+  list.dataset.scroll = `plan:${url}`;
+  const projects = new Map<string | null, Plan["groups"]>();
+  for (const group of plan.groups) projects.set(group.project, [...(projects.get(group.project) ?? []), group]);
+  for (const [project, groups] of projects) {
+    if (project) list.append(el("li", "plan-project", project));
+    for (const op of CHIPS) {
+      const mine = groups.filter((group) => group.op === op);
+      if (mine.length === 0) continue;
+      const names = mine.map((group) => (group.count > 1 ? `${kindName(group.kind, group.count)} ×${group.count}` : group.address));
+      const shown = names.slice(0, 3).join(", ");
+      const item = el("li", `plan-act plan-act--${op}`);
+      item.title = names.join("\n");
+      const said = plan.partial ? t(ACTS[op]) : t(ACTS[op], mine.reduce((n, group) => n + group.count, 0));
+      item.append(el("span", "plan-op", `${said}:`), el("span", "plan-what", names.length > 3 ? `${shown} ${t("plan.more", names.length - 3)}` : shown));
       list.append(item);
     }
-    if (plan.projects > 1 && plan.unchanged > 0) list.append(el("li", "plan-project", t("plan.unchanged", plan.unchanged)));
-    parts.push(list);
   }
-  return parts;
+  if (plan.projects > 1 && plan.unchanged > 0) list.append(el("li", "plan-project", t("plan.unchanged", plan.unchanged)));
+  if (plan.partial) list.append(el("li", "plan-project", t("alert.partial")));
+  return list;
+}
+
+/** What an applied run did, in words: "2 created, 1 changed"; the zeros left out. */
+export function doneWords(plan: Plan): string {
+  const done = applied(plan);
+  const said = keys(DONE).filter((op) => done[op] > 0).map((op) => t(DONE[op], done[op]));
+  return said.length > 0 ? said.join(", ") : t("plan.nothingDone");
 }

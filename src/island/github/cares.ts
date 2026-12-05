@@ -20,3 +20,15 @@ export function cares(pull: Pick<PullRequest, "checks" | "plan">): Care[] {
   }
   return out;
 }
+
+/**
+ * One of yours approved, its checks green (or none) and its plan applied
+ * (or no Atlantis): only the merge is left, and it stays on GitHub (#163).
+ * A plan of zeros is not enough: imports, forgets and a count not read
+ * show as zeros too, and those still wait for their apply.
+ */
+export function readyToMerge(pull: Pick<PullRequest, "review" | "checks" | "draft" | "plan">): boolean {
+  const green = pull.checks === "passing" || pull.checks === "none";
+  const applied = pull.plan === null || pull.plan.stage === "applied";
+  return pull.review === "approved" && green && !pull.draft && applied;
+}

@@ -484,6 +484,15 @@ function pullByUrl(url: string, review: boolean): PullRequest | undefined {
   return undefined;
 }
 
+/** One of the shown accounts' own open pull requests: never one merged that another account approved (#163). */
+function ownPull(url: string): PullRequest | undefined {
+  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
+    const pull = summary.mine.find((p) => p.url === url);
+    if (pull) return pull;
+  }
+  return undefined;
+}
+
 /** The Reviews tab's rows, and how many more wait than GitHub listed. */
 function reviewsNow(): { rows: ReviewRow[]; more: number } {
   const rows = [...reviewPulls().values()].map((pull) => {
@@ -962,6 +971,17 @@ function reveal(): void {
   if (summaryOwed) queueMicrotask(render);
 }
 
+/** Each list that scrolls, by its key and its turn: the same pull request in two lists keeps each its own place. */
+function scrollKeys(root: HTMLElement): [HTMLElement, string][] {
+  const seen = new Map<string, number>();
+  return [...root.querySelectorAll<HTMLElement>("[data-scroll]")].map((n) => {
+    const key = n.dataset.scroll ?? "";
+    const nth = seen.get(key) ?? 0;
+    seen.set(key, nth + 1);
+    return [n, `${key} ${nth}`];
+  });
+}
+
 function render(): void {
   // A character being composed in the box or a notice's field: the island is drawn once it is done.
   if (askComposing() || fieldComposing()) return;
@@ -1162,7 +1182,7 @@ function render(): void {
 
   // A redraw (any agent event) must not scroll the user back to the top.
   const scrolled = new Map<string, number>();
-  root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((n) => scrolled.set(n.dataset.scroll ?? "", n.scrollTop));
+  for (const [n, key] of scrollKeys(root)) scrolled.set(key, n.scrollTop);
 
   // Something to answer came over the fan: the fan goes, and does not come back after it.
   if (fanOpen()) {
@@ -1203,10 +1223,10 @@ function render(): void {
   }
   if (root.classList.contains("island--open")) root.append(gripNode());
   if (!resizing) applySize();
-  root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((n) => {
-    const top = scrolled.get(n.dataset.scroll ?? "");
+  for (const [n, key] of scrollKeys(root)) {
+    const top = scrolled.get(key);
     if (top) n.scrollTop = top;
-  });
+  }
   // The notice whose phrase was on screen comes into view (#255).
   if (scrollToLit) {
     scrollToLit = false;
@@ -1626,7 +1646,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf, replier: replierOf, open: openLink }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);
@@ -1641,9 +1661,9 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
       for (const row of tabs.reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
       return [
         el("div", "tab-section", t("prs.review")),
-        reviewRows(tabs.reviews.rows, tabs.reviews.more, openReview),
+        reviewRows(tabs.reviews.rows, tabs.reviews.more, openReview, { open: openLink, redraw: render }),
         el("div", "tab-section", t("prs.mine")),
-        ownRows(tabs.accounts, openLink),
+        ownRows(tabs.accounts, openLink, { open: openLink, redraw: render }),
       ];
     case "chats":
       return [chatList(tabs.chats)];

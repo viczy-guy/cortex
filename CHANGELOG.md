@@ -60,6 +60,17 @@ follows [Semantic Versioning](https://semver.org).
   the reply goes, beside the comment, in its line's conversation or in the
   pull request's or issue's. The words stay if the island closes or the send
   fails (#261).
+- **Atlantis in a pull request's box:** under its checks, a line says where
+  its plan stands ("Atlantis: plan ✓ PROD · +2 to add · ~1 to change · −0
+  to destroy", what goes in red; "planning…", "plan ✗ · See the error",
+  "applied · 2 added, 1 changed"), in the review request's box and on each
+  row of the PRs tab. **More** opens the **Summary**, **Explain** and **Full
+  plan**. The Summary lists what changes by project and by action ("Create
+  (2): …", "Destroy (1): …" in red), in the box of an Atlantis notice too,
+  which now has **Open PR** and **More**. One of your pull requests
+  approved, green and applied (or without Atlantis, or with nothing to
+  apply) says "✓ Ready to merge · Open on GitHub": the merge stays on GitHub
+  (#163).
 
 ### Changed
 

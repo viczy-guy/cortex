@@ -9,8 +9,10 @@ import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import type { Checks, GithubNotice, PullRequest, Receipt, SessionView } from "../../shared/ipc";
 import { agentIcon, atlantisIcon, mergeIcon, prIcon } from "../notch";
+import { atlantisBelow, atlantisKit, atlantisLine, mergeLine } from "../atlantis/act";
 import { appliedLine, envTags, planChips, planCounts, sentence } from "../atlantis/plans";
 import { rowOpen, toggleRow, verdictButtons, verdictPanel } from "../github/approve";
+import { readyToMerge } from "../github/cares";
 import { replyButton, replyPanel } from "../github/reply";
 import { face } from "../github/faces";
 import { isReview, longestFirst, waited } from "../github/reviews";
@@ -24,12 +26,16 @@ export interface BoxActions {
   plan: (notice: ViewNotice) => void;
   /** A pull request GitHub sent, by its address: its size, its checks and who approved it. */
   pull: (url: string, review: boolean) => PullRequest | undefined;
+  /** One of the shown accounts' own open pull requests, by its address: only one of those can be ready to merge (#163). */
+  mine: (url: string) => PullRequest | undefined;
   /** The account a review request asks, to approve as (#91); none, no buttons. */
   reviewer: (url: string) => string | undefined;
   /** The account a comment or a mention came to, to reply as (#261); none, no Reply…. */
   replier: (notice: GithubNotice) => string | undefined;
   /** A page on GitHub, the notice staying. */
   open: (url: string) => void;
+  /** Draw the island again: something in a box opened or closed (#163). */
+  redraw: () => void;
 }
 
 /**
@@ -65,9 +71,9 @@ function head(sign: Element, say: string, where: string, ago: string): HTMLEleme
   return line;
 }
 
-/** A box's buttons, each named with its top line: several boxes have one alike, a screen reader still tells which. */
+/** A box's buttons, each named with its top line: several boxes have one alike, a screen reader still tells which. Its words only, not an arrow it shows. */
 function buttons(top: { title: string }, ...nodes: HTMLElement[]): HTMLElement {
-  for (const node of nodes) if (node instanceof HTMLButtonElement) node.setAttribute("aria-label", `${node.textContent ?? ""} · ${top.title}`);
+  for (const node of nodes) if (node instanceof HTMLButtonElement) node.setAttribute("aria-label", `${node.firstChild?.textContent ?? ""} · ${top.title}`);
   const row = el("div", "box-buttons");
   row.append(...nodes);
   return row;
@@ -138,6 +144,9 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       const cel = el("div", "box-cel");
       cel.append(el("span", "box-disc", "✓"), words);
       const top = head(prIcon(), say, notice.detail, waited(pull?.approved_at));
+      // Green and applied too: only the merge is left, on GitHub (#163).
+      const mine = actions.mine(github.url);
+      if (mine && readyToMerge(mine)) return [top, cel, mergeLine(pullWhere(mine), () => actions.act(notice))];
       return [top, cel, buttons(top, open("box.open"))];
     }
     case "failed": {
@@ -210,15 +219,17 @@ function bubble(by: string | undefined, words: string): HTMLElement {
 function reviewBody(notice: ViewNotice, github: GithubNotice, pull: PullRequest | undefined, actions: BoxActions, top: { title: string }): HTMLElement[] {
   const login = actions.reviewer(github.url);
   const panel = pull && login ? verdictPanel(pull, login) : null;
-  if (panel) return [ticket(github, pull, notice), panel];
+  // What its Atlantis line opened (#163): the Resumo, the explanation.
+  const below = atlantisBelow(github.url, pull?.plan ?? notice.plan ?? null);
+  if (panel) return [ticket(github, pull, notice, actions), ...below, panel];
   // Its Atlantis plan has its card (#173), as the chips on its line had.
   const plan = notice.plan ? [button("btn-neutral", t("box.seePlan"), () => actions.plan(notice))] : [];
   const open = button("btn-neutral", t("box.open"), () => actions.act(notice));
-  return [ticket(github, pull, notice), buttons(top, ...plan, open, ...(pull && login ? verdictButtons(pull, login) : []))];
+  return [ticket(github, pull, notice, actions), ...below, buttons(top, ...plan, open, ...(pull && login ? verdictButtons(pull, login) : []))];
 }
 
-/** A review request: who asks, the title, its checks and its size, as a ticket. */
-function ticket(github: GithubNotice, pull: PullRequest | undefined, notice: ViewNotice): HTMLElement {
+/** A review request: who asks, the title, its checks and its size, as a ticket; its Atlantis line under them (#163). */
+function ticket(github: GithubNotice, pull: PullRequest | undefined, notice: ViewNotice, actions: BoxActions): HTMLElement {
   const node = el("div", "box-ticket");
   const who = pull?.requested_by ?? pull?.author;
   const stub = el("span", "box-stub");
@@ -234,8 +245,9 @@ function ticket(github: GithubNotice, pull: PullRequest | undefined, notice: Vie
     sized.append(...size(pull.additions, pull.deletions), ` · ${t("box.files", pull.files)}`);
     meta.append(sized);
   }
-  if (notice.plan) meta.append(planChips(notice.plan));
   if (meta.childNodes.length > 0) body.append(meta);
+  const line = atlantisLine(github.url, pull?.plan ?? notice.plan ?? null, pull ? pullWhere(pull) : notice.detail, actions);
+  if (line) body.append(line);
   node.append(stub, body);
   return node;
 }
@@ -255,7 +267,11 @@ function checkChips(runs: NonNullable<PullRequest["check_runs"]>): HTMLElement {
   return chips;
 }
 
-/** An Atlantis run's: the plan's three numbers and where, what an apply did, or the error. */
+/**
+ * An Atlantis run's: the plan's three numbers and where, what an apply did,
+ * or the error; then the Resumo and what was opened, and its buttons (#163):
+ * Open PR, More (Explain, Full plan), or Full plan when it failed.
+ */
 function atlantisBox(notice: ViewNotice, kind: GithubNotice["kind"], actions: BoxActions): HTMLElement[] {
   const plan = notice.plan;
   const planned = kind === "plan_ready" || kind === "plan_destroys" || kind === "plan_failed";
@@ -267,8 +283,17 @@ function atlantisBox(notice: ViewNotice, kind: GithubNotice["kind"], actions: Bo
     parts.push(numbers);
   } else if (plan && kind === "applied") parts.push(appliedLine(plan));
   else if (plan && (kind === "plan_failed" || kind === "apply_failed")) parts.push(errorLine(sentence(plan)));
+  const url = notice.url ?? "";
+  // Without its plan or its address, the card in the Atlantis tab, as before.
   const label = kind === "plan_failed" || kind === "apply_failed" ? "box.seeError" : kind === "applied" ? "box.see" : "box.seePlan";
-  parts.push(buttons(top, button("btn-neutral", t(label), () => actions.plan(notice))));
+  if (!plan || !url) return [...parts, buttons(top, button("btn-neutral", t(label), () => actions.plan(notice)))];
+  // One of yours applied, approved and green: only the merge is left, on GitHub.
+  const mine = kind === "applied" ? actions.mine(url) : undefined;
+  const ready = mine !== undefined && readyToMerge(mine);
+  if (ready) parts.push(mergeLine(pullWhere(mine), () => actions.act(notice)));
+  const kit = atlantisKit(url, plan, notice.detail, ready ? null : () => actions.act(notice), () => actions.plan(notice), actions);
+  parts.push(...kit.above, buttons(top, ...kit.buttons));
+  if (kit.below.length > 0) parts.push(buttons(top, ...kit.below));
   return parts;
 }
 
