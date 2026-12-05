@@ -201,11 +201,6 @@ impl Session {
         if let Some(i) = self.helpers.iter().position(|h| h.id == of.id) {
             return self.helpers.get_mut(i);
         }
-        // Past its stop, Claude Code named every helper still at work: the
-        // late event of one it swept, its start too, does not bring it back.
-        if self.stopped {
-            return None;
-        }
         let asked = if start {
             let i = self.called.iter().position(|(kind, _)| *kind == of.name);
             i.and_then(|i| self.called.remove(i))
@@ -242,6 +237,11 @@ impl Session {
     /// What waits on the user (a card, a question, a notification) is the
     /// conversation's all the same: `None`, for the caller to apply it.
     fn apply_helper(&mut self, ev: &HookEvent, of: &HelperRef, now_ms: u64) -> Option<bool> {
+        // Past its stop, Claude Code named every helper still at work: the late
+        // event of one it swept, its start or a notification too, is not news.
+        if self.stopped && !self.helpers.iter().any(|h| h.id == of.id) {
+            return Some(false);
+        }
         match self.state {
             SessionState::Idle => {
                 self.state = SessionState::Working;
@@ -407,7 +407,12 @@ impl SessionBoard {
             if let Some(changed) = session.apply_helper(ev, of, now_ms) {
                 return changed;
             }
-        } else {
+        } else if !matches!(
+            ev.kind,
+            EventKind::SubagentStart | EventKind::SubagentStop | EventKind::Other(_)
+        ) {
+            // Only a step that sets the conversation's state ends what its
+            // helpers woke or wait on; a compaction, say, leaves both.
             session.woken = false;
             session.waiting_for = None;
         }
@@ -1103,6 +1108,8 @@ mod tests {
         let note = r#","message":"Claude needs your permission to use Bash""#;
         on(&mut board, 3, "Notification", explore, note);
         assert_eq!(board.snapshot()[0].state, SessionState::WaitingInput);
+        // Nor does the conversation's compaction forget whom it waits on.
+        on(&mut board, 3, "PostCompact", None, "");
         // Another helper's work leaves the wait where it is.
         let read = r#","tool_name":"Read""#;
         on(&mut board, 4, "PostToolUse", Some(("p1", "Plan")), read);
@@ -1158,6 +1165,10 @@ mod tests {
             .map(|h| h.id.clone())
             .collect();
         assert_eq!(ids, ["h2"]);
+        // Nor does its late notification make the conversation wait on it.
+        let note = r#","message":"Claude needs your permission to use Bash""#;
+        on(&mut board, 4, "Notification", Some(("h1", "Explore")), note);
+        assert_eq!(board.snapshot()[0].state, SessionState::Working);
         on(&mut board, 5, "SubagentStop", Some(("h2", "Plan")), "");
         assert_eq!(board.snapshot()[0].state, SessionState::Finished);
     }

@@ -64,9 +64,13 @@
 }
 
 .card-head .meta {
+  min-width: 0;
   margin-left: auto;
+  overflow: hidden;
   color: var(--text-faint);
   font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Done and failed (#255): connected, the mascot smiles; an error has no
@@ -115,7 +119,7 @@
 /* A permission (#256), not a question: who asks for what, in words; the tool's own name on the right. */
 .permission { gap: 12px; }
 .permission .card-head { font-size: var(--text-md); }
-.card-who { flex: 1; min-width: 0; color: var(--text-dim); }
+.card-who { flex: 1; min-width: 0; color: var(--text-dim); overflow-wrap: anywhere; }
 .card-who b { color: var(--text); font-weight: 600; }
 .card-tool {
   flex: none;
