@@ -56,7 +56,10 @@ body {
 
 /* ---- The page ----------------------------------------------------------- */
 #settings { flex: 1; min-width: 0; overflow-y: auto; }
+/* Under the strip that drags the window: what scrolls never goes beneath it. */
+.mac #settings { margin-top: 28px; }
 .page { display: flex; flex-direction: column; gap: 24px; max-width: 680px; margin: 0 auto; padding: 28px 32px 48px; }
+.mac .page { padding-top: 0; }
 .page-body { display: contents; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .row-actions.end { justify-content: flex-end; margin-top: 12px; }

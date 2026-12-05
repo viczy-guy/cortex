@@ -35,12 +35,19 @@ export function noticesPage(page: HTMLElement): void {
 
   page.append(pageTitle(t("nav.notices"), t("page.notices")), group(sounds.root, soundsError), meaning);
 
+  let unread = false;
   draw = () => {
     const prefs = S.island;
-    // Without the prefs there is no switch: the page says why.
+    // Without the prefs there is no switch: the page says why, until they come.
     sounds.root.hidden = !prefs;
-    if (prefs) sounds.control.set(prefs.sound);
-    else setText(soundsError, S.islandError ?? "");
+    if (prefs) {
+      sounds.control.set(prefs.sound);
+      if (unread) setText(soundsError, "");
+      unread = false;
+    } else if (S.islandError) {
+      setText(soundsError, S.islandError);
+      unread = true;
+    }
   };
   draw();
 }

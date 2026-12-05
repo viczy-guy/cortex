@@ -217,6 +217,8 @@ function cliSection(): HTMLElement {
 
 // Kept as state: the rules event of the same change can arrive after the error and redraw the list.
 let rulesError: string | null = null;
+/** `rulesError` is the first read's: the rules' coming clears it. */
+let rulesUnread = false;
 let confirmationTimer: ReturnType<typeof setTimeout> | undefined;
 
 function clearConfirmation(): void {
@@ -279,6 +281,8 @@ function rulesSection(): HTMLElement {
 
 /** The rules as Rust has them (an event, or the first read). */
 export function showRules(): void {
+  if (rulesUnread) rulesError = null;
+  rulesUnread = false;
   drawRules();
   changed();
 }
@@ -286,6 +290,7 @@ export function showRules(): void {
 /** The first read of the rules failed: said under them. */
 export function rulesFailed(message: string): void {
   rulesError = message;
+  rulesUnread = true;
   drawRules();
   changed();
 }

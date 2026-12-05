@@ -105,6 +105,11 @@ function show(id: PageId): void {
   lookAgain();
 }
 setGo((id) => {
+  // Opened from another page: the search must not hide where it went.
+  if (pages.get(id)!.item.hidden) {
+    search.input.value = "";
+    filter("");
+  }
   show(id);
   pages.get(id)!.item.focus();
 });
@@ -279,7 +284,9 @@ async function start(): Promise<void> {
       S.rulesLoad = "done";
       showRules();
     }).catch((error: unknown) => {
-      if (!rulesChanged) S.rulesLoad = "failed";
+      // An event already brought them: nothing to say.
+      if (rulesChanged) return;
+      S.rulesLoad = "failed";
       rulesFailed(String(error));
     }),
     getVersion().then((version) => {

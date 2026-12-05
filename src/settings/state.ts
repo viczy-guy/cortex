@@ -47,10 +47,12 @@ let queue: Promise<unknown> = Promise.resolve();
 
 /**
  * A change, one after the other (Rust runs commands on any thread: an older
- * one applied last would undo a newer click). Done, "Saved ✓"; failed, the
- * error in `error`, where it happened, and `after` sets the controls back.
+ * one applied last would undo a newer click). Done, "Saved ✓": Rust's event
+ * draws the page again (drawn here, from the state before it, a switch would
+ * jump back). Failed, the error in `error`, where it happened, and `back`
+ * sets the controls back.
  */
-export function apply(run: () => Promise<unknown>, error: HTMLElement | null, after?: () => void): Promise<boolean> {
+export function apply(run: () => Promise<unknown>, error: HTMLElement | null, back?: () => void): Promise<boolean> {
   const done = queue.then(run).then(
     () => {
       if (error) setText(error, "");
@@ -59,9 +61,10 @@ export function apply(run: () => Promise<unknown>, error: HTMLElement | null, af
     },
     (reason: unknown) => {
       if (error) setText(error, fromRust(String(reason)));
+      back?.();
       return false;
     },
-  ).finally(() => after?.());
+  );
   queue = done;
   return done;
 }

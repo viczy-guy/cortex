@@ -12,6 +12,8 @@ import { apply, changed, S } from "../state";
 let draw: () => void = () => undefined;
 let startupBusy = false;
 let languageBusy = false;
+/** The update check's first read failed and said so: gone once a status comes. */
+let updatesUnread = false;
 
 export function startupLabel({ available, enabled }: AutostartStatus): string {
   return !available ? t("startup.unavailable") : enabled ? t("startup.on") : t("common.off");
@@ -78,6 +80,9 @@ export function generalPage(page: HTMLElement): void {
     if (status) {
       const supported = status.state !== "unsupported";
       updatesSwitch.root.hidden = !supported;
+      version.root.hidden = false;
+      if (updatesUnread) setText(updatesError, "");
+      updatesUnread = false;
       updatesSwitch.control.set(status.enabled === true);
       version.title.textContent = S.version ? t("updates.version", S.version) : t("block.updates");
       // Up to date or off, the badge and the switch already say it.
@@ -88,6 +93,7 @@ export function generalPage(page: HTMLElement): void {
       version.root.hidden = true;
       updatesSwitch.root.hidden = true;
       setText(updatesError, S.updatesError);
+      updatesUnread = true;
     }
 
     languages.set(S.island?.language_choice ?? null);

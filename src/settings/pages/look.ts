@@ -91,7 +91,11 @@ function colorControl(which: LookColor, error: HTMLElement): ColorControl {
   const swatches = [null, ...PALETTES[which], ""].map((color): [string | null, HTMLButtonElement] => {
     const dot = el("button", "swatch");
     dot.type = "button";
-    dot.addEventListener("click", () => void apply(() => api.lookSetColor(which, color === null ? null : dot.dataset.color ?? null), error, draw));
+    dot.addEventListener("click", () => {
+      // Read now: a redraw before its turn in the queue may paint this dot another color.
+      const picked = color === null ? null : dot.dataset.color ?? null;
+      void apply(() => api.lookSetColor(which, picked), error, draw);
+    });
     palette.append(dot);
     return [color, dot];
   });
@@ -105,7 +109,10 @@ function colorControl(which: LookColor, error: HTMLElement): ColorControl {
   let pickTimer: number | undefined;
   const pick = (): void => {
     window.clearTimeout(pickTimer);
-    pickTimer = window.setTimeout(() => void apply(() => api.lookSetColor(which, picker.value), error, draw), 250);
+    pickTimer = window.setTimeout(() => {
+      const color = picker.value;
+      void apply(() => api.lookSetColor(which, color), error, draw);
+    }, 250);
   };
   picker.addEventListener("input", pick);
   picker.addEventListener("change", pick);

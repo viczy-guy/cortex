@@ -86,7 +86,7 @@ export const pt: Messages = {
   "page.island": "Onde a ilha fica e como o mascote se comporta nela.",
   "page.look": "A cara do seu Ferlo: o mascote, as cores e como a ilha mostra quem trabalha.",
   "page.notices": "Cada cor quer dizer uma coisa só, na ilha e no mascote.",
-  "page.github": "Seus pull requests abertos e o que pede você, pelo GitHub CLI.",
+  "page.github": "Seus pull requests abertos e as revisões esperando por você, pelo GitHub CLI.",
   "page.general": "Como o Ferlo abre, se atualiza e fala com você.",
   "overview.progress": "Passos feitos",
   "overview.connect": "Conectar…",

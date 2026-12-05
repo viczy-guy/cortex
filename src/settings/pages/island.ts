@@ -17,6 +17,8 @@ export const positionName = (position: IslandPosition): string => t(`position.${
 let screens: IslandScreen[] | null = null;
 let screensError: string | null = null;
 let screensRevision = 0;
+/** The read error is on the page: gone once the screens are read. */
+let screensUnread = false;
 let draw: () => void = () => undefined;
 
 /** A small screen with the island in its place. */
@@ -109,6 +111,8 @@ export function islandPage(page: HTMLElement): void {
     }
     screenPicker.set(prefs.screen);
     if (screensError) setText(screenError, fromRust(screensError));
+    else if (screensUnread) setText(screenError, "");
+    screensUnread = screensError !== null;
   };
   draw();
 }

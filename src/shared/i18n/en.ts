@@ -86,7 +86,7 @@ export const en = {
   "page.island": "Where the island sits and how the mascot behaves in it.",
   "page.look": "Your Ferlo's face: the mascot, the colors and how the island shows who works.",
   "page.notices": "Each color means one thing only, on the island and on the mascot.",
-  "page.github": "Your open pull requests and what needs you, through the GitHub CLI.",
+  "page.github": "Your open pull requests and the reviews waiting for you, through the GitHub CLI.",
   "page.general": "How Ferlo opens, updates and talks to you.",
   "overview.progress": "Steps done",
   "overview.connect": "Connect…",

@@ -7,14 +7,13 @@
 
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import { api } from "../../shared/ipc";
 import { mascotName } from "../../shared/mascots";
 import { badge, group, pageTitle, row, section, setBadge, setText, type Tone } from "../../shared/ui/kit";
 import { momentMascot, setHappy } from "../mascot";
-import { apply, go, type PageId, S } from "../state";
+import { go, type PageId, S } from "../state";
 import { previewHooks } from "./agents";
 import { updatesBadge, updatesLabel } from "./general";
-import { githubLabel } from "./github";
+import { githubLabel, turnOnGithub } from "./github";
 import { positionName } from "./island";
 
 let draw: () => void = () => undefined;
@@ -71,7 +70,7 @@ export function overviewPage(page: HTMLElement): void {
   const githubGo = button("btn-primary", t("github.signIn"), () => {
     go("github");
     // Off: turned on, as Get started did (#152); the page then signs in.
-    if (S.github && !S.github.enabled) void apply(() => api.githubSetEnabled(true), null);
+    if (S.github && !S.github.enabled) turnOnGithub();
   });
   github.root.append(githubState, githubGo);
 
@@ -102,7 +101,8 @@ export function overviewPage(page: HTMLElement): void {
     const known = S.hooks !== null && S.github !== null;
     const left = stepsLeft();
     const done = 3 - left;
-    heroTitle.textContent = !known ? "…" : left === 0 ? t("overview.allDone") : t("overview.left", left);
+    const unread = S.hooksFailed || S.githubError !== null;
+    heroTitle.textContent = !known ? (unread ? t("common.couldntLoad") : "…") : left === 0 ? t("overview.allDone") : t("overview.left", left);
     heroText.textContent = !known ? "" : left === 0 ? t("overview.allDoneText") : !S.hooks?.installed ? t("overview.needClaude") : t("overview.needGithub");
     bar.style.width = `${Math.round((done / 3) * 100)}%`;
     progress.setAttribute("aria-valuenow", String(done));
