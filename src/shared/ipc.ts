@@ -44,6 +44,8 @@ export interface SessionView {
   cwd: string | null;
   started_at_ms: number;
   last_event_ms: number;
+  /** When its last prompt came: what `changes` count from (#255). */
+  prompt_at_ms: number | null;
   /** Asked from the island (ADR 0006): the request it runs for. */
   request: string | null;
 }
@@ -596,6 +598,15 @@ export interface PullRequest {
   requested_at?: string;
   /** And who asked for it. */
   requested_by?: string;
+  /** Its size (#255): lines added and removed, and files changed. */
+  additions: number;
+  deletions: number;
+  files: number;
+  /** Its checks by name, each once, the failing first; left out without any. */
+  check_runs?: { name: string; state: Checks }[];
+  /** Who approved it, and when the last of them did (ISO 8601). */
+  approved_by?: string[];
+  approved_at?: string;
 }
 /** Something on GitHub worth a notice (#131), most urgent first. */
 export interface GithubNotice {

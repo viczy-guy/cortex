@@ -67,6 +67,43 @@
   font-size: 11px;
 }
 
+/* Done and failed (#255): connected, the mascot smiles; an error has no
+   mascot, only its color, a "!" and what happened. */
+.state-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 16px 0;
+  text-align: center;
+}
+.state-done b { font-size: var(--text-md); }
+.state-done p { max-width: 320px; color: var(--text-dim); font-size: var(--text-sm); }
+.error-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tone-red) 10%, transparent);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.error-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--tone-red);
+  color: var(--accent-ink);
+  font: 800 var(--text-xs) var(--font);
+}
+
 /* ---- Approval card ---------------------------------------------------- */
 
 .approval {

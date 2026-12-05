@@ -16,6 +16,14 @@ export const rank = (tone: Tone): number => RANK[tone];
 
 export const sessionKey = (session: SessionView): string => `${session.key.agent}/${session.key.session_id}`;
 
+/** What went wrong (#255): no mascot, only the color, a "!" and what happened. */
+export function errorNote(text: string): HTMLElement {
+  const note = el("div", "error-note");
+  note.setAttribute("role", "alert");
+  note.append(el("span", "error-mark", "!"), el("span", undefined, text));
+  return note;
+}
+
 /**
  * Amber while the agent waits for you; green when it finished and red when it
  * failed, until it moves on or you click (`seen`). Looking is not enough

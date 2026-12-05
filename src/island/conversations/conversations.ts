@@ -266,6 +266,7 @@ export function reviewNotice(record: RequestRecord): ViewNotice | null {
     tone: "blue",
     say: t("req.review.found", name, review.points.length),
     detail: named(record, review.points[0]?.text ?? ""),
+    agent: record.agent,
     again: make,
   });
   return make();
@@ -279,6 +280,7 @@ export function doneNotice(record: RequestRecord): ViewNotice | null {
     tone: record.state === "done" ? "green" : "red",
     say: t(record.state === "done" ? "req.say.done" : "req.say.failed", agentName(record.agent)),
     detail: record.state === "done" ? chatOf(record.id)?.name ?? (firstLine(record.answer, 80) || shortFolder(record.folder)) : named(record, failureText(record)),
+    agent: record.agent,
     again: make,
   });
   return make();
@@ -291,6 +293,7 @@ export function unansweredNotice(record: RequestRecord): ViewNotice {
     tone: "amber",
     say: t("req.say.waited"),
     detail: chatOf(record.id)?.name ?? firstLine(record.prompt, 80),
+    agent: record.agent,
     again: make,
   });
   return make();

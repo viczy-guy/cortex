@@ -10,7 +10,7 @@ import { t } from "../../shared/i18n";
 import type { AtlantisRun, Plan, Watched } from "../../shared/ipc";
 import { atlantisIcon } from "../notch";
 import { explainButton, explanation } from "./explain";
-import { appliedLine, planChips, planSummary } from "./plans";
+import { appliedLine, envTags, planChips, planSummary } from "./plans";
 
 /** A plan or an apply going now. */
 export const running = (plan: Plan | null): boolean => plan?.stage === "planning" || plan?.stage === "applying";
@@ -229,10 +229,7 @@ export function atlantisCard(w: Watched, opened: boolean, actions: CardActions):
   const title = el("span", "atl-title");
   const repo = w.pull.repo.split("/").at(-1) ?? w.pull.repo;
   title.append(el("b", undefined, `#${w.pull.number} · ${w.pull.title}`), el("small", undefined, `${repo} · ${t(w.own ? "atl.yours" : "atl.theirs")}`));
-  // One tag per account the pull request touches; production in red.
-  const envs = el("span", "atl-envs");
-  for (const env of plan.envs) envs.append(el("span", `plan-env${env.production ? " plan-env--prod" : ""}`, env.name));
-  head.append(mark, title, envs);
+  head.append(mark, title, envTags(plan));
   card.append(head, stepList(steps(w, plan)));
   if (!opened) return card;
   card.append(nowLine(w, plan, actions.open));

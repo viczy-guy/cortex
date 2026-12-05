@@ -57,7 +57,8 @@ import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
-import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices/notices";
+import { noticeBoxes } from "./notices/boxes";
+import { agentNotice, awayLine, githubNotice, sayLine, type ViewNotice } from "./notices/notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
 import { chatOf, chatRows, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
@@ -399,6 +400,15 @@ function reviewPulls(): Map<string, PullRequest> {
     for (const pull of summary.review_requests) if (!pulls.has(pull.url)) pulls.set(pull.url, pull);
   }
   return pulls;
+}
+
+/** A pull request of any account shown, by its address: a box's size, checks and approvers (#255). */
+function pullByUrl(url: string): PullRequest | undefined {
+  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
+    const pull = summary.mine.find((p) => p.url === url) ?? summary.review_requests.find((p) => p.url === url);
+    if (pull) return pull;
+  }
+  return undefined;
 }
 
 /** The Reviews tab's rows, and how many more wait than GitHub listed. */
@@ -1100,7 +1110,7 @@ function render(): void {
   // The notice whose phrase was on screen comes into view (#255).
   if (scrollToLit) {
     scrollToLit = false;
-    root.querySelector(".notice-row--lit")?.scrollIntoView({ block: "nearest" });
+    root.querySelector(".box--lit")?.scrollIntoView({ block: "nearest" });
   }
   // A card just picked (the sign, a notice) comes into view.
   if (scrollToFocus) {
@@ -1401,7 +1411,7 @@ function panelContent(tabs: Tabs): HTMLElement[] {
           onboarding = { phase: "closed" };
           render();
         },
-      }),
+      }, mascot),
     ];
   }
   const question = askingUpdates(updates) ? [updatesQuestion((enabled) => void answerUpdates(enabled), updatesError)] : [];
@@ -1492,7 +1502,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeRows(tabs.notices, { act: actOn, clearAll, plan: goToCard }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);
