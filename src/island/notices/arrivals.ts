@@ -79,9 +79,7 @@ export const members = (state: Arrivals, entry: Entry): string[] =>
  * A notice came. One of a kind that joins goes into the open group of its
  * kind (`joined`: it does not ring): the group's phrase, on screen, stays
  * for the new count to be read while nothing else waits; else the group
- * speaks again. Red and amber never join. Anything else waits its turn. A
- * notice that comes again (an agent that finished, then failed) is said
- * where it goes now: it leaves another group or "4 new notices".
+ * speaks again. Red and amber never join. Anything else waits its turn.
  */
 export function arrive(state: Arrivals, notice: Arrival, now: number): { state: Arrivals; joined: boolean } {
   const queued = (id: string): boolean => state.saying?.entry.id === id || state.waiting.some((entry) => entry.id === id);
@@ -89,17 +87,25 @@ export function arrive(state: Arrivals, notice: Arrival, now: number): { state: 
   // A closed group goes once nothing waits to say it.
   const kept = state.groups.filter((group) => now - group.at < GROUP_MS || queued(group.id));
   const open = kind === null ? undefined : kept.find((group) => group.kind === kind && now - group.at < GROUP_MS);
+  // A notice that comes again (an agent that finished, then failed) is said
+  // where it goes now: it leaves any other group and "4 new notices", and,
+  // going into a group, its own place; what is left with nothing to say goes.
   const others = (keys: string[]): string[] => keys.filter((key) => key !== notice.key);
   const groups = kept.map((group) => (group === open || !group.keys.includes(notice.key) ? group : { ...group, keys: others(group.keys) }));
-  const alone = (entry: Entry): Entry => (entry.many?.includes(notice.key) ? { ...entry, many: others(entry.many) } : entry);
-  const left: Arrivals = { saying: state.saying && { ...state.saying, entry: alone(state.saying.entry) }, waiting: state.waiting.map(alone), groups };
+  const rest = (entry: Entry): Entry[] => {
+    if (kind !== null && entry.id === notice.key) return [];
+    const left = entry.many ? { ...entry, many: others(entry.many) } : entry;
+    return members({ ...state, groups }, left).length > 0 ? [left] : [];
+  };
+  const [said] = state.saying ? rest(state.saying.entry) : [];
+  const left: Arrivals = { saying: state.saying && said ? { ...state.saying, entry: said } : null, waiting: state.waiting.flatMap(rest), groups };
   if (open) {
     const group = { ...open, keys: open.keys.includes(notice.key) ? open.keys : [...open.keys, notice.key] };
     const next = { ...left, groups: groups.map((g) => (g === open ? group : g)) };
-    const said = next.saying;
-    if (said?.entry.id === group.id) {
-      const ms = next.waiting.length > 0 ? said.ms : Math.max(said.ms, shownFor(said, now) + SAY_SHORT_MS);
-      return { state: { ...next, saying: { ...said, ms } }, joined: true };
+    const shown = next.saying;
+    if (shown?.entry.id === group.id) {
+      const ms = next.waiting.length > 0 ? shown.ms : Math.max(shown.ms, shownFor(shown, now) + SAY_SHORT_MS);
+      return { state: { ...next, saying: { ...shown, ms } }, joined: true };
     }
     return { state: line(next, { id: group.id, tone: notice.tone }, now), joined: true };
   }
@@ -111,23 +117,21 @@ export function arrive(state: Arrivals, notice: Arrival, now: number): { state: 
 }
 
 /**
- * An entry takes its place in line. With nothing said, it speaks; red and
- * amber go before a calmer phrase, which, cut short, takes its turn again.
- * Anything else waits, and the phrase on screen keeps its 2.5 s, no more.
- * One there already in another color (a notice that came again) leaves its
- * old place for the new one.
+ * An entry takes its place in line. With nothing said, the line starts
+ * again, the most urgent first; red and amber go before a calmer phrase,
+ * which, cut short, takes its turn again. Anything else waits, and the
+ * phrase on screen keeps its 2.5 s, no more. One there already in another
+ * color (a notice that came again) leaves its old place for the new one.
  */
 function line(state: Arrivals, entry: Entry, now: number): Arrivals {
   const same = (e: Entry): boolean => e.id === entry.id && e.tone === entry.tone;
-  if ((state.saying && same(state.saying.entry)) || state.waiting.some(same)) return state;
+  if (state.saying && (same(state.saying.entry) || state.waiting.some(same))) return state;
   const waiting = state.waiting.filter((e) => e.id !== entry.id);
-  if (state.saying?.entry.id === entry.id) {
-    // On screen in its old color: that phrase is over, and the line starts again.
-    const [first, ...rest] = inLine([...waiting, entry]);
-    return { ...state, saying: { entry: first ?? entry, start: null, ms: rest.length > 0 ? SAY_SHORT_MS : SAY_MS }, waiting: rest };
+  const said = state.saying?.entry.id === entry.id ? null : state.saying;
+  if (!said) {
+    const [first, ...after] = inLine([...waiting, entry]);
+    return { ...state, saying: { entry: first ?? entry, start: null, ms: after.length > 0 ? SAY_SHORT_MS : SAY_MS }, waiting: after };
   }
-  const said = state.saying;
-  if (!said) return { ...state, saying: { entry, start: null, ms: SAY_MS }, waiting };
   if (urgent(entry.tone) && RANK[entry.tone] > RANK[said.entry.tone]) {
     const back = inLine([...(shownFor(said, now) < SAY_SHORT_MS ? [said.entry] : []), ...waiting]);
     return { ...state, saying: { entry, start: null, ms: back.length > 0 ? SAY_SHORT_MS : SAY_MS }, waiting: back };

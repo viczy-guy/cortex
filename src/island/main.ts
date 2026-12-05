@@ -389,14 +389,15 @@ function updateTone(): void {
   for (const key of unlooked) if (!keys.has(key)) unlooked.delete(key);
   // Folded, the line moves on: the phrase ended, or its notices went. Open, it waits.
   if (isHidden()) arrivals = moveOn(arrivals, Date.now(), (key) => keys.has(key));
-  const urgent = (t: Tone): Tone => (rank(t) >= rank("amber") ? t : "gray");
-  const color = topTone([
-    ...snapshot.sessions.map((s) => urgent(toneOf(s))),
-    ...stand.map((n) => urgent(n.tone)),
-    phraseNow(stand)?.tone ?? "gray",
-  ]);
+  const color = colorNow(stand);
   if (color !== "gray" && rank(color) > rank(tone)) bounce = { tone: color };
   tone = color;
+}
+
+/** The island's color (#258): amber and red while they stand, the others while their phrase speaks. */
+function colorNow(stand: ViewNotice[]): Tone {
+  const urgent = (t: Tone): Tone => (rank(t) >= rank("amber") ? t : "gray");
+  return topTone([...snapshot.sessions.map((s) => urgent(toneOf(s))), ...stand.map((n) => urgent(n.tone)), phraseNow(stand)?.tone ?? "gray"]);
 }
 
 /** Every pull request waiting for the user's review, of every account shown, each once. */
@@ -1084,6 +1085,8 @@ function render(): void {
   if (userOpen) {
     quiet();
     unlooked.clear();
+    // The phrase's color went with it.
+    tone = colorNow(activeNotices());
   } else arrivals = covered(arrivals);
 
   // A redraw (any agent event) must not scroll the user back to the top.

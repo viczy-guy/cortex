@@ -198,4 +198,23 @@ const saying = (state) => state.saying?.entry.id ?? null;
   assert.deepEqual(s.saying.entry.many, ["r1", "x", "y", "r2", "z"]);
 }
 
+// Red on screen, the same agent then finishes: its red phrase is over, and
+// "finished" is said once, by its group.
+{
+  let s = drawn(come(EMPTY, "a", "red", 0).state, 0);
+  s = come(s, "a", "green", 1000, "done").state;
+  assert.notEqual(saying(s), "a", "its red phrase is over");
+  assert.deepEqual(members(s, s.saying.entry), ["a"]);
+  assert.deepEqual(s.waiting, []);
+}
+
+// The only agent of a group fails: the emptied group does not wait, and the red speaks its 5 s.
+{
+  let s = drawn(come(EMPTY, "a", "green", 0, "done").state, 0);
+  s = come(s, "a", "red", 1000).state;
+  assert.equal(saying(s), "a");
+  assert.deepEqual(s.waiting, []);
+  assert.equal(ends(drawn(s, 1000).saying), 1000 + SAY_MS);
+}
+
 console.log("check-notices: ok");
