@@ -175,8 +175,14 @@ impl GithubState {
     }
 
     /// The pull request at `url` asking `login` for its review, as last
-    /// read, while Ferlo reads that account: the only one it reviews (#91).
-    pub fn asking(&self, login: &str, url: &str) -> Option<cortex_core::github::PullRequest> {
+    /// read, while Ferlo reads that account, and still the one the box
+    /// showed (`id`): the only one it reviews (#91).
+    pub fn asking(
+        &self,
+        login: &str,
+        url: &str,
+        id: &str,
+    ) -> Option<cortex_core::github::PullRequest> {
         let inner = self.lock();
         if !inner.status.enabled {
             return None;
@@ -187,7 +193,7 @@ impl GithubState {
             .iter()
             .filter(|a| a.state == "ok" && a.login.eq_ignore_ascii_case(login))
             .filter_map(|a| a.summary.as_ref())
-            .find_map(|summary| cortex_core::review::asking(summary, url))
+            .find_map(|summary| cortex_core::review::asking(summary, url, id))
             .cloned()
     }
 
@@ -1598,19 +1604,22 @@ mod tests {
         });
         s.lock().status.enabled = true;
         s.lock().status.accounts = vec![account("Voce", "ok"), account("outra", "hidden")];
-        assert_eq!(s.asking("voce", &asked.url), Some(asked.clone()));
+        let id = asked.node_id.as_str();
+        assert_eq!(s.asking("voce", &asked.url, id), Some(asked.clone()));
         // Another pull request, another account, one hidden or resting, or GitHub off.
         assert_eq!(
-            s.asking("voce", "https://github.com/mt/infra-live/pull/9"),
+            s.asking("voce", "https://github.com/mt/infra-live/pull/9", id),
             None
         );
-        assert_eq!(s.asking("ninguem", &asked.url), None);
-        assert_eq!(s.asking("outra", &asked.url), None);
+        // Another pull request now at its address than the one the box showed.
+        assert_eq!(s.asking("voce", &asked.url, "PR_kwDOOther"), None);
+        assert_eq!(s.asking("ninguem", &asked.url, id), None);
+        assert_eq!(s.asking("outra", &asked.url, id), None);
         s.lock().status.accounts[0].state = "resting";
-        assert_eq!(s.asking("voce", &asked.url), None);
+        assert_eq!(s.asking("voce", &asked.url, id), None);
         s.lock().status.accounts[0].state = "ok";
         s.lock().status.enabled = false;
-        assert_eq!(s.asking("voce", &asked.url), None);
+        assert_eq!(s.asking("voce", &asked.url, id), None);
     }
 
     #[test]

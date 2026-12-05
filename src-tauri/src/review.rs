@@ -41,17 +41,18 @@ impl Drop for Writing {
 const BUSY: &str = "Something else is being sent to GitHub.";
 const NOT_ASKING: &str = "That pull request no longer asks for your review.";
 
-/// Approves the pull request at `url`, or asks for changes with `text`, as
-/// `login`.
+/// Approves the pull request at `url` the box showed (`id`, GitHub's own),
+/// or asks for changes with `text`, as `login`.
 #[tauri::command]
 pub async fn github_review(
     app: AppHandle,
     login: String,
     url: String,
+    id: String,
     verdict: Verdict,
     text: String,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || send(&app, &login, &url, verdict, &text))
+    tauri::async_runtime::spawn_blocking(move || send(&app, &login, &url, &id, verdict, &text))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -60,19 +61,21 @@ fn send(
     app: &AppHandle,
     login: &str,
     url: &str,
+    id: &str,
     verdict: Verdict,
     text: &str,
 ) -> Result<(), String> {
     let mark = language::review_mark(language::current(&prefs::load()));
     let body = review::body(verdict, text, mark).map_err(|e| e.to_string())?;
-    // Only one Ferlo read as asking this account for its review: never an
-    // address the page made up.
+    // Only one Ferlo read as asking this account for its review, the one
+    // the box showed: never an address the page made up, nor another pull
+    // request at it since.
     let state = app.state::<GithubState>();
-    let pull = state.asking(login, url).ok_or(NOT_ASKING)?;
+    let pull = state.asking(login, url, id).ok_or(NOT_ASKING)?;
     let _writing = Writing::start()?;
     let gh = github::find_gh().ok_or("GitHub CLI not found")?;
     post(&gh, login, verdict, &body, &pull, || {
-        state.asking(login, url)
+        state.asking(login, url, id)
     })
 }
 

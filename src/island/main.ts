@@ -429,9 +429,9 @@ function reviewerOf(url: string): string | undefined {
   return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.review_requests.some((p) => p.url === url))?.login;
 }
 
-/** The review requests each shown account read, by login in lower case. */
-function reviewsAsked(): Map<string, Set<string>> {
-  return new Map((github?.enabled ? shownAccounts(github.accounts) : []).map(({ login, summary }) => [login.toLowerCase(), new Set(summary.review_requests.map((p) => p.url))]));
+/** The review requests each shown account read, by login in lower case: GitHub's id for each, by address. */
+function reviewsAsked(): Map<string, Map<string, string>> {
+  return new Map((github?.enabled ? shownAccounts(github.accounts) : []).map(({ login, summary }) => [login.toLowerCase(), new Map(summary.review_requests.map((p) => [p.url, p.node_id ?? ""]))]));
 }
 
 /**

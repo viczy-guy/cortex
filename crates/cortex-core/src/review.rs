@@ -44,9 +44,13 @@ impl Verdict {
 }
 
 /// The pull request at `url` asking this account for its review, as Ferlo
-/// read it: the only kind it reviews.
-pub fn asking<'a>(summary: &'a GithubSummary, url: &str) -> Option<&'a PullRequest> {
-    summary.review_requests.iter().find(|pull| pull.url == url)
+/// read it, and still the one the box showed (GitHub's `id` for it): the only
+/// kind it reviews.
+pub fn asking<'a>(summary: &'a GithubSummary, url: &str, id: &str) -> Option<&'a PullRequest> {
+    summary
+        .review_requests
+        .iter()
+        .find(|pull| pull.url == url && pull.node_id == id)
 }
 
 /// Where a review of `pull` goes: GitHub's own id for it, from Ferlo's read,
@@ -64,7 +68,8 @@ pub fn body(verdict: Verdict, text: &str, mark: &str) -> Result<String, TextErro
     }
 }
 
-/// Whether GitHub's answer is that review, made on that pull request.
+/// Whether GitHub's answer is that review, made on that pull request. An
+/// error beside it does not undo it: saying it failed would invite another.
 pub fn reviewed(response: &str, verdict: Verdict, pull: &PullRequest) -> bool {
     let Ok(answer) = serde_json::from_str::<Value>(response) else {
         return false;
@@ -144,9 +149,13 @@ mod tests {
             atlantis: vec![],
             off: vec![],
         };
-        assert_eq!(asking(&summary, &asked.url), Some(&asked));
-        assert_eq!(asking(&summary, &mine.url), None);
-        assert_eq!(asking(&summary, "https://github.com/mt/x/pull/9"), None);
+        let id = asked.node_id.as_str();
+        assert_eq!(asking(&summary, &asked.url, id), Some(&asked));
+        assert_eq!(asking(&summary, &mine.url, id), None);
+        assert_eq!(asking(&summary, "https://github.com/mt/x/pull/9", id), None);
+        // Another pull request at that address than the one the box showed.
+        assert_eq!(asking(&summary, &asked.url, "PR_kwDOOther"), None);
+        assert_eq!(asking(&summary, &asked.url, ""), None);
     }
 
     #[test]
@@ -205,6 +214,11 @@ mod tests {
             &asked
         ));
         assert!(!reviewed("not json", Verdict::Approve, &asked));
+        // Made, with an error beside it: it was made.
+        let partly = format!(
+            r#"{{"data":{{"addPullRequestReview":{{"pullRequestReview":{{"state":"APPROVED","pullRequest":{{"id":"{here}"}}}}}}}},"errors":[{{"message":"x"}}]}}"#
+        );
+        assert!(reviewed(&partly, Verdict::Approve, &asked));
         // A pull request without GitHub's id for it is never taken as reviewed.
         let mut unknown = asked.clone();
         unknown.node_id = String::new();

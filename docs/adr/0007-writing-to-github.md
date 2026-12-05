@@ -25,8 +25,9 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    it is (one of three kinds), the text and the account; never a repository
    or an address. A review goes only to a pull request Rust read, in its
    last answer for that account, as asking it for its review: the page's
-   address only picks one of them, and the review goes to GitHub's own id
-   for it, from that read (`addPullRequestReview`,
+   address, and GitHub's id for the one it showed, only pick one of them
+   (another pull request at that address since is refused). The review goes
+   to that id, from that read (`addPullRequestReview`,
    `cortex_core::review::MUTATION`): a repository renamed, and its name
    taken by another, never moves it.
 3. **Checked and capped in `cortex-core`.** The text: not empty, at most

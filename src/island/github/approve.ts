@@ -15,9 +15,10 @@ type Verdict = "approve" | "request_changes";
 
 interface Step {
   verdict: Verdict;
-  /** The account the question named, which the review goes as, and its pull request. */
+  /** The account the question named, which the review goes as, and its pull request: GitHub's id for the one shown. */
   login: string;
   url: string;
+  id: string;
   sending: boolean;
   done: boolean;
   error: string | null;
@@ -42,13 +43,15 @@ export function setReviewHooks(rerender: () => void, pin: () => void): void {
 
 /**
  * GitHub's answer came, by account: the review requests each shown one
- * read. A question, or a review sent, leaves with its words once its
- * account's answer no longer has the request (answered here or on GitHub);
+ * read, by address, with GitHub's id for each. A question, or a review
+ * sent, leaves with its words once its account's answer no longer has that
+ * pull request (answered here or on GitHub, or another one at its address);
  * while that account has no answer (it failed, it is hidden), it waits.
  */
-export function keepReviews(asked: ReadonlyMap<string, ReadonlySet<string>>): void {
+export function keepReviews(asked: ReadonlyMap<string, ReadonlyMap<string, string>>): void {
   for (const [key, step] of steps) {
-    if (asked.get(step.login.toLowerCase())?.has(step.url) !== false) continue;
+    const read = asked.get(step.login.toLowerCase());
+    if (read === undefined || read.get(step.url) === step.id) continue;
     steps.delete(key);
     dropField(fieldKey(key));
   }
@@ -71,7 +74,7 @@ export const rowOpen = (url: string): boolean => openRow === url;
 /** Approve… and Request changes…, as `login`, for the box's buttons. */
 export function verdictButtons(pull: PullRequest, login: string): HTMLElement[] {
   const ask = (verdict: Verdict): void => {
-    steps.set(stepKey(login, pull.url), { verdict, login, url: pull.url, sending: false, done: false, error: null, focus: verdict === "request_changes" });
+    steps.set(stepKey(login, pull.url), { verdict, login, url: pull.url, id: pull.node_id ?? "", sending: false, done: false, error: null, focus: verdict === "request_changes" });
     keepOpen();
     redraw();
   };
@@ -86,7 +89,8 @@ export function verdictButtons(pull: PullRequest, login: string): HTMLElement[] 
 export function verdictPanel(pull: PullRequest, login: string): HTMLElement | null {
   const key = stepKey(login, pull.url);
   const step = steps.get(key);
-  if (!step) return null;
+  // Another pull request at its address is not the one asked about.
+  if (!step || step.id !== (pull.node_id ?? "")) return null;
   const changes = step.verdict === "request_changes";
   if (step.done) return el("p", "box-done", t(changes ? "review.changed" : "review.approved", pull.number));
   const panel = el("div", "box-confirm");
@@ -155,7 +159,7 @@ async function send(key: string): Promise<void> {
   step.error = null;
   redraw();
   try {
-    await api.githubReview(step.login, step.url, step.verdict, text);
+    await api.githubReview(step.login, step.url, step.id, step.verdict, text);
     step.done = true;
     dropField(fieldKey(key));
   } catch (error) {

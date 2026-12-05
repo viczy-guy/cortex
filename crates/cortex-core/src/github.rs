@@ -233,8 +233,9 @@ pub struct PullRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_by: Option<String>,
     /// On a review request: GitHub's own id for it, where a review from the
-    /// island goes (#91); a renamed repository never moves it.
-    #[serde(skip)]
+    /// island goes (#91); a renamed repository never moves it. The box keeps
+    /// it, so a review goes only to the pull request it showed.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub node_id: String,
     /// Its size as GitHub counts it: lines added and removed, files (#255).
     pub additions: u64,
