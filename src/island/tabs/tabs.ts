@@ -168,6 +168,21 @@ const DRAG_POINTS = 5;
 
 function dragTabs(strip: HTMLElement, s: Strip): void {
   const calm = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const drop = (event: PointerEvent): void => {
+    const d = drag;
+    if (!d || event.pointerId !== d.id) return;
+    drag = null;
+    if (!d.on) return;
+    d.tab.classList.remove("tab--drag");
+    d.tab.style.translate = "";
+    // The click that comes with the release picks nothing.
+    window.setTimeout(() => {
+      dragged = false;
+    });
+    const ids = tabIds(strip);
+    if (ids.join() !== s.order.join()) s.moved(ids);
+    s.dropped();
+  };
   strip.addEventListener("pointerdown", (event) => {
     // A second pointer while one drags: its release must still end the drag.
     if (drag?.on) return;
@@ -179,6 +194,11 @@ function dragTabs(strip: HTMLElement, s: Strip): void {
   strip.addEventListener("pointermove", (event) => {
     const d = drag;
     if (!d || event.pointerId !== d.id) return;
+    // Released where the strip did not see it: the press is over.
+    if ((event.buttons & 1) === 0) {
+      drop(event);
+      return;
+    }
     if (!strip.contains(d.tab)) {
       // Drawn anew between the press and the drag (an agent's event): the same tab, in this strip.
       const same = d.on ? null : strip.querySelector<HTMLElement>(`.tab[data-tab="${d.tab.dataset.tab ?? ""}"]`);
@@ -193,7 +213,10 @@ function dragTabs(strip: HTMLElement, s: Strip): void {
       try {
         strip.setPointerCapture(event.pointerId);
       } catch {
-        // Released already: without the capture, the release could come elsewhere and leave the island never drawn.
+        // Checked below.
+      }
+      // Without the capture the release could come elsewhere, and the island, held for the drag, would never be drawn again.
+      if (!strip.hasPointerCapture(event.pointerId)) {
         drag = null;
         return;
       }
@@ -230,21 +253,6 @@ function dragTabs(strip: HTMLElement, s: Strip): void {
     }
     d.tab.style.translate = `${d.left + event.clientX - d.x - d.tab.offsetLeft}px ${d.top + event.clientY - d.y - d.tab.offsetTop}px`;
   });
-  const drop = (event: PointerEvent): void => {
-    const d = drag;
-    if (!d || event.pointerId !== d.id) return;
-    drag = null;
-    if (!d.on) return;
-    d.tab.classList.remove("tab--drag");
-    d.tab.style.translate = "";
-    // The click that comes with the release picks nothing.
-    window.setTimeout(() => {
-      dragged = false;
-    });
-    const ids = tabIds(strip);
-    if (ids.join() !== s.order.join()) s.moved(ids);
-    s.dropped();
-  };
   strip.addEventListener("pointerup", drop);
   strip.addEventListener("pointercancel", drop);
   strip.addEventListener("lostpointercapture", drop);

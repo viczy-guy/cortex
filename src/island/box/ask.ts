@@ -141,7 +141,10 @@ export function holdKeys(who: KeyHolder, on: boolean): void {
   if (on) keyHolders.add(who);
   else keyHolders.delete(who);
   if (had === keyHolders.size > 0) return;
-  void api.islandKeys(!had).catch(() => { /* The keyboard follows the next click. */ });
+  void api.islandKeys(!had).catch(() => {
+    // Not taken: nobody holds it, and the next one asks again. Not given back: a click elsewhere takes it.
+    if (!had) keyHolders.clear();
+  });
 }
 
 /** Personalization: how the box appears; a fan out already goes. */

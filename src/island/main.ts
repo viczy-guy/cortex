@@ -1225,9 +1225,9 @@ function setHovered(inside: boolean): void {
   }, HIDE_DELAY_MS);
 }
 
-/** A click on the island keeps it open until a click outside, and takes the keys for ← → (#255). */
+/** A click on the island keeps it open until a click outside, and takes the keys for ← → (#255); the box or the fan, open, keep the pin theirs. */
 function pinByClick(): void {
-  if (folded !== null) return;
+  if (folded !== null || askOpen() || fanOpen()) return;
   setPinned(true);
   holdKeys("click", true);
 }
@@ -1899,11 +1899,12 @@ async function start(): Promise<void> {
     hovered = false;
     render();
   });
-  // A click on the island, a tab or the PRs button keeps it open until a click outside (#255);
-  // one on a control that acts (an answer, a link, the box) leaves it as it was, and the keyboard where it is.
+  // A click that moves about the island (its background, a tab, the PRs button, a conversation
+  // opened, its older messages) keeps it open until a click outside (#255); one that does
+  // something (an answer, a link, the mascot's box) leaves it as it was, and the keyboard where it is.
   root.addEventListener("click", (event) => {
-    const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button]") : null;
-    if (!control || control.matches(".tab, .btn-pr")) pinByClick();
+    const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button], .mascot, .brand-dot") : null;
+    if (!control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier")) pinByClick();
   }, { capture: true });
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {
