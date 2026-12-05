@@ -42,6 +42,8 @@ struct Known<S> {
     read: u64,
     /// Its [`MARK`] bytes before `read`.
     mark: Vec<u8>,
+    /// Claude Code's: its helpers' own conversations.
+    helpers: u32,
     scan: S,
 }
 
@@ -79,21 +81,16 @@ fn all(
     codex: Option<&Path>,
     own: &HashSet<String>,
 ) -> Vec<Listed> {
-    let projects = claude.map(|home| home.join("projects"));
-    let claude_found = projects.as_deref().map(claude_files).unwrap_or_default();
-    let helpers: HashMap<PathBuf, u32> = claude_found
-        .iter()
-        .map(|f| (f.path.clone(), f.helpers))
-        .collect();
-    // A folder that cannot be read now (not one gone): its conversations stay as they were.
-    if projects.as_deref().is_none_or(readable) {
-        files.claude = refreshed(&mut files.claude, claude_found, ClaudeScan::feed);
-    }
-    let sessions = codex.map(|home| home.join("sessions"));
-    if sessions.as_deref().is_none_or(readable) {
-        let codex_found = sessions.as_deref().map(codex_files).unwrap_or_default();
-        files.codex = refreshed(&mut files.codex, codex_found, CodexScan::feed);
-    }
+    let mut locked = Vec::new();
+    let found = claude
+        .map(|home| claude_files(&home.join("projects"), &mut locked))
+        .unwrap_or_default();
+    files.claude = refreshed(&mut files.claude, found, &locked, ClaudeScan::feed);
+    let mut locked = Vec::new();
+    let found = codex
+        .map(|home| codex_files(&home.join("sessions"), &mut locked))
+        .unwrap_or_default();
+    files.codex = refreshed(&mut files.codex, found, &locked, CodexScan::feed);
     let titles = codex
         .and_then(|home| tail(&home.join("session_index.jsonl"), MAX_INDEX))
         .map(|index| codex_titles(&index))
@@ -103,9 +100,7 @@ fn all(
         .iter()
         .filter_map(|(path, known)| {
             let id = path.file_stem()?.to_str()?;
-            known
-                .scan
-                .listed(id, helpers.get(path).copied().unwrap_or(0))
+            known.scan.listed(id, known.helpers)
         })
         .chain(files.codex.values().filter_map(|known| {
             let title = known.scan.id().and_then(|id| titles.get(id));
@@ -113,14 +108,6 @@ fn all(
         }))
         .collect();
     newest_first(listed, own)
-}
-
-/// It can be read, or it is not there (one gone).
-fn readable(dir: &Path) -> bool {
-    match std::fs::read_dir(dir) {
-        Ok(_) => true,
-        Err(e) => e.kind() == ErrorKind::NotFound,
-    }
 }
 
 /// `CLAUDE_CONFIG_DIR`, else `~/.claude`.
@@ -137,11 +124,16 @@ fn claude_home() -> Option<PathBuf> {
 }
 
 /// Claude Code's: `projects/<folder>/<id>.jsonl`, its helpers' in
-/// `<id>/subagents/`. Only files and folders: a link is not followed.
-fn claude_files(projects: &Path) -> Vec<Found> {
+/// `<id>/subagents/`. Only files and folders: a link is not followed. A
+/// folder that cannot be read for now goes in `locked`.
+fn claude_files(projects: &Path, locked: &mut Vec<PathBuf>) -> Vec<Found> {
     let mut found = Vec::new();
-    for project in entries(projects).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
-        for entry in entries(&project.path()) {
+    let projects = entries(projects, locked);
+    for project in projects
+        .iter()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+    {
+        for entry in entries(&project.path(), locked) {
             let path = entry.path();
             if !entry.file_type().is_ok_and(|t| t.is_file())
                 || path.extension().is_none_or(|x| x != "jsonl")
@@ -151,7 +143,8 @@ fn claude_files(projects: &Path) -> Vec<Found> {
             let Ok(meta) = entry.metadata() else { continue };
             let helpers = path.file_stem().map_or(0, |id| {
                 let dir = project.path().join(id).join("subagents");
-                let count = entries(&dir)
+                let count = entries(&dir, &mut Vec::new())
+                    .iter()
                     .filter(|e| {
                         let name = e.file_name();
                         let name = name.to_string_lossy();
@@ -174,18 +167,19 @@ fn claude_files(projects: &Path) -> Vec<Found> {
 }
 
 /// The Codex's: `sessions/<year>/<month>/<day>/rollout-….jsonl`.
-fn codex_files(sessions: &Path) -> Vec<Found> {
-    let dirs = |at: &Path| -> Vec<PathBuf> {
-        entries(at)
+fn codex_files(sessions: &Path, locked: &mut Vec<PathBuf>) -> Vec<Found> {
+    let dirs = |at: &Path, locked: &mut Vec<PathBuf>| -> Vec<PathBuf> {
+        entries(at, locked)
+            .into_iter()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
             .map(|e| e.path())
             .collect()
     };
     let mut found = Vec::new();
-    for year in dirs(sessions) {
-        for month in dirs(&year) {
-            for day in dirs(&month) {
-                for entry in entries(&day) {
+    for year in dirs(sessions, locked) {
+        for month in dirs(&year, locked) {
+            for day in dirs(&month, locked) {
+                for entry in entries(&day, locked) {
                     let path = entry.path();
                     if !entry.file_type().is_ok_and(|t| t.is_file())
                         || path.extension().is_none_or(|x| x != "jsonl")
@@ -206,8 +200,18 @@ fn codex_files(sessions: &Path) -> Vec<Found> {
     newest(found)
 }
 
-fn entries(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten()
+/// A folder's entries; one that cannot be read for now (not one gone) goes
+/// in `locked`.
+fn entries(dir: &Path, locked: &mut Vec<PathBuf>) -> Vec<std::fs::DirEntry> {
+    match std::fs::read_dir(dir) {
+        Ok(read) => read.flatten().collect(),
+        Err(e) => {
+            if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
+                locked.push(dir.to_owned());
+            }
+            Vec::new()
+        }
+    }
 }
 
 fn newest(mut found: Vec<Found>) -> Vec<Found> {
@@ -219,13 +223,15 @@ fn newest(mut found: Vec<Found>) -> Vec<Found> {
 /// Each file as it stands, read on from where it was left: one that grew,
 /// from its last whole line; one written anew, from its start; one
 /// unchanged, not at all. A file gone is let go; one that cannot be read
-/// now stays as it was, and is tried again next time.
+/// now, or that is in a `locked` folder, stays as it was, and is tried
+/// again next time.
 fn refreshed<S: Default + Clone>(
     known: &mut HashMap<PathBuf, Known<S>>,
     found: Vec<Found>,
+    locked: &[PathBuf],
     feed: fn(&mut S, &[u8]),
 ) -> HashMap<PathBuf, Known<S>> {
-    found
+    let mut next: HashMap<PathBuf, Known<S>> = found
         .into_iter()
         .filter_map(|f| {
             let old = known.remove(&f.path);
@@ -233,7 +239,8 @@ fn refreshed<S: Default + Clone>(
                 .as_ref()
                 .is_some_and(|o| o.len == f.len && o.modified == f.modified)
             {
-                return old.map(|o| (f.path, o));
+                let helpers = f.helpers;
+                return old.map(|o| (f.path, Known { helpers, ..o }));
             }
             let on = old
                 .as_ref()
@@ -251,6 +258,7 @@ fn refreshed<S: Default + Clone>(
                             modified: f.modified,
                             read,
                             mark,
+                            helpers: f.helpers,
                             scan,
                         },
                     ))
@@ -258,7 +266,13 @@ fn refreshed<S: Default + Clone>(
                 Err(_) => old.map(|o| (f.path, o)),
             }
         })
-        .collect()
+        .collect();
+    next.extend(
+        known
+            .drain()
+            .filter(|(path, _)| locked.iter().any(|dir| path.starts_with(dir))),
+    );
+    next
 }
 
 /// The [`MARK`] bytes before `at`.
@@ -328,7 +342,8 @@ fn tail(path: &Path, max: u64) -> Option<String> {
     let len = file.metadata().ok()?.len();
     if len <= max {
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).ok()?;
+        // It may grow meanwhile: never more than `max`.
+        file.take(max).read_to_end(&mut bytes).ok()?;
         return Some(String::from_utf8_lossy(&bytes).into_owned());
     }
     // One byte more: when it is a line's end, the first line read is whole.
@@ -555,9 +570,22 @@ mod tests {
         assert_eq!((listed.len(), listed[0].messages), (1, 1));
         lock(&file, 0o644);
         assert_eq!(all(&mut files, Some(&claude), None, &none)[0].messages, 2);
-        lock(&claude.join("projects"), 0o000);
+        for dir in [claude.join("projects"), project.clone()] {
+            lock(&dir, 0o000);
+            assert_eq!(
+                all(&mut files, Some(&claude), None, &none).len(),
+                1,
+                "{dir:?}"
+            );
+            lock(&dir, 0o755);
+        }
+        // Not a folder any more: gone.
+        std::fs::rename(claude.join("projects"), home.join("moved")).unwrap();
+        std::fs::write(claude.join("projects"), "").unwrap();
+        assert!(all(&mut files, Some(&claude), None, &none).is_empty());
+        std::fs::remove_file(claude.join("projects")).unwrap();
+        std::fs::rename(home.join("moved"), claude.join("projects")).unwrap();
         assert_eq!(all(&mut files, Some(&claude), None, &none).len(), 1);
-        lock(&claude.join("projects"), 0o755);
         // Gone for good: let go.
         std::fs::remove_dir_all(claude.join("projects")).unwrap();
         assert!(all(&mut files, Some(&claude), None, &none).is_empty());
@@ -581,7 +609,7 @@ mod tests {
         )
         .unwrap();
         std::os::unix::fs::symlink(&outside, projects.join("linked")).unwrap();
-        assert!(claude_files(&projects).is_empty());
+        assert!(claude_files(&projects, &mut Vec::new()).is_empty());
         let _ = std::fs::remove_dir_all(&home);
         let _ = std::fs::remove_dir_all(&outside);
     }

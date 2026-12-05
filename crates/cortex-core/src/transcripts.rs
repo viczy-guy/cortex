@@ -22,8 +22,22 @@ const MAX_PATH: usize = 1024;
 const MAX_ID: usize = 64;
 /// A time as the agents write it ("2026-12-05T10:00:00.000Z"), at most.
 const MAX_TIME: usize = 40;
-/// The name of an agent's own tag (`local-command-stdout`), at most.
-const MAX_TAG: usize = 64;
+/// The tags Claude Code puts in your turn: these, and the ones starting
+/// with [`OWN_FAMILIES`]. Not any lowercase name: `<my-widget>` is yours.
+const OWN_TAGS: &[&str] = &[
+    "bash-input",
+    "bash-stderr",
+    "bash-stdout",
+    "command-args",
+    "command-contents",
+    "command-message",
+    "command-name",
+    "system-reminder",
+    "task-notification",
+    "user-memory-input",
+    "user-prompt-submit-hook",
+];
+const OWN_FAMILIES: &[&str] = &["ide_", "local-command-"];
 /// The conversations listed, at most: the newest.
 pub const MAX_LISTED: usize = 1_000;
 
@@ -483,15 +497,18 @@ fn own_words(text: &str) -> Option<&str> {
     (!rest.is_empty()).then_some(rest)
 }
 
-/// The tag `text` opens with, when it is one of the agents' own: lowercase
-/// words joined by "-" or "_". HTML's (`<div>`, `<template>`) have neither.
+/// The tag `text` opens with, when it is one Claude Code puts in your turn.
 fn tag_of(text: &str) -> Option<&str> {
     let name = text.strip_prefix('<')?.split_once('>')?.0;
-    let own = name.len() <= MAX_TAG
-        && name.contains(['-', '_'])
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b == b'-' || b == b'_');
+    let own = OWN_TAGS.contains(&name)
+        || OWN_FAMILIES.iter().any(|family| {
+            name.strip_prefix(family).is_some_and(|rest| {
+                rest.len() <= 40
+                    && rest
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b == b'_' || b == b'-')
+            })
+        });
     own.then_some(name)
 }
 
@@ -814,12 +831,17 @@ mod tests {
             "<template>\n</template>",
             "<Cart total={1} />",
             "<my element>",
+            "<my-widget>Olá</my-widget>",
+            "<user-card>x</user-card>",
         ] {
             assert_eq!(own_words(pasted), Some(pasted), "{pasted}");
         }
         // Only its blocks, or one never closed: nothing written.
         for own in [
             "<command-name>/model</command-name>\n<command-args></command-args>",
+            "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
+            "<local-command-caveat>Caveat</local-command-caveat>",
+            "<ide_diagnostics>[]</ide_diagnostics>",
             "<local-command-stdout>",
             "   ",
         ] {

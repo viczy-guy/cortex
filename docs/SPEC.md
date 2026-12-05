@@ -467,9 +467,10 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   only while All is shown, at most every 15 s, on a thread of its own, and
   then only what was added to each file since: a file written anew (the 64
   bytes before where it was read no longer there) is read from its start;
-  one gone is let go; one that cannot be read for now, or a folder, stays as
-  it was. A last line never ended counts once it reads as whole JSON. Ferlo
-  never writes to them, and nothing read leaves the computer.
+  one gone (or its folder gone, or now a file) is let go; one that cannot be
+  read for now, or that is in a folder that cannot be, stays as it was. A
+  last line never ended counts once it reads as whole JSON. Ferlo never
+  writes to them, and nothing read leaves the computer.
 - A row: the agent, the title (your name for it, else the agent's, else
   its first message; "Untitled" with none), the folder, where it began
   (VS Code, App, Terminal, Island: one the island asked, while its request
@@ -478,8 +479,10 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   their output, or the blocks Claude Code puts in your turn: a command run,
   the file open in VS Code, a reminder), its helpers, the pull request it
   opened. One also in Now has its ring and Now's word for what it does.
-  The first message is the first words you wrote, past those blocks
-  (lowercase names joined by "-" or "_"; HTML pasted is yours).
+  The first message is the first words you wrote, past those blocks (the
+  tags Claude Code uses: `command-name`, `task-notification`,
+  `system-reminder`, `ide_…`, `local-command-…` and a few more; HTML or a
+  component pasted, `<div>` or `<my-widget>`, is yours).
 - **Search** in the title, the folder and the first message, lowercase and
   without accents, never the rest; filters by agent and by where it began
   (only the places some conversation began). Esc empties the search, then
