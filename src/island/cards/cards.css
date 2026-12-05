@@ -40,7 +40,7 @@
   padding: 12px;
   background: var(--surface-raised);
   border: 1px solid var(--surface-border);
-  /* Corners of 14 and a light line on top, as the cards of Settings (D2, #244). */
+  /* As the cards of Settings (D2, #244). */
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
 }

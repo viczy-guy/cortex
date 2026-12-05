@@ -157,7 +157,7 @@ pub const QUERY: &str = r#"query {
     issueCount
     nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt headRefName repository { nameWithOwner } author { login } additions deletions changedFiles
       latestReviews(last: 10) { nodes { state submittedAt author { login } } }
-      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 30) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } checkSuites(first: 10) { nodes { conclusion } } } } } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } checkSuites(first: 10) { nodes { conclusion } } } } } } }
   }
   reviews: search(query: "is:open is:pr review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
     issueCount
@@ -234,9 +234,12 @@ pub struct CheckRun {
 }
 
 /// Its checks by name, each once in its most urgent state, the failing first.
+/// None when the rollup failed and its failing check was not among those read:
+/// the rest alone would look green.
 fn check_runs(n: &Value) -> Vec<CheckRun> {
-    let Some(nodes) = n
-        .pointer("/commits/nodes/0/commit/statusCheckRollup/contexts/nodes")
+    let rollup = n.pointer("/commits/nodes/0/commit/statusCheckRollup");
+    let Some(nodes) = rollup
+        .and_then(|r| r.pointer("/contexts/nodes"))
         .and_then(Value::as_array)
     else {
         return Vec::new();
@@ -246,7 +249,8 @@ fn check_runs(n: &Value) -> Vec<CheckRun> {
         Checks::Pending => 1,
         _ => 2,
     };
-    let mut runs: Vec<CheckRun> = Vec::new();
+    // By the whole name: two long names alike in their first characters stay two.
+    let mut runs: Vec<(String, CheckRun)> = Vec::new();
     for node in nodes {
         let (name, state) = if node["__typename"] == "CheckRun" {
             let state = match (node["status"].as_str(), node["conclusion"].as_str()) {
@@ -274,42 +278,54 @@ fn check_runs(n: &Value) -> Vec<CheckRun> {
         let Some(name) = name.map(clean_line).filter(|n| !n.is_empty()) else {
             continue;
         };
-        let name = crate::session::truncate(&name, MAX_CHECK_NAME_CHARS);
-        match runs.iter_mut().find(|r| r.name == name) {
-            Some(run) if urgency(&state) < urgency(&run.state) => run.state = state,
+        match runs.iter_mut().find(|(whole, _)| *whole == name) {
+            Some((_, run)) if urgency(&state) < urgency(&run.state) => run.state = state,
             Some(_) => {}
-            None => runs.push(CheckRun { name, state }),
+            None => {
+                let shown = crate::session::truncate(&name, MAX_CHECK_NAME_CHARS);
+                runs.push((name, CheckRun { name: shown, state }));
+            }
         }
     }
+    let failed = matches!(
+        rollup.and_then(|r| r["state"].as_str()),
+        Some("FAILURE" | "ERROR")
+    );
+    if failed && !runs.iter().any(|(_, r)| r.state == Checks::Failing) {
+        return Vec::new();
+    }
+    let mut runs: Vec<CheckRun> = runs.into_iter().map(|(_, run)| run).collect();
     runs.sort_by_key(|r| urgency(&r.state));
     runs.truncate(MAX_CHECK_RUNS);
     runs
 }
 
-/// Who approved it as their latest review, and when the last of them did.
+/// Who approved it as their latest review, the newest first, and when that
+/// newest did: the first named is the one the time is about.
 fn approvals(n: &Value) -> (Vec<String>, Option<String>) {
-    let mut by: Vec<String> = Vec::new();
-    let mut at: Option<String> = None;
-    for review in n
+    let mut approved: Vec<(&str, Option<&str>)> = n
         .pointer("/latestReviews/nodes")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-    {
-        if review["state"] != "APPROVED" {
-            continue;
-        }
-        let Some(login) = review["author"]["login"]
-            .as_str()
-            .filter(|s| !s.is_empty() && s.chars().count() <= MAX_LOGIN_CHARS)
-        else {
-            continue;
-        };
-        if let Some(when) = review["submittedAt"].as_str().filter(|t| t.len() <= 25) {
-            if at.as_deref().is_none_or(|last| when > last) {
-                at = Some(when.to_owned());
-            }
-        }
+        .filter(|review| review["state"] == "APPROVED")
+        .filter_map(|review| {
+            let login = review["author"]["login"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.chars().count() <= MAX_LOGIN_CHARS)?;
+            Some((
+                login,
+                review["submittedAt"].as_str().filter(|t| t.len() <= 25),
+            ))
+        })
+        .collect();
+    // ISO 8601 sorts as text; one without a time goes last.
+    approved.sort_by(|a, b| b.1.cmp(&a.1));
+    let at = approved
+        .first()
+        .and_then(|(_, when)| when.map(str::to_owned));
+    let mut by: Vec<String> = Vec::new();
+    for (login, _) in approved {
         if !by.iter().any(|b| b == login) && by.len() < MAX_APPROVERS {
             by.push(login.to_owned());
         }
@@ -888,7 +904,7 @@ mod tests {
             json!({"__typename": "CheckRun", "name": "build\u{7}", "status": "COMPLETED", "conclusion": "FAILURE"}),
             json!({"__typename": "CheckRun", "name": "tests", "status": "IN_PROGRESS", "conclusion": null}),
             json!({"__typename": "StatusContext", "context": "atlantis/plan", "state": "ERROR"}),
-            // The same name twice (a rerun): once, in its most urgent state.
+            // The same name twice (two workflows' jobs): once, in its most urgent state.
             json!({"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "TIMED_OUT"}),
             // Nothing to tell: left out.
             json!({"__typename": "CheckRun", "name": "stale", "status": "COMPLETED", "conclusion": "STALE"}),
@@ -928,7 +944,8 @@ mod tests {
         assert!(runs[4..]
             .iter()
             .all(|(_, state)| **state == Checks::Passing));
-        assert_eq!(p.approved_by, ["ana", "bruno", "carla"]);
+        // The newest first: the time is the first one's.
+        assert_eq!(p.approved_by, ["bruno", "ana", "carla"]);
         assert_eq!(p.approved_at.as_deref(), Some("2026-12-05T11:00:00Z"));
 
         // Without them (a review request, an older answer): zero and empty, left out of the JSON.
@@ -939,14 +956,24 @@ mod tests {
         let json = serde_json::to_value(p).unwrap();
         assert!(json.get("check_runs").is_none() && json.get("approved_by").is_none());
         assert_eq!(json["additions"], 0);
+        // Long names are cut when shown, not when told apart.
         let long = "x".repeat(200);
         let mut n = node();
-        n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = json!({"nodes": [{"__typename": "StatusContext", "context": long, "state": "FAILURE"}]});
+        n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = json!({"nodes": [
+            {"__typename": "StatusContext", "context": format!("{long}a"), "state": "FAILURE"},
+            {"__typename": "StatusContext", "context": format!("{long}b"), "state": "SUCCESS"},
+        ]});
         let s = parse_summary(&response(vec![n]).to_string(), 0).unwrap();
-        assert_eq!(
-            s.mine[0].check_runs[0].name.chars().count(),
-            MAX_CHECK_NAME_CHARS + 1
-        );
+        let runs = &s.mine[0].check_runs;
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].name.chars().count(), MAX_CHECK_NAME_CHARS + 1);
+        // Failed, without its failing check among those read: none, rather than all green.
+        let mut n = node();
+        n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = json!({"nodes": [
+            {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ]});
+        let s = parse_summary(&response(vec![n]).to_string(), 0).unwrap();
+        assert!(s.mine[0].check_runs.is_empty());
     }
     #[test]
     fn checks_and_review_decisions_map_all_known_states() {

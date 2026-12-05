@@ -402,10 +402,14 @@ function reviewPulls(): Map<string, PullRequest> {
   return pulls;
 }
 
-/** A pull request of any account shown, by its address: a box's size, checks and approvers (#255). */
-function pullByUrl(url: string): PullRequest | undefined {
+/**
+ * A pull request of any account shown, by its address: a box's size, checks
+ * and approvers (#255). A review's from the reviews asked: another account
+ * shown may have it as its own, without who asked.
+ */
+function pullByUrl(url: string, review: boolean): PullRequest | undefined {
   for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
-    const pull = summary.mine.find((p) => p.url === url) ?? summary.review_requests.find((p) => p.url === url);
+    const pull = (review ? summary.review_requests : summary.mine).find((p) => p.url === url);
     if (pull) return pull;
   }
   return undefined;
@@ -1110,7 +1114,7 @@ function render(): void {
   // The notice whose phrase was on screen comes into view (#255).
   if (scrollToLit) {
     scrollToLit = false;
-    root.querySelector(".box--lit")?.scrollIntoView({ block: "nearest" });
+    (root.querySelector(".box-deck-row--lit") ?? root.querySelector(".box--lit"))?.scrollIntoView({ block: "nearest" });
   }
   // A card just picked (the sign, a notice) comes into view.
   if (scrollToFocus) {

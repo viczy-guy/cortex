@@ -56,14 +56,31 @@ pub struct FileChange {
     pub removed: usize,
 }
 
+/// What a request took, written as its agent stops (#255): "4 min · 3 files · +40 −12".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Receipt {
+    /// When it stopped, and how long after its prompt.
+    pub at_ms: u64,
+    pub took_ms: u64,
+    pub files: usize,
+    pub added: usize,
+    pub removed: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Session {
     pub key: SessionKey,
     pub state: SessionState,
     pub prompt: Option<String>,
     /// When the prompt came: what the agent did since is its receipt (#255).
+    #[serde(skip)]
     pub prompt_at_ms: Option<u64>,
+    /// What it runs in this turn; at a failure, the last step before it.
     pub current: Option<String>,
+    /// What its last notification said: the question it waits on (#255).
+    pub notification: Option<String>,
+    /// Its last request's, once it stopped.
+    pub receipt: Option<Receipt>,
     pub ticker: VecDeque<Step>,
     /// The files changed since the prompt.
     pub changes: Vec<FileChange>,
@@ -82,6 +99,8 @@ impl Session {
             prompt: None,
             prompt_at_ms: None,
             current: None,
+            notification: None,
+            receipt: None,
             ticker: VecDeque::new(),
             changes: Vec::new(),
             cwd: None,
@@ -99,6 +118,16 @@ impl Session {
             at_ms: now_ms,
             label: label.into(),
         });
+    }
+
+    fn receipt(&self, now_ms: u64) -> Receipt {
+        Receipt {
+            at_ms: now_ms,
+            took_ms: now_ms.saturating_sub(self.prompt_at_ms.unwrap_or(self.started_at_ms)),
+            files: self.changes.len(),
+            added: self.changes.iter().map(|c| c.added).sum(),
+            removed: self.changes.iter().map(|c| c.removed).sum(),
+        }
     }
 
     fn record_change(&mut self, path: String, stat: DiffStat) {
@@ -171,6 +200,8 @@ impl SessionBoard {
                 // A new request, a new receipt: "4 min · 3 files · +40 −12" counts from here.
                 session.prompt_at_ms = Some(now_ms);
                 session.changes.clear();
+                session.receipt = None;
+                session.current = None;
                 if let Some(p) = &ev.prompt {
                     session.push_step(now_ms, truncate(p, 120));
                 }
@@ -197,13 +228,15 @@ impl SessionBoard {
             }
             EventKind::Notification => {
                 session.state = SessionState::WaitingInput;
-                if let Some(m) = &ev.message {
-                    session.push_step(now_ms, truncate(m, 120));
+                session.notification = ev.message.as_deref().map(|m| truncate(m, 120));
+                if let Some(m) = session.notification.clone() {
+                    session.push_step(now_ms, m);
                 }
             }
             EventKind::Stop => {
                 session.state = SessionState::Finished;
                 session.current = None;
+                session.receipt = Some(session.receipt(now_ms));
             }
             EventKind::StopFailure => {
                 session.state = SessionState::Error;
@@ -405,6 +438,67 @@ mod tests {
         assert!(s.changes.is_empty());
         board.apply(&ev(edit), 6);
         assert_eq!(board.snapshot()[0].changes.len(), 1);
+        board.apply(&ev(r#"{"hook_event_name":"Stop","session_id":"s1"}"#), 65);
+        let done = Receipt {
+            at_ms: 65,
+            took_ms: 60,
+            files: 1,
+            added: 2,
+            removed: 0,
+        };
+        assert_eq!(board.snapshot()[0].receipt, Some(done.clone()));
+        // What comes after it stopped does not stretch it; a new prompt clears it.
+        board.apply(
+            &ev(r#"{"hook_event_name":"SubagentStop","session_id":"s1"}"#),
+            90,
+        );
+        assert_eq!(board.snapshot()[0].receipt, Some(done));
+        board.apply(
+            &ev(r#"{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"more"}"#),
+            95,
+        );
+        assert_eq!(board.snapshot()[0].receipt, None);
+    }
+
+    #[test]
+    fn a_wait_keeps_its_notification_and_a_failure_its_last_step() {
+        let mut board = SessionBoard::new();
+        let prompt = r#"{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"go"}"#;
+        board.apply(
+            &ev(r#"{"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"Bash","tool_input":{"command":"npm test"}}"#),
+            1,
+        );
+        // A new turn does not run the last one's step.
+        board.apply(&ev(prompt), 2);
+        assert_eq!(board.snapshot()[0].current, None);
+        board.apply(
+            &ev(r#"{"hook_event_name":"Notification","session_id":"s1"}"#),
+            3,
+        );
+        assert_eq!(board.snapshot()[0].notification, None);
+        board.apply(
+            &ev(r#"{"hook_event_name":"Notification","session_id":"s1","message":"May I delete dist/?"}"#),
+            4,
+        );
+        assert_eq!(
+            board.snapshot()[0].notification.as_deref(),
+            Some("May I delete dist/?")
+        );
+        board.apply(
+            &ev(r#"{"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"Bash","tool_input":{"command":"terraform init"}}"#),
+            5,
+        );
+        board.apply(
+            &ev(r#"{"hook_event_name":"SubagentStop","session_id":"s1"}"#),
+            6,
+        );
+        board.apply(
+            &ev(r#"{"hook_event_name":"StopFailure","session_id":"s1","error":"overloaded"}"#),
+            7,
+        );
+        let s = board.snapshot()[0];
+        assert_eq!(s.state, SessionState::Error);
+        assert_eq!(s.current.as_deref(), Some("$ terraform init"));
     }
 
     #[test]

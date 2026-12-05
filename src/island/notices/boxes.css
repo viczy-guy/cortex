@@ -247,7 +247,8 @@
 .box-deck-rows { display: flex; flex-direction: column; }
 .box-deck-row {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) auto 64px;
+  /* A long login is cut, not the title. */
+  grid-template-columns: 48px minmax(0, 1fr) fit-content(96px) 64px;
   align-items: baseline;
   gap: 8px;
   width: 100%;
@@ -261,6 +262,7 @@
   cursor: pointer;
 }
 .box-deck-row:hover { background: var(--fill-hover); }
+.box-deck-row--lit { background: color-mix(in srgb, var(--ring) 12%, transparent); }
 .box-deck-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .box-deck-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .box-deck-num { color: var(--text); font: 600 var(--text-xs) var(--font-mono); }

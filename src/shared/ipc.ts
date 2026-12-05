@@ -38,16 +38,29 @@ export interface SessionView {
   key: SessionKey;
   state: SessionState;
   prompt: string | null;
+  /** What it runs in this turn; at a failure, the last step before it. */
   current: string | null;
   ticker: Step[];
   changes: FileChange[];
   cwd: string | null;
   started_at_ms: number;
   last_event_ms: number;
-  /** When its last prompt came: what `changes` count from (#255). */
-  prompt_at_ms: number | null;
+  /** What its last notification said: the question it waits on (#255). */
+  notification: string | null;
+  /** Its last request's, once it stopped. */
+  receipt: Receipt | null;
   /** Asked from the island (ADR 0006): the request it runs for. */
   request: string | null;
+}
+
+/** What a request took, written as its agent stops (#255): "4 min · 3 files · +40 −12". */
+export interface Receipt {
+  /** When it stopped, and how long after its prompt. */
+  at_ms: number;
+  took_ms: number;
+  files: number;
+  added: number;
+  removed: number;
 }
 
 export interface QuestionOption {

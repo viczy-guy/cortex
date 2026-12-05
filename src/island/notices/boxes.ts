@@ -7,10 +7,10 @@
 
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
-import type { Checks, GithubNotice, PullRequest, SessionView } from "../../shared/ipc";
+import type { Checks, GithubNotice, PullRequest, Receipt, SessionView } from "../../shared/ipc";
 import { agentIcon, agentName, atlantisIcon, prIcon } from "../notch";
 import { appliedLine, envTags, planChips, planCounts, sentence } from "../atlantis/plans";
-import { isReview, waited } from "../github/reviews";
+import { isReview, longestFirst, waited } from "../github/reviews";
 import type { ViewNotice } from "./notices";
 
 export interface BoxActions {
@@ -20,7 +20,7 @@ export interface BoxActions {
   /** An Atlantis box's button: its pull request's card (#173). */
   plan: (notice: ViewNotice) => void;
   /** A pull request GitHub sent, by its address: its size, its checks and who approved it. */
-  pull: (url: string) => PullRequest | undefined;
+  pull: (url: string, review: boolean) => PullRequest | undefined;
 }
 
 /**
@@ -51,10 +51,14 @@ function head(sign: Element, say: string, where: string, ago: string): HTMLEleme
   line.append(sign, el("b", undefined, say));
   if (where) line.append(el("span", "box-where", where));
   if (ago) line.append(el("time", "box-ago", ago));
+  // The whole phrase where it is cut, and the name its buttons carry.
+  line.title = where ? `${say} · ${where}` : say;
   return line;
 }
 
-function buttons(...nodes: HTMLElement[]): HTMLElement {
+/** A box's buttons, each named with its top line: several boxes have one alike, a screen reader still tells which. */
+function buttons(top: HTMLElement, ...nodes: HTMLElement[]): HTMLElement {
+  for (const node of nodes) node.setAttribute("aria-label", `${node.textContent ?? ""} · ${top.title}`);
   const row = el("div", "box-buttons");
   row.append(...nodes);
   return row;
@@ -77,26 +81,22 @@ function agentBox(notice: ViewNotice, session: SessionView, actions: BoxActions)
   const agent = session.key.agent;
   const says = AGENT_SAYS[session.state];
   const folder = session.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
-  const parts = [head(agentIcon(agent), says ? t(says, agentName(agent)) : notice.say, folder, agoMs(session.last_event_ms))];
-  const last = session.ticker.at(-1)?.label;
-  if (session.state === "finished") parts.push(receipt(session));
-  else if (session.state === "waiting_input" && last) parts.push(el("div", "box-ask", last));
-  else if (session.state === "error" && last) parts.push(errorLine(fromRust(last)));
-  parts.push(buttons(button("btn-neutral", t("away.dismiss"), () => actions.act(notice))));
+  const done = session.state === "finished" ? session.receipt : null;
+  const top = head(agentIcon(agent), says ? t(says, agentName(agent)) : notice.say, folder, agoMs(done?.at_ms ?? session.last_event_ms));
+  const parts = [top];
+  if (done) parts.push(receipt(session.prompt, done));
+  else if (session.state === "waiting_input" && session.notification) parts.push(el("div", "box-ask", session.notification));
+  else if (session.state === "error" && session.current) parts.push(errorLine(fromRust(session.current)));
+  parts.push(buttons(top, button("btn-neutral", t("away.dismiss"), () => actions.act(notice))));
   return parts;
 }
 
 /** What was asked, in quotes, and what it took: "4 min · 3 files · +40 −12". */
-function receipt(session: SessionView): HTMLElement {
+function receipt(prompt: string | null, done: Receipt): HTMLElement {
   const node = el("div", "box-receipt");
-  if (session.prompt) node.append(el("q", undefined, session.prompt));
-  const took = Math.max(0, session.last_event_ms - (session.prompt_at_ms ?? session.started_at_ms));
-  const stats = el("div", "box-stats", t("box.took", Math.floor(took / 60_000)));
-  if (session.changes.length > 0) {
-    const added = session.changes.reduce((n, change) => n + change.added, 0);
-    const removed = session.changes.reduce((n, change) => n + change.removed, 0);
-    stats.append(` · ${t("box.files", session.changes.length)} · `, ...size(added, removed));
-  }
+  if (prompt) node.append(el("q", undefined, prompt));
+  const stats = el("div", "box-stats", t("box.took", Math.floor(done.took_ms / 60_000)));
+  if (done.files > 0) stats.append(` · ${t("box.files", done.files)} · `, ...size(done.added, done.removed));
   node.append(stats);
   return node;
 }
@@ -112,13 +112,16 @@ function errorLine(text: string): HTMLElement {
 
 /** GitHub's and Atlantis's: the pull request's ticket, the approval, the checks, the plan's numbers. */
 function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions): HTMLElement[] {
-  const pull = actions.pull(github.url);
-  const open = (label: "box.open" | "box.seeError"): HTMLElement => buttons(button("btn-neutral", t(label), () => actions.act(notice)));
+  const pull = actions.pull(github.url, github.kind === "review");
+  const open = (label: "box.open" | "box.seeError"): HTMLElement => button("btn-neutral", t(label), () => actions.act(notice));
   switch (github.kind) {
     case "review": {
-      const who = pull?.requested_by ?? pull?.author;
-      const say = pull && who ? t("box.review", who) : notice.say;
-      return [head(prIcon(), say, pull ? where(pull) : notice.detail, waited(pull?.requested_at)), ticket(github, pull, notice), open("box.open")];
+      // Only who asked asks; GitHub may not say who (a team's request).
+      const say = pull?.requested_by ? t("box.review", pull.requested_by) : notice.say;
+      const top = head(prIcon(), say, pull ? where(pull) : notice.detail, waited(pull?.requested_at));
+      // Its Atlantis plan has its card (#173), as the chips on its line had.
+      const plan = notice.plan ? [button("btn-neutral", t("box.seePlan"), () => actions.plan(notice))] : [];
+      return [top, ticket(github, pull, notice), buttons(top, ...plan, open("box.open"))];
     }
     case "approved": {
       const by = pull?.approved_by ?? [];
@@ -129,15 +132,19 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       if (by.length > 0) words.append(el("div", "box-by", t("box.approvedBy", by.join(", "))));
       const cel = el("div", "box-cel");
       cel.append(el("span", "box-disc", "✓"), words);
-      return [head(prIcon(), say, notice.detail, waited(pull?.approved_at)), cel, open("box.open")];
+      const top = head(prIcon(), say, notice.detail, waited(pull?.approved_at));
+      return [top, cel, buttons(top, open("box.open"))];
     }
     case "failed": {
-      const parts = [head(prIcon(), t("box.prFailed", github.number), notice.detail, "")];
+      const top = head(prIcon(), t("box.prFailed", github.number), pull ? where(pull) : notice.detail, "");
+      const parts = [top];
       if (pull?.check_runs) parts.push(checkChips(pull.check_runs));
-      return [...parts, open("box.seeError")];
+      return [...parts, buttons(top, open("box.seeError"))];
     }
-    case "action":
-      return [head(prIcon(), notice.say, notice.detail, ""), open("box.seeError")];
+    case "action": {
+      const top = head(prIcon(), notice.say, notice.detail, "");
+      return [top, buttons(top, open("box.seeError"))];
+    }
     default:
       return atlantisBox(notice, github.kind, actions);
   }
@@ -191,7 +198,8 @@ function checkChips(runs: NonNullable<PullRequest["check_runs"]>): HTMLElement {
 function atlantisBox(notice: ViewNotice, kind: GithubNotice["kind"], actions: BoxActions): HTMLElement[] {
   const plan = notice.plan;
   const planned = kind === "plan_ready" || kind === "plan_destroys" || kind === "plan_failed";
-  const parts = [head(atlantisIcon(), notice.say, notice.detail, plan && planned ? waited(plan.planned_at) : "")];
+  const top = head(atlantisIcon(), notice.say, notice.detail, plan && planned ? waited(plan.planned_at) : "");
+  const parts = [top];
   if (plan && (kind === "plan_ready" || kind === "plan_destroys")) {
     const numbers = el("div", "box-plan");
     numbers.append(planCounts(plan), envTags(plan));
@@ -199,16 +207,14 @@ function atlantisBox(notice: ViewNotice, kind: GithubNotice["kind"], actions: Bo
   } else if (plan && kind === "applied") parts.push(appliedLine(plan));
   else if (plan && (kind === "plan_failed" || kind === "apply_failed")) parts.push(errorLine(sentence(plan)));
   const label = kind === "plan_failed" || kind === "apply_failed" ? "box.seeError" : kind === "applied" ? "box.see" : "box.seePlan";
-  parts.push(buttons(button("btn-neutral", t(label), () => actions.plan(notice))));
+  parts.push(buttons(top, button("btn-neutral", t(label), () => actions.plan(notice))));
   return parts;
 }
 
 /** A conversation's (#225): its agent, the phrase and where; the button opens it. */
 function plainBox(notice: ViewNotice, actions: BoxActions): HTMLElement[] {
-  return [
-    head(notice.agent ? agentIcon(notice.agent) : el("span", `notice-dot tone-${notice.tone}`), notice.say, notice.detail, ""),
-    buttons(button("btn-neutral", t(notice.tone === "red" ? "box.seeError" : "box.see"), () => actions.act(notice))),
-  ];
+  const top = head(notice.agent ? agentIcon(notice.agent) : el("span", `notice-dot tone-${notice.tone}`), notice.say, notice.detail, "");
+  return [top, buttons(top, button("btn-neutral", t(notice.tone === "red" ? "box.seeError" : "box.see"), () => actions.act(notice)))];
 }
 
 /**
@@ -219,19 +225,20 @@ function plainBox(notice: ViewNotice, actions: BoxActions): HTMLElement[] {
 function deck(reviews: ViewNotice[], actions: BoxActions, lit: ReadonlySet<string>): HTMLElement {
   const pulls = new Map<string, PullRequest>();
   for (const notice of reviews) {
-    const pull = notice.url ? actions.pull(notice.url) : undefined;
+    const pull = notice.url ? actions.pull(notice.url, true) : undefined;
     if (pull) pulls.set(pull.url, pull);
   }
-  const asked = (notice: ViewNotice): string => pulls.get(notice.url ?? "")?.requested_at ?? "";
-  // Unknown times go last; ISO times sort as text.
-  const order = [...reviews].sort((a, b) => Number(!asked(a)) - Number(!asked(b)) || asked(a).localeCompare(asked(b)));
+  const asked = (notice: ViewNotice): string | undefined => pulls.get(notice.url ?? "")?.requested_at;
+  const order = [...reviews].sort((a, b) => longestFirst(asked(a), asked(b)));
   const node = el("article", `box box-deck tone-blue${reviews.some((n) => lit.has(n.key)) ? " box--lit" : ""}`);
   const rows = el("div", "box-deck-rows");
+  const named = (notice: ViewNotice): string => `#${notice.github?.number ?? ""} ${pulls.get(notice.url ?? "")?.title ?? notice.github?.title ?? ""}`;
   for (const notice of order) {
     const pull = pulls.get(notice.url ?? "");
-    const row = el("button", "box-deck-row");
+    // The one whose phrase was on screen: the island scrolls to it.
+    const row = el("button", `box-deck-row${lit.has(notice.key) ? " box-deck-row--lit" : ""}`);
     row.type = "button";
-    row.title = t("rows.open", `#${notice.github?.number ?? ""} ${pull?.title ?? notice.github?.title ?? ""}`);
+    row.title = t("rows.open", named(notice));
     row.append(
       el("span", "box-deck-num", `#${notice.github?.number ?? ""}`),
       el("span", "box-deck-title", pull?.title ?? notice.github?.title ?? ""),
@@ -246,7 +253,13 @@ function deck(reviews: ViewNotice[], actions: BoxActions, lit: ReadonlySet<strin
   }
   const newest = order.map(asked).filter(Boolean).at(-1);
   const [first] = order;
-  node.append(head(prIcon(), t("box.reviews", reviews.length), "", waited(newest)), rows);
-  if (first) node.append(buttons(button("btn-text", `${t("box.reviewFirst")} ›`, () => actions.act(first))));
+  const top = head(prIcon(), t("box.reviews", reviews.length), "", waited(newest));
+  node.append(top, rows);
+  if (first) {
+    const go = button("btn-text", `${t("box.reviewFirst")} ›`, () => actions.act(first));
+    const row = buttons(top, go);
+    go.setAttribute("aria-label", `${t("box.reviewFirst")} · ${named(first)}`);
+    node.append(row);
+  }
   return node;
 }
