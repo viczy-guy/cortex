@@ -562,12 +562,16 @@ mod tests {
         let broken = prefs_from_json(
             r#"{"version":1,"github":true,"sound_family":"brass","sound_for":"some","quiet_hours":"yes"}"#,
         );
+        // A broken pick is the factory one; the rest is kept.
+        assert!(broken.github);
         assert_eq!(broken.sound_family, None);
         assert_eq!(broken.sound_for, None);
         assert_eq!(broken.quiet_hours, None);
         for volume in ["101", "256", "-1", "50.5", r#""80""#] {
             let json = format!(r#"{{"version":1,"github":true,"sound_volume":{volume}}}"#);
-            assert_eq!(prefs_from_json(&json).sound_volume, None, "{volume}");
+            let p = prefs_from_json(&json);
+            assert!(p.github, "{volume}");
+            assert_eq!(p.sound_volume, None, "{volume}");
         }
         assert!(!is_sound_family("Glass"));
         assert!(!is_sound_scope("All"));

@@ -49,7 +49,7 @@ import {
 import type { Mascot } from "../shared/mascots";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
-import { playSound, setSoundPrefs } from "../shared/sounds";
+import { hears, playSound, setSoundPrefs } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
@@ -384,7 +384,7 @@ function updateTone(): void {
     if (soundReady && ring !== "gray") {
       const rang = playSound(ring);
       // Under a louder sound, a moment later: a new review always rings (#179).
-      if (review && (!rang || ring !== "blue")) window.setTimeout(() => !away && playSound("blue"), 2500);
+      if (review && (!rang || ring !== "blue") && hears("blue")) window.setTimeout(() => !away && playSound("blue"), 2500);
     } else if (tic) playSound("join");
   }
   const stand = activeNotices();
@@ -482,7 +482,7 @@ function showsSummary(): boolean {
 
 /** The summary's soft sound; under a louder one it waits for that one to end. */
 function ringSummary(): void {
-  if (playSound("pink")) return;
+  if (!hears("pink") || playSound("pink")) return;
   window.setTimeout(() => {
     if (!away && !arrivals.saying && showsSummary() && isHidden()) playSound("pink");
   }, 2500);

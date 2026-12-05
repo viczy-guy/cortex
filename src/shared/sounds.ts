@@ -68,7 +68,7 @@ const SCREENS: Record<Exclude<SoundKind, Tone | Effect>, Figure> = {
 // The notices' notes before #259, each played once in "C": "Alerta", three
 // notes up; "Toque", two, softer, a request (#131); "Batida", three low and
 // a high one; "Sirene"; "Suave", a welcome back rather than a call (#157);
-// and "Onda", up with an echo, for Atlantis's turquoise (#173).
+// and, new, "Onda", four notes up, for Atlantis's turquoise (#173).
 const ALERTA: Note[] = [[587, 0, 0.16, "triangle", 0.32], [740, 0.16, 0.16, "triangle", 0.32], [988, 0.32, 0.34, "triangle", 0.32]];
 const TOQUE: Note[] = [[659, 0, 0.22, "sine", 0.28], [988, 0.2, 0.5, "sine", 0.28]];
 const BATIDA: Note[] = [[196, 0, 0.12, "triangle", 0.5], [196, 0.16, 0.12, "triangle", 0.5], [196, 0.32, 0.12, "triangle", 0.5], [1319, 0.5, 0.35, "sine", 0.22]];
@@ -82,11 +82,11 @@ const glass = (f: number, at: number, d: number, v: number): Note[] => [[f, at, 
 const mallet = (f: number, at: number, v: number, d = 0.18): Note[] => [[f, at, d, "triangle", v, 0.004], [f * 4, at, 0.04, "sine", v * 0.12, 0.002]];
 
 /**
- * The families picked in Settings (#259): one timbre for every color, the
- * melody says what happened, each sound once and under 1 s. Green goes up;
- * turquoise up with an echo; blue knocks; amber asks (down a little, then
- * up); red goes down, low; pink, two soft touches; one more in a group, a
- * quiet "tic".
+ * The families picked in Settings (#259), each sound once and under 1 s. In
+ * glass and wood one timbre carries every color and the melody says what
+ * happened: green goes up; turquoise up with an echo; blue knocks; amber
+ * asks (down a little, then up); red goes down, low; pink, two soft
+ * touches. In all three, one more in a group is a quiet "tic".
  */
 export const FAMILIES: Record<SoundFamily, Record<Tone, Note[]>> = {
   // "A · Vidro": it sounds and fades; the calmest.
@@ -161,6 +161,9 @@ export function heard(kind: SoundKind, picked: SoundPrefs, hour: number): boolea
   return picked.sound_for === "all" || (picked.sound_for === "needs" && (kind === "amber" || kind === "red"));
 }
 
+/** Whether `kind` is heard now, as the prefs stand: a sound muted now is not tried again later. */
+export const hears = (kind: SoundKind): boolean => prefs.sound_volume > 0 && heard(kind, prefs, new Date().getHours());
+
 let active: { context: AudioContext; rank: number; timer?: number } | undefined;
 
 /** Cut what is playing: the opening, skipped by a click. */
@@ -187,7 +190,7 @@ function stop(): void {
  * urgent or more is playing, or there is no audio.
  */
 export function playSound(kind: SoundKind, force = false): boolean {
-  if ((!force && !heard(kind, prefs, new Date().getHours())) || prefs.sound_volume <= 0) return false;
+  if (force ? prefs.sound_volume <= 0 : !hears(kind)) return false;
   const { rank, notes, cutoff } = isTone(kind) ? { rank: RANK[kind], notes: FAMILIES[prefs.sound_family][kind] } : isEffect(kind) ? { rank: -1, notes: EFFECTS[kind] } : SCREENS[kind];
   // The mascot's sounds rank below every notice; one of them replaces another.
   if (!force && active && active.rank >= rank && !(rank < 0 && active.rank < 0)) return false;

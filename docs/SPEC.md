@@ -241,8 +241,8 @@ are doing.
   are kept; a card still opens the island, silently. Coming back with
   something kept, the folded island turns light pink with "While you were
   away", a count per color, **See all** (the list of notices; the pink goes)
-  and **Dismiss** (everything seen, as a click on the island), and plays the
-  soft "Suave" once. A waiting card comes first (its sound rings once on
+  and **Dismiss** (everything seen, as a click on the island), and plays its
+  soft pink sound once (with "Play a sound for: what needs me", none; #259). A waiting card comes first (its sound rings once on
   coming back), the summary after it. A click on the pink island is See all.
   A notice that comes after is a normal one, phrase and sound, and stays out
   of the summary; leaving again before a click adds to it; a notice clicked
@@ -280,10 +280,11 @@ new GitHub notice, in its color. The family is picked in Settings → Notices
 **B · Wood** (short strokes, like a marimba, the shortest) or **C · Today,
 once**, the factory one: the notes from before, each once ("Alerta" for
 green, "Toque" for blue, "Batida" for amber, "Sirene" twice for red,
-"Suave" for pink, "Onda" for turquoise). In every family the melody says
-what happened: green goes up, turquoise up with an echo, blue knocks,
-amber asks (down a little, then up), red goes down, low, pink is two soft
-touches, and one more joining a group (#258) is a quiet "tic". If several
+"Suave" for pink), and a new one, "Onda", four notes up, for turquoise. In
+Glass and Wood one timbre carries every color and the melody says what
+happened: green goes up, turquoise up with an echo, blue knocks, amber asks
+(down a little, then up), red goes down, low, pink is two soft touches. In
+all three, one more joining a group (#258) is a quiet "tic". If several
 come together, the most urgent plays; a lower one arriving while a higher
 one plays is not played. Coming back to a pink summary plays its sound
 once, under any other sound.
@@ -298,7 +299,8 @@ the family picked, whatever the switches. The mascot's reactions to a
 click (#254) have sounds of their own, short and low: happy, a "pip" going
 up; dizzy, "uóóim", down and trembling; angry, "hmpf", two low notes;
 startled, a "pop". They play only with "Play a sound for: everything",
-follow the volume and the quiet hours, and never over a notice's sound.
+follow the volume and the quiet hours, and, on the island, never over a
+notice's sound.
 
 ## Opening screen
 

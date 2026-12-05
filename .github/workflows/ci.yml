@@ -53,9 +53,8 @@ jobs:
       - name: Frontend — install, lint, typecheck, build
         run: |
           npm ci
-          npm run lint
+          npm run check
           npm run build
-          node scripts/check-news.mjs
 
       - name: Rust — format
         run: cargo fmt --all -- --check

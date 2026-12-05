@@ -35,12 +35,12 @@ export function noticesPage(page: HTMLElement): void {
   volume.step = "5";
   volume.setAttribute("aria-label", t("notices.volume"));
   const volumeValue = el("span", "volume-value");
-  const level = (): number => Number(volume.value);
-  volume.addEventListener("input", () => setText(volumeValue, `${level()}%`));
+  volume.addEventListener("input", () => setText(volumeValue, `${volume.value}%`));
   volume.addEventListener("change", () => {
-    if (S.island) setSoundPrefs({ ...S.island, sound_volume: level() });
+    const level = Number(volume.value);
+    if (S.island) setSoundPrefs({ ...S.island, sound_volume: level });
     playSound("green", true);
-    void apply(() => api.islandSetSoundVolume(level()), howError, draw);
+    void apply(() => api.islandSetSoundVolume(level), howError, draw);
   });
   const how = section(t("notices.how"));
   how.append(group(stackRow(el("div", "row-title", t("notices.family")), families.el, el("p", "choice-about", t("notices.familyAbout"))), row(t("notices.volume"), t("notices.volumeNote"), volume, volumeValue).root, howError));
