@@ -97,6 +97,8 @@
 .choice:disabled { cursor: default; opacity: 0.6; }
 .choice .preview { display: grid; place-items: center; height: 74px; overflow: hidden; border-radius: 7px; background: var(--bg-window); }
 .choice b { padding: 0 2px; font-size: var(--text-sm); font-weight: 600; }
+/* Without a preview, the name keeps clear of the check. */
+.choice > b:first-child { padding-right: 24px; }
 .choice small { margin-top: -4px; padding: 0 2px; color: var(--text-2); font-size: var(--text-xs); line-height: 1.4; }
 .choice-about { margin-top: 12px; color: var(--text-2); font-size: var(--text-sm); line-height: 1.5; }
 .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

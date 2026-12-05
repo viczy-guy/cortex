@@ -49,7 +49,7 @@ import {
 import type { Mascot } from "../shared/mascots";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
-import { playSound } from "../shared/sounds";
+import { hears, playSound, setSoundPrefs } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
@@ -94,7 +94,6 @@ let position: IslandPosition = "top";
 /** It can be dragged along its edge (#184); Rust says where. */
 let draggable = true;
 let cutout: IslandCutout | null = null;
-let sound = true;
 let soundReady = false;
 /** `null` until Rust answers; the "Connect" chip shows only on a definite `false`. */
 let hooksInstalled: boolean | null = null;
@@ -326,7 +325,8 @@ function freshGithubNotices(): ViewNotice[] {
 
 /**
  * What came, and the island's color (#258). Each notice that came takes its
- * place in line, alike ones joining; one sound for those that do not join.
+ * place in line, alike ones joining; one sound for those that do not join,
+ * else a quiet "tic" for those that did (#259).
  * Green, blue and turquoise color the island only while their phrase speaks,
  * then pass to the number in the mascot's corner; amber and red stay until
  * you act.
@@ -365,6 +365,7 @@ function updateTone(): void {
       summaryOwed = true;
     }
     let review = false;
+    let tic = false;
     if (soundReady) {
       const now = Date.now();
       const there = new Set(activeNotices().map((n) => n.key));
@@ -372,18 +373,19 @@ function updateTone(): void {
         unlooked.add(view.key);
         const { state, joined } = arrive(arrivals, { key: view.key, tone: view.tone, kind: joinNotices ? joinKind(view) : null }, now, (key) => there.has(key));
         arrivals = state;
-        // Joined, a new review still makes the count hop (#179), without a sound.
+        // Joined, a new review still makes the count hop (#179), with a "tic" (#259).
         if (isReview(view)) hopReviews = true;
+        tic ||= joined;
         if (joined) continue;
         ring = topTone([ring, view.tone]);
         review ||= isReview(view);
       }
     }
-    if (soundReady && sound && ring !== "gray") {
+    if (soundReady && ring !== "gray") {
       const rang = playSound(ring);
       // Under a louder sound, a moment later: a new review always rings (#179).
-      if (review && (!rang || ring !== "blue")) window.setTimeout(() => sound && !away && playSound("blue"), 2500);
-    }
+      if (review && (!rang || ring !== "blue") && hears("blue")) window.setTimeout(() => !away && playSound("blue"), 2500);
+    } else if (tic) playSound("join");
   }
   const stand = activeNotices();
   const keys = new Set(stand.map((n) => n.key));
@@ -480,9 +482,9 @@ function showsSummary(): boolean {
 
 /** The summary's soft sound; under a louder one it waits for that one to end. */
 function ringSummary(): void {
-  if (playSound("pink")) return;
+  if (!hears("pink") || playSound("pink")) return;
   window.setTimeout(() => {
-    if (sound && !away && !arrivals.saying && showsSummary() && isHidden()) playSound("pink");
+    if (!away && !arrivals.saying && showsSummary() && isHidden()) playSound("pink");
   }, 2500);
 }
 
@@ -940,7 +942,7 @@ function render(): void {
       // Back, and something came (#157): one soft sound, once, and the mascot jumps.
       summaryOwed = false;
       bounce = { tone: "pink" };
-      if (sound) ringSummary();
+      ringSummary();
     }
     // Same notch: paint nothing. Each paint with the screen locked keeps WebKit
     // retrying to free its buffers, which costs ~1% CPU until unlock (#51).
@@ -1841,7 +1843,7 @@ async function start(): Promise<void> {
     } else if (cardWhileAway) {
       cardWhileAway = false;
       // Back with an agent waiting: its card comes first, and rings once (#157).
-      if (snapshot.approvals.length > 0 && soundReady && sound) playSound("amber");
+      if (snapshot.approvals.length > 0 && soundReady) playSound("amber");
     }
     render();
   });
@@ -1905,7 +1907,7 @@ async function start(): Promise<void> {
       if (fanning && !fanOpen()) setPinned(false);
       render();
     }
-    sound = payload.sound;
+    setSoundPrefs(payload);
     joinNotices = payload.join_notices;
     setLively(payload.lively);
     const relabel = payload.language !== language();
@@ -2041,7 +2043,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, sound, position, drags: draggable, join_notices: joinNotices } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

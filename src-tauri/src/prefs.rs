@@ -1,8 +1,9 @@
 //! Private preferences storage.
 pub use cortex_core::prefs::Prefs;
 use cortex_core::prefs::{
-    checked_prefs_from_json, is_box_layout, is_language, is_mascot, is_mascot_size, is_tab_order,
-    is_working_look, kept_tab_order, prefs_to_json, DEFAULT_MASCOT, ISLAND_TABS,
+    checked_prefs_from_json, is_box_layout, is_language, is_mascot, is_mascot_size,
+    is_sound_family, is_sound_scope, is_tab_order, is_working_look, kept_tab_order, prefs_to_json,
+    DEFAULT_MASCOT, ISLAND_TABS, MAX_VOLUME,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -52,6 +53,13 @@ pub struct IslandPrefs {
     pub tabs: Vec<String>,
     /// Notices alike join until you look (#258).
     pub join_notices: bool,
+    /// The notices' sounds (#259): the family ("glass", "wood" or "once"),
+    /// the volume (0 to 100), which notices ring ("all", "needs": amber and
+    /// red, or "none") and the quiet hours.
+    pub sound_family: String,
+    pub sound_volume: u8,
+    pub sound_for: String,
+    pub quiet_hours: bool,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -101,6 +109,10 @@ impl From<&Prefs> for IslandPrefs {
                 .clone()
                 .unwrap_or_else(|| ISLAND_TABS.map(str::to_owned).to_vec()),
             join_notices: prefs.join_notices.unwrap_or(true),
+            sound_family: prefs.sound_family.as_deref().unwrap_or("once").to_owned(),
+            sound_volume: prefs.sound_volume.unwrap_or(MAX_VOLUME),
+            sound_for: prefs.sound_for.as_deref().unwrap_or("all").to_owned(),
+            quiet_hours: prefs.quiet_hours.unwrap_or(false),
         }
     }
 }
@@ -160,6 +172,47 @@ pub fn island_set_sound(app: AppHandle, enabled: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn island_set_join_notices(app: AppHandle, enabled: bool) -> Result<(), String> {
     let prefs = update(|p| p.join_notices = Some(enabled))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// Settings → Notices & sounds (#259): the family every notice sounds in.
+#[tauri::command]
+pub fn island_set_sound_family(app: AppHandle, family: String) -> Result<(), String> {
+    if !is_sound_family(&family) {
+        return Err("Unknown sound family.".into());
+    }
+    let prefs = update(|p| p.sound_family = Some(family))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// The volume of every sound, in percent (#259).
+#[tauri::command]
+pub fn island_set_sound_volume(app: AppHandle, volume: u8) -> Result<(), String> {
+    if volume > MAX_VOLUME {
+        return Err("The volume goes from 0 to 100.".into());
+    }
+    let prefs = update(|p| p.sound_volume = Some(volume))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// Which notices ring (#259): all, only amber and red, or none.
+#[tauri::command]
+pub fn island_set_sound_for(app: AppHandle, scope: String) -> Result<(), String> {
+    if !is_sound_scope(&scope) {
+        return Err("Unknown choice.".into());
+    }
+    let prefs = update(|p| p.sound_for = Some(scope))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// From 19:00 to 9:00 the notices come without a sound (#259).
+#[tauri::command]
+pub fn island_set_quiet_hours(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let prefs = update(|p| p.quiet_hours = Some(enabled))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }

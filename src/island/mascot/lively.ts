@@ -2,7 +2,8 @@
  * The lively mascot (#145): eyes on the mouse, blinks, a look around, a nap,
  * and a reaction to clicks and to the island's color. With volume (#254): its
  * face slides toward the mouse and it floats a point with the mouse near; a
- * click makes it happy, dizzy or angry (src/shared/mascot-ladder.ts). One
+ * click makes it happy, dizzy or angry (src/shared/mascot-ladder.ts), each
+ * with its sound (#259). One
  * mascot lives across renders, so its eyes and moves survive the redraws. Nothing runs while the
  * mascot is not lively or naps, and nothing is touched while the screen is
  * locked: a repaint of a locked island keeps WebKit busy until unlock (#51).
@@ -12,6 +13,7 @@ import { api, type Gaze } from "../../shared/ipc";
 import { onClick } from "../../shared/mascot-ladder";
 import { aim as aimAt, endReaction, type Layered, layeredMascot, type Move, play, REACTION_MS, showReaction, sulking } from "../../shared/mascot-layers";
 import type { Mascot } from "../../shared/mascots";
+import { playSound } from "../../shared/sounds";
 
 /** No agent busy, no notice standing and no mouse for this long: a nap. */
 const NAP_MS = 10 * 60_000;
@@ -173,6 +175,7 @@ export function poke(): void {
   if (!reaction) return;
   if (reaction === "startle") wakeUp(false);
   showReaction(layered, reaction, calm(), () => { if (mascotNow === layered) clicks = []; });
+  playSound(reaction);
   feel(reaction === "startle" ? "wide" : reaction, REACTION_MS[reaction]);
 }
 

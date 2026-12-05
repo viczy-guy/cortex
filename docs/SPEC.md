@@ -173,7 +173,7 @@ are doing.
   sounds → "Join similar notices until you look", on by default): review
   requests, own pull requests approved, agents that finished, plans ready or
   applied, each kind on its own. One that comes while a group of its kind is
-  open goes into it, without a sound, and the group's phrase grows: "3 pull
+  open goes into it with a quiet "tic" instead of its sound (#259), and the group's phrase grows: "3 pull
   requests wait for your review · #1258, #1257 and #1248", "2 agents
   finished · cortex and api"; on screen, it stays 2.5 seconds more for the
   new count, else it speaks again in its turn. A group closes when the
@@ -241,8 +241,8 @@ are doing.
   are kept; a card still opens the island, silently. Coming back with
   something kept, the folded island turns light pink with "While you were
   away", a count per color, **See all** (the list of notices; the pink goes)
-  and **Dismiss** (everything seen, as a click on the island), and plays the
-  soft "Suave" once. A waiting card comes first (its sound rings once on
+  and **Dismiss** (everything seen, as a click on the island), and plays its
+  soft pink sound once (with "Play a sound for: what needs me", none; #259). A waiting card comes first (its sound rings once on
   coming back), the summary after it. A click on the pink island is See all.
   A notice that comes after is a normal one, phrase and sound, and stays out
   of the summary; leaving again before a click adds to it; a notice clicked
@@ -271,18 +271,36 @@ are doing.
   attribute. Personas (e.g. a future mascot) are additive themes, never forks of
   the UI.
 
-Each notice has its own sound, about two seconds long, synthesized note for
-note as on the vision page (each note plucked: up in 15 ms, then an
-exponential fade), played once per change: a session's state turning done
+Each notice has its own sound, synthesized note for note (each note
+plucked: up in a few milliseconds, then an exponential fade), played once
+per change and lasting under a second: a session's state turning done
 (green), waiting for the user or a new card (amber), or failed (red); and a
-new GitHub notice, in its color, blue being the "Toque" (two notes up, softer than the
-alert: a request, not an emergency), and turquoise green's "Alerta" until
-the maintainer picks Atlantis's own (#173). If several come together, the most urgent
-plays; a lower one arriving while a higher one plays is not played. One
-that joins a group (#258) plays nothing. Coming
-back to a pink summary plays "Suave" once (two low notes up), under any other
-sound. Sounds are on by default and can be muted or sampled in Settings →
-Notices & sounds.
+new GitHub notice, in its color. The family is picked in Settings → Notices
+& sounds (#259): **A · Glass** (a sine with a light shine, the calmest),
+**B · Wood** (short strokes, like a marimba, the shortest) or **C · Today,
+once**, the factory one: the notes from before, each once ("Alerta" for
+green, "Toque" for blue, "Batida" for amber, "Sirene" twice for red,
+"Suave" for pink), and a new one, "Onda", four notes up, for turquoise. In
+Glass and Wood one timbre carries every color and the melody says what
+happened: green goes up, turquoise up with an echo, blue knocks, amber asks
+(down a little, then up), red goes down, low, pink is two soft touches. In
+all three, one more joining a group (#258) is a quiet "tic". If several
+come together, the most urgent plays; a lower one arriving while a higher
+one plays is not played. Coming back to a pink summary plays its sound
+once, under any other sound.
+
+What plays is the user's (#259): the sounds on or off (on by default; off,
+the opening is silent too); a volume for every Ferlo sound (all of it by
+default); "Play a sound for": everything (the default), what needs me
+(amber and red only) or nothing; and quiet hours (off by default), when
+notices show without a sound from 19:00 to 9:00, local time. With nobody
+looking, nothing plays (#157). **Play** in Settings samples each color in
+the family picked, whatever the switches. The mascot's reactions to a
+click (#254) have sounds of their own, short and low: happy, a "pip" going
+up; dizzy, "uóóim", down and trembling; angry, "hmpf", two low notes;
+startled, a "pop". They play only with "Play a sound for: everything",
+follow the volume and the quiet hours, and, on the island, never over a
+notice's sound.
 
 ## Opening screen
 
@@ -303,8 +321,9 @@ window) and **Time to work!**.
   Personalization.
 - **The sound** is "Aurora": a low bed that swells along the flight and one
   long open chord when the mascot lands, played with a low-pass and a
-  limiter (`src/shared/sounds.ts`). Silent with the sounds off, or with
-  the opening's own sound off in Personalization.
+  limiter (`src/shared/sounds.ts`), at the volume picked (#259). Silent
+  with the sounds off, or with the opening's own sound off in
+  Personalization.
 - **A click during the animation** skips to its last frame. The window never
   takes the keyboard.
 - **It waits for a click, a minute at most.** Then, or on **Time to work!**,
@@ -665,8 +684,11 @@ island, and it stands still with Reduce motion.
     off. With the animation off a manual launch shows no opening, and the
     one after an update stands still; with the swap off the followers are
     only there to be seen.
-- **Notices & sounds** explains the four colors, each with its sound to play,
-  and turns the sounds on or off.
+- **Notices & sounds** turns the sounds on or off; picks how they sound,
+  the family (picking one plays "Done" in it) and the volume; explains the
+  colors, each with its sound to play; picks when they play ("Play a sound
+  for" and the quiet hours); and turns joining notices alike on or off
+  (#258, #259).
 - **GitHub** turns the pull request pill on or off and manages its accounts
   (see [GitHub](#github)).
 - **General** turns launch at login on or off (see below), and the update
