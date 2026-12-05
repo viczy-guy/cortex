@@ -496,13 +496,16 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   title again. Read only then, on a thread of its own, from the file found
   by the conversation's id among those read for the list (never a path the
   island gives), line after line, keeping only its last 30 messages (yours
-  and its answers) and what came between them: "Show the 100 earlier ones"
-  brings more, up to 10,000. It opens at its end.
+  and its answers) and what came between them (50 entries a message at
+  most: a long run of tools with no word between them keeps its last
+  ones): "Show the 100 earlier ones" brings more, up to 10,000, then says
+  how many are not shown. It opens at its end.
 - What it shows: what you wrote (a picture as "(a picture)") and its
   answers, 4,000 characters each at most; each tool on a line, what it did
   (ran, read, edited, created, deleted, searched, fetched, or used, named),
   on what (a command's first line, a file from the conversation's folder:
-  200 characters), whether it went well, the lines added and removed;
+  200 characters), whether it went well (nothing yet for a command gone
+  on in the background), the lines added and removed;
   before it, what you allowed or refused on Ferlo's card, after it, its
   failure's first 300 characters. A helper is one line: its name, what it
   was asked, its steps. The pull request it opened, once; the agent's own
@@ -515,16 +518,21 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   Now"), so it has nothing under it.
 - **Under it:** the command that continues it from a terminal (`cd
   '<folder>' && claude --resume <id>`, `… && codex resume <id>`; on Windows
-  PowerShell's `Set-Location -LiteralPath '<folder>'; …`), **Open the
-  folder** (Finder, Explorer: a folder only, never an app), **Copy the
-  command**, and **Continue**: the island's terminal starts the agent
+  PowerShell's `Set-Location -LiteralPath '<folder>' -ErrorAction Stop; …`:
+  never the agent elsewhere when the folder is gone; none when its file
+  names no folder), **Open the folder** (Finder, Explorer, the file
+  manager: a folder only, as the system resolves it; on macOS one with an
+  extension, or an app's own layout, which may be a package such as an app
+  or an installer, is shown selected in the folder it is in, never opened),
+  **Copy the command**, and **Continue**: the island's terminal starts the agent
   itself, `claude --resume <id>` or `codex resume <id>`, in the
   conversation's folder. The id goes only when it cannot pass for an option
   (a letter or a digit first), the folder only when it is absolute and
   still there; both are read in Rust from the list's own reading. With the
   terminal in use it asks first ("End it and continue there?"). Said
-  instead: the file is no longer here, its folder is no longer there, its
-  agent was not found on this computer.
+  instead: the file is no longer here (deleted since the list was read
+  too), its folder is no longer there, its agent was not found on this
+  computer.
 
 ## Approvals
 

@@ -14,11 +14,15 @@ pub(crate) fn folder_of(raw: &str) -> Result<String, String> {
         return Err(INVALID.into());
     }
     let text = canonical.to_str().ok_or(INVALID)?;
-    // Windows answers `\\?\C:\…`: the plain form is the same folder.
+    // Windows answers `\\?\C:\…`: the plain form is the same folder, unless
+    // Windows reads it as another (a name ending in a dot or a space).
     let plain = text
         .strip_prefix(r"\\?\")
         .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
         .unwrap_or(text);
+    if plain != text && std::fs::canonicalize(plain).ok().as_ref() != Some(&canonical) {
+        return Err(INVALID.into());
+    }
     Ok(plain.to_owned())
 }
 

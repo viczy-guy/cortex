@@ -35,6 +35,8 @@ interface Open {
   readAt: number;
   /** Readings asked: only the last one's answer is taken. */
   asked: number;
+  /** The messages asked for by the reading shown. */
+  got: number;
   /** Once drawn: to its end (it opened), or its start (the earlier ones came). */
   scroll: "end" | "start" | null;
   /** What the last click did, in words. */
@@ -69,7 +71,7 @@ export const historyOpen = (): boolean => open !== null;
 
 /** A click on a conversation in All. */
 export function openHistory(conversation: ConversationListed, redraw: () => void): void {
-  const opened: Open = { conversation, messages: FIRST, history: null, reading: false, failed: null, readAt: 0, asked: 0, scroll: null, said: null, busy: false };
+  const opened: Open = { conversation, messages: FIRST, history: null, reading: false, failed: null, readAt: 0, asked: 0, got: 0, scroll: null, said: null, busy: false };
   open = opened;
   focusNext = "hist back";
   void read(opened, redraw);
@@ -106,7 +108,7 @@ export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toN
   if (!history) {
     log.append(el("p", "tab-none", shown.failed ? failure(shown.failed) : t("convs.readingOne")));
   } else {
-    if (history.earlier > 0 && shown.messages >= MOST) {
+    if (history.earlier > 0 && shown.got >= MOST) {
       log.append(el("span", "hist-start", t("convs.notShown", history.earlier)));
     } else if (history.earlier > 0) {
       const more = Math.min(MORE, history.earlier);
@@ -154,11 +156,12 @@ export function historyDrawn(): void {
 
 async function read(shown: Open, redraw: () => void): Promise<void> {
   const asked = ++shown.asked;
+  const messages = shown.messages;
   shown.reading = true;
   let history: ConversationHistory | null = null;
   let failed = "";
   try {
-    history = await api.conversationHistory(shown.conversation.agent, shown.conversation.id, shown.messages);
+    history = await api.conversationHistory(shown.conversation.agent, shown.conversation.id, messages);
   } catch (error) {
     failed = String(error);
   }
@@ -169,6 +172,7 @@ async function read(shown: Open, redraw: () => void): Promise<void> {
   if (history) {
     if (!shown.history) shown.scroll ??= "end";
     shown.history = history;
+    shown.got = messages;
     shown.failed = null;
   } else {
     // What was read before stays.

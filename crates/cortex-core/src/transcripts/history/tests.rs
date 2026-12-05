@@ -477,10 +477,8 @@ fn the_resume_command_quotes_the_folder_for_the_shell_and_never_passes_an_option
         resume_command(Agent::Codex, "C:\\Users\\ana\\it’s [x]", "019a", true).as_deref(),
         Some("Set-Location -LiteralPath 'C:\\Users\\ana\\it’’s [x]' -ErrorAction Stop; codex resume 019a")
     );
-    assert_eq!(
-        resume_command(Agent::Codex, "", "019a", false).as_deref(),
-        Some("codex resume 019a")
-    );
+    // No folder: it would go on wherever it is typed.
+    assert_eq!(resume_command(Agent::Codex, "", "019a", false), None);
     for bad in ["--dangerously-skip-permissions", "-r", "", "a b", "a;b"] {
         assert_eq!(resume_args(Agent::Claude, bad), None, "{bad}");
         assert_eq!(

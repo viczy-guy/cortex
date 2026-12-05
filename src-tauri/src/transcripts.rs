@@ -232,10 +232,12 @@ fn found(files: &Files, agent: Agent, id: &str) -> Option<(PathBuf, String)> {
 }
 
 /// A folder shown in the folder it is in, not opened: on macOS one with an
-/// extension may be a package (an app, an installer, a settings pane) that
-/// opening would start.
+/// extension may be a package (an app, an installer, a settings pane), and
+/// one holding `Contents/Info.plist` an app named without one, that opening
+/// would start.
 fn reveals(folder: &Path) -> bool {
-    cfg!(target_os = "macos") && folder.extension().is_some()
+    cfg!(target_os = "macos")
+        && (folder.extension().is_some() || folder.join("Contents/Info.plist").exists())
 }
 
 /// Finder shows it selected in the folder it is in (`open -R`).
@@ -589,6 +591,10 @@ mod tests {
             cfg!(target_os = "macos")
         );
         assert!(!reveals(&folder));
+        let app = home.join("Tool");
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        append(&app.join("Contents/Info.plist"), "");
+        assert_eq!(reveals(&app), cfg!(target_os = "macos"));
         let _ = std::fs::remove_dir_all(&home);
     }
 

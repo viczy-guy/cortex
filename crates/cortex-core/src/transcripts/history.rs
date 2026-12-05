@@ -194,6 +194,11 @@ impl HistoryScan {
                 }
             }
         }
+        // The ids of tools let go, now and then: the map stays the size of what is kept.
+        if self.tools.len() > 2 * self.entries.len() + 64 {
+            let gone = self.gone;
+            self.tools.retain(|_, at| *at >= gone);
+        }
         self.gone + self.entries.len() - 1
     }
 
@@ -418,17 +423,18 @@ fn claude_tool(name: &str, input: Input, folder: Option<&str>) -> Entry {
 
 /// What continues the conversation from a terminal, as "Copy the command"
 /// gives it: its folder quoted for the shell (PowerShell on Windows).
-/// `None` for an id that could pass for an option.
+/// `None` for an id that could pass for an option, or with no folder: it
+/// would go on wherever it is typed.
 pub fn resume_command(agent: Agent, folder: &str, id: &str, windows: bool) -> Option<String> {
     let args = resume_args(agent, id)?;
+    if folder.is_empty() {
+        return None;
+    }
     let program = match agent {
         Agent::Claude => "claude",
         Agent::Codex => "codex",
     };
     let run = format!("{program} {}", args.join(" "));
-    if folder.is_empty() {
-        return Some(run);
-    }
     Some(if windows {
         // Inside single quotes PowerShell reads only a quote, straight or curly: doubled.
         let mut quoted = String::with_capacity(folder.len() + 2);
