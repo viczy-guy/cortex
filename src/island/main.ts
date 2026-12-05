@@ -10,11 +10,14 @@ import { button, el } from "../shared/dom";
 import {
   api,
   AWAY_EVENT,
+  REPLY_EVENT,
+  type ReplyTurn,
   HOOKS_EVENT,
   GAZE_EVENT,
   type Gaze,
   GITHUB_EVENT,
   GITHUB_PHOTOS_EVENT,
+  type GithubNotice,
   githubShown,
   type GithubStatus,
   HOVER_EVENT,
@@ -57,6 +60,7 @@ import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { keepReviews, setReviewHooks } from "./github/approve";
+import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./github/reply";
 import { photoKey, setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -247,7 +251,7 @@ setWorkHooks({
   mascot: () => mascot,
 });
 
-/** Every GitHub notice of the shown accounts, once each, clicked away or not. */
+/** Every GitHub notice of the shown accounts, once each, clicked away or not; and the boxes kept for replies sent (#261). */
 function allGithubNotices(): ViewNotice[] {
   if (!github?.enabled) return [];
   const byKey = new Map<string, ViewNotice>();
@@ -257,7 +261,29 @@ function allGithubNotices(): ViewNotice[] {
       if (!byKey.has(view.key)) byKey.set(view.key, view);
     }
   }
-  return [...byKey.values()];
+  const views = [...byKey.values()];
+  const shown = new Set(shownAccounts(github.accounts).map((a) => a.login.toLowerCase()));
+  for (const { login, notice } of heldReplies()) {
+    // A hidden account's boxes go, kept ones too: Rust then writes nothing as it.
+    if (!shown.has(login.toLowerCase())) continue;
+    const view = keptBox(login, notice);
+    // Where its box stood (githubNow is still the last list): its Undo stays under the pointer.
+    const was = githubNow.findIndex((n) => n.key === view.key);
+    const at = was >= 0 ? was : githubNow.findIndex((n) => n.key === `github:${notice.key}`);
+    views.splice(at < 0 ? views.length : Math.min(at, views.length), 0, view);
+  }
+  return views;
+}
+
+/** A box with a reply let go: the reply of the account it shows (a kept box's own). */
+function letReplyGo(view: ViewNotice): void {
+  const login = view.github?.reply ? (view.replier ?? replierOf(view.github)) : undefined;
+  if (login && view.github) letGo(login, view.github);
+}
+
+/** A reply's box as it was sent, kept while GitHub's answer moved its notice on: a key of its own, beside a newer comment's, and its reply's account. */
+function keptBox(login: string, notice: GithubNotice): ViewNotice {
+  return { ...githubNotice(notice), key: `github:${notice.key} ${notice.url} ${login.toLowerCase()}`, replier: login, again: () => keptBox(login, notice) };
 }
 
 /** Every notice standing, the most urgent first: agents', gone sessions' and GitHub's. */
@@ -429,6 +455,16 @@ function reviewerOf(url: string): string | undefined {
   return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.review_requests.some((p) => p.url === url))?.login;
 }
 
+/** The first shown account a comment or a mention came to, as the box shows it: the one to reply as (#261). */
+function replierOf(notice: GithubNotice): string | undefined {
+  return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.notices.some((n) => n.key === notice.key && n.url === notice.url && n.reply))?.login;
+}
+
+/** The comments each shown account can reply to, by login in lower case: the comment's address, by notice. */
+function repliesRead(): Map<string, Map<string, string>> {
+  return new Map((github?.enabled ? shownAccounts(github.accounts) : []).map(({ login, summary }) => [login.toLowerCase(), new Map(summary.notices.filter((n) => n.reply).map((n) => [n.key, n.url]))]));
+}
+
 /** The review requests each shown account read, by login in lower case: GitHub's id for each, by address. */
 function reviewsAsked(): Map<string, Map<string, string>> {
   return new Map((github?.enabled ? shownAccounts(github.accounts) : []).map(({ login, summary }) => [login.toLowerCase(), new Map(summary.review_requests.map((p) => [p.url, p.node_id ?? ""]))]));
@@ -539,7 +575,10 @@ function acknowledge(): void {
   for (const session of snapshot.sessions) seen.set(sessionKey(session), session.last_event_ms);
   unseen.clear();
   requestNotices.clear();
-  for (const notice of githubNow) seenNotices.add(notice.key);
+  for (const notice of githubNow) {
+    seenNotices.add(notice.key);
+    letReplyGo(notice);
+  }
   // A click closes the groups too (#258).
   quiet();
   unlooked.clear();
@@ -643,6 +682,7 @@ function actOn(notice: ViewNotice): void {
   }
   if (notice.url) {
     seenNotices.add(notice.key);
+    letReplyGo(notice);
     arrived.delete(notice.key);
     void api.openUrl(notice.url).catch(() => { /* The notice is cleared either way. */ });
     render();
@@ -1586,7 +1626,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf, replier: replierOf, open: openLink }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);
@@ -1855,6 +1895,7 @@ async function start(): Promise<void> {
   listenForDrags();
   listenForResizes();
   let awayChanged = false;
+  await listen<ReplyTurn>(REPLY_EVENT, ({ payload }) => replyTurn(payload));
   await listen<boolean>(AWAY_EVENT, ({ payload }) => {
     awayChanged = true;
     away = payload;
@@ -1903,8 +1944,9 @@ async function start(): Promise<void> {
     // A redraw under the pointer can lose a click: only for a change.
     const same = githubShown(github) === githubShown(event.payload);
     github = event.payload;
-    // A review sent leaves with its request (#91).
+    // A review sent leaves with its request (#91); a reply, with its comment (#261).
     keepReviews(reviewsAsked());
+    keepReplies(repliesRead());
     if (!same) render();
   });
   let photosChanged = false;
@@ -2040,6 +2082,7 @@ async function start(): Promise<void> {
   setFieldHooks(render);
   // Approve… or Request changes… clicked: the island stays open on it until a click outside (#91).
   setReviewHooks(render, () => setPinned(true));
+  setReplyHooks(render, () => setPinned(true));
   setAskHooks(render, (id) => {
     // Sent: the island stays open on the request, until a click elsewhere.
     pinnedByBox = false;

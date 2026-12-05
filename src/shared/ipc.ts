@@ -333,6 +333,13 @@ export const UPDATES_EVENT = "cortex://updates";
 export const OPENING_CLOSED_EVENT = "cortex://opening-closed";
 /** Nobody is looking (`true`: locked, idle ten minutes, asleep) or somebody is back (#157). */
 export const AWAY_EVENT = "cortex://away";
+/** Where a reply is (#261): held, Undo open until `until_ms` (the clock's time); sending, Undo too late. */
+export const REPLY_EVENT = "cortex://reply";
+export interface ReplyTurn {
+  ticket: number;
+  phase: "held" | "sending";
+  until_ms: number;
+}
 
 /** Requests asked from the island (#86, ADR 0006). */
 export type RequestAgent = "claude-code" | "codex";
@@ -465,6 +472,14 @@ export const api = {
   /** Approves the pull request asking `login` for its review, or asks for changes with `text` (#91): only on a click (ADR 0007). */
   githubReview: (login: string, url: string, id: string, verdict: "approve" | "request_changes", text: string) =>
     invoke<void>("github_review", { login, url, id, verdict, text }),
+  /**
+   * Replies with `text`, as `login`, beside the comment the box of notice `key` showed (`url`) (#261): only
+   * on a click (ADR 0007). It resolves once sent, after its 5 s to undo; `ticket` is what undoing names it by.
+   */
+  githubReply: (login: string, key: string, url: string, text: string, ticket: number) =>
+    invoke<void>("github_reply", { login, key, url, text, ticket }),
+  /** Whether the reply was still in its 5 s to undo: then it never goes. */
+  githubReplyUndo: (ticket: number) => invoke<boolean>("github_reply_undo", { ticket }),
   githubSetEnabled: (enabled: boolean) => invoke<void>("github_set_enabled", { enabled }),
   githubSetAccountShown: (login: string, shown: boolean) => invoke<void>("github_set_account_shown", { login, shown }),
   githubSignIn: () => invoke<void>("github_sign_in"),
@@ -724,6 +739,8 @@ export interface GithubNotice {
   /** A comment on a line of code: the file and the line. */
   file?: string;
   line?: number;
+  /** A comment's or a mention's words: where a reply from its box goes (#261); where exactly, only Rust knows. */
+  reply?: { on: "line" | "pull" | "issue" };
 }
 /** A pull request in the island's Atlantis tab (#173). */
 export interface Watched {

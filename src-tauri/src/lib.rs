@@ -14,6 +14,7 @@ mod island;
 mod language;
 mod photos;
 mod prefs;
+mod reply;
 mod requests;
 mod review;
 mod rules;
@@ -258,6 +259,8 @@ pub fn run() {
             suggestion::suggestion_browser,
             suggestion::suggestion_open,
             review::github_review,
+            reply::github_reply,
+            reply::github_reply_undo,
             quit,
             rules_list,
             rule_remove,
