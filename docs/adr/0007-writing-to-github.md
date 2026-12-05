@@ -68,8 +68,9 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    comment, read whole, says of every project), never twice for a project
    applied alone, and only of a plan whose status Atlantis's own account
    wrote (named for Atlantis, as for the live log): anyone who may push can
-   write a status whose numbers lie, so a project's status counts only from
-   that account too, and one project is applied alone only when the plan's
+   write a status whose numbers lie, so a project's status from another
+   account is not read, and its plan is then not applied from the island;
+   one project is applied alone only when the plan's
    comment, read whole, gives each project its own status's numbers. It
    counts once GitHub says the comment
    is made on that pull request; Atlantis decides the rest, by its own

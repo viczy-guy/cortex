@@ -1112,6 +1112,7 @@ pub(crate) mod tests {
             at: "2026-11-25T10:00:00Z".into(),
             planned_at: "2026-11-25T10:00:00Z".into(),
             author: "atlantis-acme".into(),
+            foreign: false,
         }
     }
 

@@ -260,6 +260,7 @@ mod tests {
             at: String::new(),
             planned_at: String::new(),
             author: String::new(),
+            foreign: false,
         }
     }
 

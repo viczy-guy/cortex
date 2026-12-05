@@ -57,12 +57,12 @@ pub(super) fn can_plan(plan: &Plan) -> bool {
 }
 
 /// Atlantis may apply: planned, or its apply refused (the plan stands); and
-/// only a plan whose status Atlantis's own account wrote, its numbers being
-/// the ones the island asks about.
+/// only a plan whose statuses Atlantis's own account wrote, every one, its
+/// numbers being the ones the island asks about.
 pub(super) fn can_apply(plan: &Plan) -> bool {
     let stands = plan.stage == Stage::Planned
         || (plan.stage == Stage::ApplyFailed && plan.refused.is_some());
-    stands && named_for_atlantis(&plan.author)
+    stands && named_for_atlantis(&plan.author) && !plan.foreign
 }
 
 /// The comment that asks for `ask` on this plan, for one project of it

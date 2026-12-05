@@ -283,6 +283,10 @@ pub struct Plan {
     /// The account that wrote the plan's status: only its comments are read.
     #[serde(skip)]
     pub author: String,
+    /// A project's status came from another account: left out, so what an
+    /// apply would do is not known (#163).
+    #[serde(skip)]
+    pub foreign: bool,
 }
 
 /// One commit status, as far as it is read.
@@ -351,6 +355,10 @@ pub fn from_statuses(contexts: &Value) -> Option<Plan> {
     let (plan_at, author) = (plan_run.at, plan_run.creator);
     // A project's status counts only from the account that wrote the plan's:
     // anyone who may push can post one named for a project, with any numbers.
+    let foreign = planned
+        .iter()
+        .chain(&applies)
+        .any(|(_, e)| e.creator != author);
     planned.retain(|(_, e)| e.creator == author);
     applies.retain(|(_, e)| e.creator == author);
     let (add, change, destroy, projects, unchanged, failed) = plan_totals(&planned);
@@ -432,6 +440,7 @@ pub fn from_statuses(contexts: &Value) -> Option<Plan> {
         at: at.into(),
         planned_at: plan_at.into(),
         author: author.into(),
+        foreign,
     };
     plan.alerts = alerts(&plan);
     Some(plan)
@@ -2941,13 +2950,15 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
             (plan.add, plan.change, plan.destroy, plan.projects),
             (2, 0, 0, 1)
         );
-        // The comment still says what goes; no project alone.
+        // The comment still says what goes; no project alone, and no apply:
+        // what it would do is not known.
         let plan = with_detail(plan, Some(&detail));
         assert_eq!(
             (plan.add, plan.change, plan.replace, plan.destroy),
             (2, 1, 1, 0)
         );
         assert!(plan.targets.is_empty());
+        assert!(plan.can_plan && !plan.can_apply);
         let mut later = statuses.clone();
         later.as_array_mut().unwrap().push(someone(
             "atlantis/apply: a",
@@ -2957,6 +2968,7 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
         let plan = with_detail(from_statuses(&later).unwrap(), Some(&detail));
         assert_eq!(plan.targets.len(), 2);
         assert!(plan.targets.iter().all(|t| !t.applied));
+        assert!(!plan.can_apply);
         // The totals add up, but a destroy read in the wrong project: none alone.
         let text = "Ran Plan for 2 projects:\n### 1. project: `a` dir: `x/production/sa-east-1/data/rds` workspace: `default`\n```diff\n  # aws_db_instance.orders will be created\n  # aws_db_parameter_group.orders will be updated in-place\n```\n### 2. project: `b` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n```diff\n  # aws_instance.a will be created\n  # aws_instance.b will be created\n  # aws_instance.old will be destroyed\n```\n";
         let swapped = read_comments(&[comment(text, "https://github.com/a/b/pull/3#c1")]);
