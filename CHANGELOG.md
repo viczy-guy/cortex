@@ -21,6 +21,11 @@ follows [Semantic Versioning](https://semver.org).
   pull request it opened and its errors, the last 30 messages first.
   **Continue** goes on with it in the island's terminal, in its folder;
   also Open the folder and Copy the command (#262).
+- **Hide or delete a conversation:** "…" on a row in All hides it from
+  Ferlo (its files stay as they are) or deletes it: once it is stopped,
+  after a question, its file goes to the Trash, with 5 s to undo first.
+  Select hides or deletes several at once; "Show hidden" brings the hidden
+  ones back into the list (#262).
 - **The mascot has volume:** its face slides toward the mouse over a
   thicker body, and it floats a point with the mouse near. Clicks make it
   happy, dizzy (blue, spiral eyes) or, going on, angry (red, steam), then

@@ -470,7 +470,8 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   one gone (or its folder gone, or now a file) is let go; one that cannot be
   read for now, or that is in a folder that cannot be, stays as it was. A
   last line never ended counts once it reads as whole JSON. Ferlo never
-  writes to them, and nothing read leaves the computer.
+  writes to them (one you delete is moved to the Trash, below), and nothing
+  read leaves the computer.
 - A row: the agent, the title (your name for it, else the agent's, else
   its first message; "Untitled" with none), the folder, where it began
   (VS Code, App, Terminal, Island: one the island asked, while its request
@@ -533,6 +534,32 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   instead: the file is no longer here (deleted since the list was read
   too), its folder is no longer there, its agent was not found on this
   computer.
+- **Hide or delete:** "…" on a row (in sight on hover or with the keys on
+  the row) opens its actions under it: **Hide from Ferlo** (its files stay
+  as they are) or **Show again**, and **Delete…**, off for one at work now
+  (in Now). Delete asks in the row first: "Delete “…”? Its file goes to the
+  Trash (you can get it back from there). After that, Claude Code can no
+  longer continue this conversation.", and says so when its helpers' files
+  go with it. **Move to the Trash** takes it out of the list with
+  "Deleted ✓ · Undo · goes to the Trash in 5 s": Undo puts it back and
+  nothing moves; past the 5 s Rust moves it, then says how many stayed
+  because they were running and how many the system did not move.
+  **Select** picks several (one at work cannot be picked): Hide them, or
+  "Delete N…" with one question, 100 at a time at most. The hidden ones
+  leave All and its count; "Show hidden (N)" shows them, tagged "hidden".
+  Esc closes the question, then the actions, then Select.
+- The hidden ones are written down in Ferlo's own `hidden-conversations.json`
+  in its data folder (`claude <id>`, `codex <id>`; the newest 1,000), never
+  in the agents' files.
+- **The Trash** is the one way Ferlo changes an agent's files (decision 48):
+  a conversation found by its id among those read for the list, a file
+  still (not a link), and stopped: not at work in Ferlo, nor written to in
+  the last minute (an agent at work with no hook). It goes to the system's
+  Trash, never deleted: Finder's on macOS (with Put Back), the Recycle Bin
+  on Windows (one too big for it is deleted for good only if you say so in
+  Windows' own question), the desktop's on Linux through `gio trash`. With a
+  Claude Code conversation goes its `<id>` folder beside the file (its
+  helpers' conversations, the outputs it kept aside).
 
 ## Approvals
 

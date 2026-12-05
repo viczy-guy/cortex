@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "island-capability",
-  "description": "The island: receive state events and call only the commands it uses. It cannot move or resize windows itself (`island_fit` does it, bounded, in Rust), and it cannot quit, uninstall hooks, change rules or GitHub settings. It writes to GitHub only on a click: a review, to a pull request Rust read as asking for the account's review, a reply, beside a comment Rust read for the account, or a comment to Atlantis (`atlantis plan`, `atlantis apply`), worded in Rust, on one of the account's open pull requests with the plan it showed, still the latest on GitHub (ADR 0007). It reads the agents' own conversations on this computer only to list them (`conversations_all`) and to show one's history when it is opened (`conversation_history`), and never writes to them; it can show a conversation's folder (`conversation_folder`) and continue a conversation in the terminal (`terminal_open`), each found in Rust by the conversation's id.",
+  "description": "The island: receive state events and call only the commands it uses. It cannot move or resize windows itself (`island_fit` does it, bounded, in Rust), and it cannot quit, uninstall hooks, change rules or GitHub settings. It writes to GitHub only on a click: a review, to a pull request Rust read as asking for the account's review, a reply, beside a comment Rust read for the account, or a comment to Atlantis (`atlantis plan`, `atlantis apply`), worded in Rust, on one of the account's open pull requests with the plan it showed, still the latest on GitHub (ADR 0007). It reads the agents' own conversations on this computer only to list them (`conversations_all`) and to show one's history when it is opened (`conversation_history`), and never writes to them; it can show a conversation's folder (`conversation_folder`), continue a conversation in the terminal (`terminal_open`), hide conversations from Ferlo's list, in Ferlo's own file (`conversations_hide`), and move stopped ones to the system's Trash once confirmed, never deleting them (`conversations_trash`), each found in Rust by the conversation's id.",
   "windows": ["island"],
   "permissions": [
     "core:default",
@@ -17,6 +17,8 @@
     "allow-conversations-all",
     "allow-conversation-history",
     "allow-conversation-folder",
+    "allow-conversations-hide",
+    "allow-conversations-trash",
     "allow-opening-shown",
     "allow-away-now",
     "allow-respond",

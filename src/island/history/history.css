@@ -81,3 +81,25 @@
 .hist-busy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--text-xs); }
 .hist-busy > p { flex-basis: 100%; }
 .hist-said { color: var(--text-dim); font-size: var(--text-xs); }
+
+/* Hide or delete (#262): "…" on a row opens its actions under it; "Select"
+   picks several. The foot stays in sight as the list scrolls. */
+.conv-end { display: inline-flex; align-items: baseline; gap: 2px; }
+.conv-more { padding: 0 6px; border-color: transparent; background: none; color: var(--text-dim); font-size: var(--text-sm); line-height: 1.2; opacity: 0; }
+.conv-row:is(:hover, :focus-within) .conv-more, .conv-more[aria-expanded="true"] { opacity: 1; }
+.conv-lead { display: inline-flex; align-items: center; gap: 6px; }
+.conv-pick { margin: 0; accent-color: var(--brand); }
+.conv-hidden .conv-title { color: var(--text-dim); }
+.conv-menu { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line-faint); cursor: default; }
+.conv-confirm { flex-direction: column; align-items: stretch; }
+.conv-confirm > p { font-size: var(--text-sm); line-height: 1.45; }
+.conv-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.conv-hint { color: var(--text-faint); font-size: var(--text-xs); }
+.conv-delete:not(:disabled) { color: var(--tone-red); }
+.convs-foot { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 2px 2px; background: var(--notch); }
+.convs-foot > .conv-menu { margin: 0; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-card); }
+.convs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.convs-leaving, .convs-note { color: var(--text-dim); font-size: var(--text-xs); }
+.convs-left { color: var(--text-faint); }
+/* What takes the keys is brought into view above the foot, not under it. */
+.panel:has(.convs-foot) { scroll-padding-bottom: 56px; }

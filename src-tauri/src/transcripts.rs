@@ -1,11 +1,15 @@
 //! Every conversation Claude Code and the Codex keep on this computer
 //! (#262), for the Agents tab's "All": read from their own files when the
 //! list is shown, and then only what was added to each since; one's history
-//! only when you open it. Read only: nothing here writes to them, and
-//! nothing read leaves the computer. A conversation is found by its id among
-//! the files read here, never by a path the island gives.
+//! only when you open it. Nothing read leaves the computer, and nothing here
+//! writes to them: one you delete is moved to the system's Trash ([`tidy`]),
+//! and only so. A conversation is found by its id among the files read here,
+//! never by a path the island gives.
+
+pub mod tidy;
 
 use cortex_core::transcripts::history::{resume_args, resume_command, History, HistoryScan};
+use cortex_core::transcripts::tidy::conversation_key;
 use cortex_core::transcripts::{codex_titles, newest_first, Agent, ClaudeScan, CodexScan, Listed};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -61,20 +65,35 @@ struct Found {
     helpers: u32,
 }
 
+/// A conversation in the list, and whether you hid it.
+#[derive(Serialize)]
+pub struct Row {
+    #[serde(flatten)]
+    listed: Listed,
+    hidden: bool,
+}
+
 /// The conversations, the newest first.
 #[tauri::command]
-pub async fn conversations_all(app: AppHandle) -> Result<Vec<Listed>, String> {
+pub async fn conversations_all(app: AppHandle) -> Result<Vec<Row>, String> {
     // A first reading takes a second or so: on a thread of its own.
     tauri::async_runtime::spawn_blocking(move || {
         let own = app.state::<crate::requests::RequestsState>().own_sessions();
-        let state = app.state::<TranscriptsState>();
-        let mut files = state.files.lock().expect("transcripts poisoned");
-        all(
-            &mut files,
+        let hidden = tidy::hidden();
+        let listed = all(
+            &mut files(&app),
             claude_home().as_deref(),
             crate::extensions::codex_home().as_deref(),
             &own,
-        )
+        );
+        listed
+            .into_iter()
+            .map(|listed| Row {
+                hidden: conversation_key(listed.agent, &listed.id)
+                    .is_some_and(|key| hidden.contains(&key)),
+                listed,
+            })
+            .collect()
     })
     .await
     .map_err(|e| e.to_string())
