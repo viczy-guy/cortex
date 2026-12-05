@@ -370,9 +370,11 @@ Sessions stale for 30 min with no events are garbage-collected.
   leads out of the project Claude Code gives its hooks
   (`CLAUDE_PROJECT_DIR`, not the working directory, which a `cd` moves);
   "outside the sandbox" when a Claude Code shell command asks to run there.
-- The buttons light up once a click on them counts (400 ms). After a click on
-  the card that counts, past its buttons, ↵ allows it and esc denies it, until
-  a click goes elsewhere (one on its buttons too); a key held down, a focused
+- The buttons light up once a click on them counts (400 ms; a card seen
+  again after the island folded waits anew). After a click on the card that
+  counts, pressed and let go past its buttons with the primary button, ↵
+  allows it and esc denies it, until a click goes elsewhere (one on its
+  buttons, or of another button, too); a key held down, a focused
   button's, or one while the box or the fan is open is not the card's, and
   Always has no key. "Rule saved" shows a moment after an Always, once the
   rule is kept and written down, and a screen reader says it.

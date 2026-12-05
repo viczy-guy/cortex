@@ -52,7 +52,7 @@ import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
-import { agentRow, approvalCard, armCard, cardKey, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
+import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
@@ -930,6 +930,7 @@ function render(): void {
     for (const key of reviewsSeen) arrived.delete(key);
     reviewsSeen.clear();
     focus = null;
+    cardsOutOfSight();
     // The fan out keeps the island pinned: Rust then reports the click outside that puts it away.
     if (!fanOpen()) setPinned(false);
     setClock(false);
@@ -1934,6 +1935,11 @@ async function start(): Promise<void> {
     // A click that took the keys gives ↵ and esc to the card it went to (#256); any other takes them away.
     armCard(took ? event : null);
   }, { capture: true });
+  // As does any click in the window past the island, or of another button anywhere (#256).
+  window.addEventListener("click", (event) => {
+    if (!(event.target instanceof Node && root.contains(event.target))) armCard(null);
+  }, { capture: true });
+  for (const type of ["auxclick", "contextmenu"] as const) window.addEventListener(type, () => armCard(null), { capture: true });
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {
     if (!fanOpen() || !(event.target instanceof Element) || !event.target.isConnected) return;

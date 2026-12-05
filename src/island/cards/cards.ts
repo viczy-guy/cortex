@@ -205,19 +205,34 @@ export function savedNote(): HTMLElement | null {
   return note;
 }
 
-/** When each card was first drawn (#242, `settle.ts`). */
+/** When each card was first drawn (#242, `settle.ts`), since it was last out of sight. */
 const shownAt = new Map<string, number>();
+
+/** The island folded: a card seen again is new to the eye, and waits its moment anew (#256). */
+export function cardsOutOfSight(): void {
+  shownAt.clear();
+}
 /** The press a click comes from: a slow release is still the early press, and its count tells a double click. */
 let press: (Press & { id: string; control: boolean }) | null = null;
 // Only the click right after it: a press dragged off, or on a card's text,
 // never times a later key. The click comes in the same turn as the mouseup.
 window.addEventListener("mouseup", () => window.setTimeout(() => { press = null; }), true);
 
-/** Every card notes the presses on it, before its buttons, or the click that arms it (`armCard`), hear the click. */
+/**
+ * Every card notes the presses on it, before its buttons, or the click that
+ * arms it (`armCard`), hear the click. Only the primary button's, timed from
+ * the pointer's own start: a touch's mouse events may all come at its end,
+ * and a second button pressed meanwhile is no new press. The mouse event
+ * then gives its click count, on the same card only.
+ */
 function notePresses(card: HTMLElement, id: string): void {
-  card.addEventListener("mousedown", (event) => {
+  card.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
     const control = event.target instanceof Element && event.target.closest(CONTROLS) !== null;
-    press = { id, at: performance.now(), count: event.detail, control };
+    press = { id, at: performance.now(), count: 1, control };
+  }, true);
+  card.addEventListener("mousedown", (event) => {
+    if (event.button === 0 && press?.id === id) press.count = event.detail;
   }, true);
 }
 
