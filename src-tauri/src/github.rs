@@ -87,10 +87,10 @@ struct Inner {
     status: GithubStatus,
     prefs: Prefs,
     revision: u64,
-    /// A notice turned back on (#260): the next answer waits for all the
-    /// words, as an account's first does, so what came while it was off
+    /// A notice turned back on (#260): each account's next good answer waits
+    /// for all the words, as its first does, so what came while it was off
     /// arrives known and never rings later.
-    read_all_words: bool,
+    read_all_words: Vec<String>,
     // Kept until the worker reaps the child and restores the active account.
     running: Option<Arc<AtomicBool>>,
 }
@@ -131,7 +131,7 @@ impl GithubState {
                 },
                 prefs,
                 revision: 0,
-                read_all_words: false,
+                read_all_words: Vec::new(),
                 running: None,
             }),
             wake: Notify::new(),
@@ -930,7 +930,13 @@ pub fn github_set_notice(
             summary.off = off.clone();
         }
     } else {
-        inner.read_all_words = true;
+        let logins = inner
+            .status
+            .accounts
+            .iter()
+            .map(|a| a.login.clone())
+            .collect();
+        inner.read_all_words = logins;
     }
     inner.emit(&app);
     // The next check tells the island; no need to ask `gh` its accounts again.
@@ -1347,7 +1353,13 @@ pub async fn poller(app: AppHandle) {
                         .status
                         .accounts
                         .iter()
-                        .filter(|a| a.summary.is_some() && !inner.read_all_words)
+                        .filter(|a| {
+                            a.summary.is_some()
+                                && !inner
+                                    .read_all_words
+                                    .iter()
+                                    .any(|login| login.eq_ignore_ascii_case(&a.login))
+                        })
                         .map(|a| a.login.clone())
                         .collect::<Vec<_>>(),
                 ))
@@ -1372,8 +1384,12 @@ pub async fn poller(app: AppHandle) {
         let applied = {
             let mut inner = state.lock();
             if inner.revision == revision {
-                if matches!(result, Ok(PollResult::Accounts(_))) {
-                    inner.read_all_words = false;
+                if let Ok(PollResult::Accounts(accounts)) = &result {
+                    inner.read_all_words.retain(|login| {
+                        !accounts
+                            .iter()
+                            .any(|a| a.state == "ok" && a.login.eq_ignore_ascii_case(login))
+                    });
                 }
                 let status = &mut inner.status;
                 status.installer = None;

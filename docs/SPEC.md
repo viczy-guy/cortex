@@ -862,8 +862,9 @@ request the user approved, merged in the last hour, amber when its Atlantis
 plan was not applied (planned with changes, still planning, failed, locked,
 or its apply failed), and not at all when the user merged it and nothing
 was left unapplied. Turned off, a kind leaves the island at once, and a
-check under way is not taken; turned back on, what stood meanwhile is no
-news. The summary also carries the Atlantis tab's pull
+check under way is not taken; turned back on, what Cortex had read
+meanwhile is no news (the notifications list comes once a minute, so a
+comment from the minute before can still ring). The summary also carries the Atlantis tab's pull
 requests (#173).
 
 Cortex opens GitHub links from the current summaries (Atlantis's live logs
