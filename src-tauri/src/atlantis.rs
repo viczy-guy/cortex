@@ -55,8 +55,9 @@ fn post(
 ) -> Result<(), String> {
     let token = github::account_token(gh, login).map_err(|GhError(e)| e)?;
     // Turned off, hidden, another plan, or another pull request at that
-    // address while the token was read: nothing goes.
-    if now().is_none_or(|again| again.0 != id || again.1 != body) {
+    // address while the token or the plan was read: nothing goes.
+    let moved = || now().is_none_or(|again| again.0 != id || again.1 != body);
+    if moved() {
         return Err(MOVED.into());
     }
     // `-f` sends each value as a string, as it is: no `@file`, no placeholders.
@@ -75,7 +76,7 @@ fn post(
         &id_field,
     ];
     let response = github::run_gh(gh, &read, Some(&token)).map_err(|GhError(e)| e)?;
-    if !ask::still_latest(&response, planned_at) {
+    if !ask::still_latest(&response, planned_at) || moved() {
         return Err(MOVED.into());
     }
     let query = format!("query={}", reply::COMMENT);
@@ -163,6 +164,22 @@ mod tests {
         }
         let calls = calls(&gh);
         assert!(!calls.contains("[api]"), "{calls}");
+        let _ = std::fs::remove_dir_all(gh.parent().unwrap());
+    }
+
+    #[test]
+    fn an_account_turned_off_while_the_plan_was_read_again_sends_nothing() {
+        let gh = fake_gh(&made(AT, ID));
+        let body = "atlantis apply";
+        let asked = std::cell::Cell::new(0);
+        let now = || {
+            asked.set(asked.get() + 1);
+            (asked.get() == 1).then(|| (ID.to_owned(), body.to_owned()))
+        };
+        assert_eq!(post(&gh, "voce", ID, body, AT, now), Err(MOVED.into()));
+        let calls = calls(&gh);
+        assert!(calls.contains(ask::LATEST), "{calls}");
+        assert!(!calls.contains(reply::COMMENT), "{calls}");
         let _ = std::fs::remove_dir_all(gh.parent().unwrap());
     }
 

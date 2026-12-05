@@ -1006,8 +1006,8 @@ plan since, or another account, closes it; just before the comment goes,
 GitHub is read again, and another plan since sends nothing. With several
 projects changing, the Summary has "apply only this one" by each
 (`atlantis apply -p name`), and "✓ applied" once it was; only when the
-plan's comment was read whole and adds up to its statuses, and every
-project can be named alone. Once sent, the
+plan's comment was read whole and each project's numbers in it are its own
+status's, and every project can be named alone. Once sent, the
 line says "applying…" and under it "Applying… · commented `atlantis apply`
 on the PR as @you", until Atlantis's run moves; after three minutes
 without it, "Atlantis has not answered", with the pull request a click

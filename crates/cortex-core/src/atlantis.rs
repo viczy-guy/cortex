@@ -347,10 +347,14 @@ pub fn from_statuses(contexts: &Value) -> Option<Plan> {
             checks_failed = true;
         }
     }
-    let (add, change, destroy, projects, unchanged, failed) = plan_totals(&planned);
-    let envs = accounts(planned.iter().filter_map(|(name, _)| environment(name)));
     let plan_run = plan_run?;
     let (plan_at, author) = (plan_run.at, plan_run.creator);
+    // A project's status counts only from the account that wrote the plan's:
+    // anyone who may push can post one named for a project, with any numbers.
+    planned.retain(|(_, e)| e.creator == author);
+    applies.retain(|(_, e)| e.creator == author);
+    let (add, change, destroy, projects, unchanged, failed) = plan_totals(&planned);
+    let envs = accounts(planned.iter().filter_map(|(name, _)| environment(name)));
     let planned_stage = match plan_run.state {
         "PENDING" | "EXPECTED" => Stage::Planning,
         "SUCCESS" if failed == 0 => Stage::Planned,
@@ -1322,8 +1326,19 @@ fn merge(plan: &mut Plan, section: &Section) {
     }
     plan.groups = groups;
     // Each project's numbers are the question's: only from a comment read
-    // whole that adds up to the statuses.
-    if adds_up && !section.capped {
+    // whole that adds up to the statuses, every project to its own.
+    let own = |p: &Project| {
+        let [destroy, replace, change, add] = p.ops;
+        let printed = (
+            add.saturating_add(replace),
+            change,
+            destroy.saturating_add(replace),
+        );
+        plan.runs
+            .iter()
+            .any(|r| r.name == p.id() && (r.add, r.change, r.destroy) == printed)
+    };
+    if adds_up && !section.capped && changed.iter().all(|p| own(p)) {
         plan.targets = targets(&changed, &plan.applied_ids);
     }
     plan.drift = section.projects.iter().any(|p| p.drift);
@@ -1752,7 +1767,8 @@ mod tests {
             spaced,
         ]))
         .unwrap();
-        assert_eq!(plan.runs.len(), 3);
+        // Another account's status for a project is not read at all (#163).
+        assert_eq!(plan.runs.len(), 2);
         assert!(plan.runs.iter().all(|r| r.url.is_none()));
         assert_eq!(plan.live.as_ref().unwrap().url, None);
         assert!(!plan.has_link("https://atlantis.acme.dev/jobs/1"));
@@ -2906,6 +2922,46 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
         let one = "Ran Plan for project: `a` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n```diff\n  # aws_instance.a will be created\n```\n";
         let detail = read_comments(&[comment(one, "https://github.com/a/b/pull/3#c1")]);
         let plan = with_detail(from_statuses(&statuses).unwrap(), Some(&detail));
+        assert!(plan.targets.is_empty());
+    }
+
+    #[test]
+    fn a_projects_numbers_come_only_from_atlantis_and_each_must_match_its_own() {
+        let (statuses, detail) = two_projects();
+        // Anyone who may push can post a project's status: never read.
+        let someone = |context: &str, description: &str, at: &str| json!({"context": context, "state": "SUCCESS", "description": description, "createdAt": at, "creator": {"login": "someone"}});
+        let mut forged = statuses.clone();
+        forged.as_array_mut().unwrap()[1] = someone(
+            "atlantis/plan: a",
+            "Plan: 0 to add, 0 to change, 0 to destroy.",
+            AT,
+        );
+        let plan = from_statuses(&forged).unwrap();
+        assert_eq!(
+            (plan.add, plan.change, plan.destroy, plan.projects),
+            (2, 0, 0, 1)
+        );
+        // The comment still says what goes; no project alone.
+        let plan = with_detail(plan, Some(&detail));
+        assert_eq!(
+            (plan.add, plan.change, plan.replace, plan.destroy),
+            (2, 1, 1, 0)
+        );
+        assert!(plan.targets.is_empty());
+        let mut later = statuses.clone();
+        later.as_array_mut().unwrap().push(someone(
+            "atlantis/apply: a",
+            "Apply succeeded.",
+            "2026-11-25T10:05:00Z",
+        ));
+        let plan = with_detail(from_statuses(&later).unwrap(), Some(&detail));
+        assert_eq!(plan.targets.len(), 2);
+        assert!(plan.targets.iter().all(|t| !t.applied));
+        // The totals add up, but a destroy read in the wrong project: none alone.
+        let text = "Ran Plan for 2 projects:\n### 1. project: `a` dir: `x/production/sa-east-1/data/rds` workspace: `default`\n```diff\n  # aws_db_instance.orders will be created\n  # aws_db_parameter_group.orders will be updated in-place\n```\n### 2. project: `b` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n```diff\n  # aws_instance.a will be created\n  # aws_instance.b will be created\n  # aws_instance.old will be destroyed\n```\n";
+        let swapped = read_comments(&[comment(text, "https://github.com/a/b/pull/3#c1")]);
+        let plan = with_detail(from_statuses(&statuses).unwrap(), Some(&swapped));
+        assert_eq!((plan.add, plan.change, plan.destroy), (3, 1, 1));
         assert!(plan.targets.is_empty());
     }
 

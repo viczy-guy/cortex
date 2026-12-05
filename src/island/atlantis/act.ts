@@ -38,9 +38,9 @@ interface Asked {
   /** Its words, as Rust words them, and its project (Atlantis's id), or all. */
   command: string;
   project: string | null;
-  /** The run as it was asked: once it moves, Atlantis took it, and the line says the rest. */
-  stage: Plan["stage"];
+  /** When the run asked about began, and its plan: once a later run shows, Atlantis took it, and the line says the rest. */
   at: string;
+  plannedAt: string;
   phase: "sending" | "sent" | "failed";
   since: number;
   error: string | null;
@@ -67,7 +67,7 @@ const planned = (plan: Plan): boolean => plan.stage === "planned" || plan.stage 
 function stepOf(url: string, plan: Plan): Asked | null {
   const step = asked.get(url);
   if (!step || step.phase === "sending") return step ?? null;
-  const moved = plan.at > step.at || (step.project !== null && plan.targets.some((x) => x.id === step.project && x.applied));
+  const moved = plan.at > step.at || (step.project !== null && plan.planned_at === step.plannedAt && plan.targets.some((x) => x.id === step.project && x.applied));
   if (!moved) return step;
   asked.delete(url);
   return null;
@@ -178,7 +178,7 @@ function askButtons(url: string, raw: Plan, actions: AtlantisActions, className:
   if (raw.can_apply) {
     out.push(
       keyButton(className, t("atl.ask.apply"), `apply ${url}`, `cancel ${url}`, () => {
-        confirm(url, { project: null, plannedAt: raw.planned_at, login });
+        openApply(url, { project: null, plannedAt: raw.planned_at, login });
         actions.redraw();
       }),
     );
@@ -187,7 +187,7 @@ function askButtons(url: string, raw: Plan, actions: AtlantisActions, className:
 }
 
 /** Apply… opens for this plan and account, a failure before it gone. */
-function confirm(url: string, what: { project: string | null; plannedAt: string; login: string }): void {
+function openApply(url: string, what: { project: string | null; plannedAt: string; login: string }): void {
   if (asked.get(url)?.phase === "failed") asked.delete(url);
   confirming.set(url, what);
 }
@@ -345,7 +345,7 @@ function onlyOne(url: string, raw: Plan, project: string, name: string, actions:
   if (target.applied) return el("span", "plan-only-done", t("atl.ask.onlyDone"));
   if (!raw.can_apply || busy(stepOf(url, raw))) return null;
   const node = keyButton("btn-text plan-only", t("atl.ask.only"), `only ${url} ${target.id}`, `cancel ${url}`, () => {
-    confirm(url, { project: target.id, plannedAt: raw.planned_at, login });
+    openApply(url, { project: target.id, plannedAt: raw.planned_at, login });
     actions.redraw();
   });
   node.setAttribute("aria-label", `${t("atl.ask.only")} · ${project} · ${name}`);
@@ -355,7 +355,7 @@ function onlyOne(url: string, raw: Plan, project: string, name: string, actions:
 /** Asks Atlantis, as `login`, on the plan shown: Rust words it and checks it is still that plan (ADR 0007). */
 async function send(url: string, plan: Plan, login: string, ask: "plan" | "apply", project: string | null, command: string, redraw: () => void): Promise<void> {
   if (asked.get(url)?.phase === "sending") return;
-  const step: Asked = { login, ask, command, project, stage: plan.stage, at: plan.at, phase: "sending", since: Date.now(), error: null };
+  const step: Asked = { login, ask, command, project, at: plan.at, plannedAt: plan.planned_at, phase: "sending", since: Date.now(), error: null };
   asked.set(url, step);
   if (ask === "plan") confirming.delete(url);
   redraw();
