@@ -29,19 +29,22 @@ fn is_key(key: &str) -> bool {
 }
 
 /// The hidden ones, as their file says: an odd entry is left out, each once,
-/// the last [`MAX_HIDDEN`] kept.
-pub fn hidden_from_json(json: &str) -> Vec<String> {
+/// the last [`MAX_HIDDEN`] kept; none from a file that does not read as one.
+/// `None` for one another version of Ferlo wrote: it is kept as it is.
+pub fn hidden_from_json(json: &str) -> Option<Vec<String>> {
     let Ok(file) = serde_json::from_str::<serde_json::Value>(json) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
-    if file["version"].as_u64() != Some(1) {
-        return Vec::new();
+    match file.get("version").and_then(serde_json::Value::as_u64) {
+        Some(1) => {}
+        Some(_) => return None,
+        None => return Some(Vec::new()),
     }
     let keys = file["hidden"].as_array().into_iter().flatten();
-    kept(
+    Some(kept(
         keys.filter_map(serde_json::Value::as_str)
             .map(str::to_owned),
-    )
+    ))
 }
 
 pub fn hidden_to_json(hidden: &[String]) -> String {
@@ -113,22 +116,22 @@ mod tests {
     fn the_hidden_list_keeps_valid_keys_once_and_the_newest_past_its_cap() {
         let json = r#"{"version":1,"hidden":["claude a1","codex b2","claude a1","gemini c3","claude ../x",7,"codex b2 x"]}"#;
         // Each once, where it was hidden last.
-        assert_eq!(hidden_from_json(json), ["codex b2", "claude a1"]);
-        for broken in [
-            "",
-            "[]",
-            r#"{"version":2,"hidden":["claude a1"]}"#,
-            r#"{"version":1,"hidden":"claude a1"}"#,
-        ] {
-            assert!(hidden_from_json(broken).is_empty(), "{broken}");
+        assert_eq!(hidden_from_json(json).unwrap(), ["codex b2", "claude a1"]);
+        for broken in ["", "[]", "{}", r#"{"version":1,"hidden":"claude a1"}"#] {
+            assert_eq!(hidden_from_json(broken), Some(Vec::new()), "{broken}");
         }
+        // Another version's: kept as it is.
+        assert_eq!(
+            hidden_from_json(r#"{"version":2,"hidden":["claude a1"]}"#),
+            None
+        );
         let many: Vec<String> = (0..MAX_HIDDEN + 5)
             .map(|n| format!("claude c{n}"))
             .collect();
-        let kept = hidden_from_json(&hidden_to_json(&many));
+        let kept = hidden_from_json(&hidden_to_json(&many)).unwrap();
         assert_eq!(kept.len(), MAX_HIDDEN);
         assert_eq!(kept[0], "claude c5");
-        assert_eq!(hidden_from_json(&hidden_to_json(&kept)), kept);
+        assert_eq!(hidden_from_json(&hidden_to_json(&kept)).unwrap(), kept);
     }
 
     #[test]

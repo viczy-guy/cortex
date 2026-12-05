@@ -5,7 +5,7 @@
 //! island, moved to the system's Trash (where it can be put back from),
 //! never deleted.
 
-use super::{files, found};
+use super::{every, files};
 use cortex_core::transcripts::tidy::{
     conversation_key, hidden_changed, hidden_from_json, hidden_to_json, may_trash, Trashed,
     MAX_HIDDEN, MAX_TRASHED,
@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
 /// Ferlo's own list of the hidden ones, in its data folder.
@@ -41,10 +41,10 @@ pub struct TrashedOne {
     result: Trashed,
 }
 
-/// The hidden ones' keys ([`conversation_key`]).
+/// The hidden ones' keys ([`conversation_key`]); none when they cannot be read.
 pub(super) fn hidden() -> HashSet<String> {
     hidden_path()
-        .map(|path| read_hidden(&path))
+        .and_then(|path| read_hidden(&path))
         .unwrap_or_default()
         .into_iter()
         .collect()
@@ -67,17 +67,21 @@ fn hidden_path() -> Result<PathBuf, String> {
     Ok(crate::hooks::data_dir()?.join(HIDDEN_FILE))
 }
 
-fn read_hidden(path: &Path) -> Vec<String> {
-    crate::files::read_bounded(path, MAX_HIDDEN_BYTES)
-        .ok()
-        .flatten()
-        .map(|json| hidden_from_json(&json))
-        .unwrap_or_default()
+/// None when there is no file yet. One that cannot be read now, too big to
+/// be Ferlo's, or another version's is an error: written over, its list
+/// would be lost.
+fn read_hidden(path: &Path) -> Result<Vec<String>, String> {
+    match crate::files::read_bounded(path, MAX_HIDDEN_BYTES) {
+        Ok(Some(json)) => hidden_from_json(&json).ok_or_else(|| "another version".to_owned()),
+        Ok(None) if std::fs::symlink_metadata(path).is_err() => Ok(Vec::new()),
+        Ok(None) => Err("too big".to_owned()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn hide_in(path: &Path, keys: &[String], hide: bool) -> Result<(), String> {
     let _one = WRITING.lock().expect("hidden poisoned");
-    let hidden = hidden_changed(&read_hidden(path), keys, hide);
+    let hidden = hidden_changed(&read_hidden(path)?, keys, hide);
     crate::files::write_private(path, hidden_to_json(&hidden).as_bytes()).map_err(|e| e.to_string())
 }
 
@@ -93,20 +97,25 @@ pub async fn conversations_trash(
         return Err("too-many".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let live: HashSet<String> = app
-            .state::<crate::state::AppState>()
-            .snapshot()
-            .sessions
-            .into_iter()
-            .map(|session| session.key.session_id)
-            .collect();
         items
             .into_iter()
             .map(|Named { agent, id }| {
                 // The list's lock only while it is looked up: the Trash can be slow.
-                let file = found(&files(&app), agent, &id).map(|(file, _)| file);
-                let now = crate::state::now_ms();
-                let result = trashed(file, agent, live.contains(&id), now, move_to_trash);
+                let mut held = every(&files(&app), agent, &id);
+                let result = if held.len() > 1 {
+                    // Copied elsewhere with its id: which one you meant is not known.
+                    Trashed::Failed
+                } else {
+                    // Asked for each: one may have gone on while the one before moved.
+                    let live = app
+                        .state::<crate::state::AppState>()
+                        .snapshot()
+                        .sessions
+                        .iter()
+                        .any(|session| session.key.session_id == id);
+                    let file = held.pop().map(|(file, _)| file);
+                    trashed(file, agent, live, crate::state::now_ms(), move_to_trash)
+                };
                 TrashedOne { agent, id, result }
             })
             .collect()
@@ -133,8 +142,16 @@ fn trashed(
         Err(e) if e.kind() == ErrorKind::NotFound => return Trashed::Gone,
         _ => return Trashed::Failed,
     };
+    // Claude Code's helpers, in `<id>/subagents/`: a long one writes only its own file.
+    let helpers = file.with_extension("");
+    let theirs = (agent == Agent::Claude).then(|| helpers.join("subagents"));
+    let written = theirs
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
+        .filter_map(|entry| entry.metadata().ok().and_then(|m| m.modified().ok()));
     // Not known: taken as just now, so it stays.
     let modified_ms = modified
+        .map(|own| written.fold(own, SystemTime::max))
         .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
         .map_or(now_ms, |since| since.as_millis() as u64);
     if !may_trash(live, modified_ms, now_ms) {
@@ -143,7 +160,6 @@ fn trashed(
     if trash(&file).is_err() || std::fs::symlink_metadata(&file).is_ok() {
         return Trashed::Failed;
     }
-    let helpers = file.with_extension("");
     if agent == Agent::Claude && std::fs::symlink_metadata(&helpers).is_ok_and(|m| m.is_dir()) {
         // Its conversation went: one left behind holds only its helpers' files.
         let _ = trash(&helpers);
@@ -282,6 +298,36 @@ mod tests {
     }
 
     #[test]
+    fn one_whose_helper_writes_now_stays() {
+        let home = scratch("helper");
+        let file = home.join(format!("{ID}.jsonl"));
+        std::fs::write(&file, "{}\n").unwrap();
+        let long_ago = SystemTime::now() - std::time::Duration::from_millis(10 * QUIET_MS);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+        std::fs::create_dir_all(home.join(ID).join("subagents")).unwrap();
+        std::fs::write(home.join(ID).join("subagents/agent-a1.jsonl"), "{}\n").unwrap();
+        let never = |_: &Path| -> Result<(), String> { panic!("moved") };
+        let now = crate::state::now_ms();
+        assert_eq!(
+            trashed(Some(file.clone()), Agent::Claude, false, now, never),
+            Trashed::Running
+        );
+        // The Codex has no such helpers: its own file alone says.
+        let said_yes = |_: &Path| -> Result<(), String> { Ok(()) };
+        assert_eq!(
+            trashed(Some(file), Agent::Codex, false, now, said_yes),
+            Trashed::Failed,
+            "past the check (still there)"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn one_at_work_gone_or_not_moved_stays_and_says_why() {
         let home = scratch("kept");
         let trash = home.join("Trash");
@@ -353,21 +399,27 @@ mod tests {
     fn the_hidden_ones_are_written_in_ferlos_own_file() {
         let home = scratch("hidden");
         let path = home.join(HIDDEN_FILE);
-        assert!(read_hidden(&path).is_empty());
+        assert!(read_hidden(&path).unwrap().is_empty());
         let keys = ["claude a1", "codex b2"].map(str::to_owned);
         hide_in(&path, &keys, true).unwrap();
-        assert_eq!(read_hidden(&path), keys);
+        assert_eq!(read_hidden(&path).unwrap(), keys);
         hide_in(&path, &keys[..1], false).unwrap();
-        assert_eq!(read_hidden(&path), ["codex b2"]);
+        assert_eq!(read_hidden(&path).unwrap(), ["codex b2"]);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
-        // Too big to be one Ferlo wrote: read as none.
-        std::fs::write(&path, " ".repeat(MAX_HIDDEN_BYTES as usize + 1)).unwrap();
-        assert!(read_hidden(&path).is_empty());
+        // Too big to be Ferlo's, or another version's: never written over.
+        for kept in [
+            " ".repeat(MAX_HIDDEN_BYTES as usize + 1),
+            r#"{"version":2,"hidden":["claude a1"]}"#.to_owned(),
+        ] {
+            std::fs::write(&path, &kept).unwrap();
+            assert!(hide_in(&path, &keys, true).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), kept);
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 }

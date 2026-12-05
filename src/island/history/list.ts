@@ -27,7 +27,7 @@ const SECTIONS = { today: "convs.today", yesterday: "convs.yesterday", week: "co
 type Day = keyof typeof SECTIONS;
 /** Moved to the Trash only this long after it was confirmed: Undo until then. */
 const UNDO_MS = 5000;
-/** As Rust takes them at once (`cortex_core::transcripts::tidy::MAX_TRASHED`). */
+/** Sent to Rust this many at a time, as it takes them (`cortex_core::transcripts::tidy::MAX_TRASHED`). */
 const MAX_TRASHED = 100;
 type Named = Pick<ConversationListed, "agent" | "id">;
 
@@ -57,6 +57,8 @@ let leaving: { conversations: ConversationListed[]; until: number; timer: number
 const moving = new Set<string>();
 /** What the last move or hiding said, when not all of them went. */
 let note: string | null = null;
+/** Each hide or move: a reading asked before one may not know it. */
+let changes = 0;
 let countdown: number | undefined;
 
 /** As Rust writes a hidden one down (`conversation_key`). */
@@ -135,8 +137,9 @@ export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void): H
   }
   const words = fold(fieldText(SEARCH)).split(/\s+/).filter(Boolean);
   const found = kept.filter((c) => (showHidden || !c.hidden) && (agent === null || c.agent === agent) && (origin === null || c.origin === origin) && matches(c, words));
+  const filtered = words.length > 0 || agent !== null || origin !== null;
   if (kept.length === 0) items.push(el("p", "tab-none", t("convs.none")));
-  else if (found.length === 0) items.push(el("p", "tab-none", t("convs.noMatch")));
+  else if (found.length === 0) items.push(el("p", "tab-none", t(!filtered && !showHidden && hidden > 0 ? "convs.allHidden" : "convs.noMatch")));
   const now = new Date();
   let section: Day | null = null;
   for (const conversation of found.slice(0, shown)) {
@@ -154,7 +157,7 @@ export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void): H
       redraw();
     }), "convs more"));
   }
-  const end = foot(found, kept, hidden, live, redraw);
+  const end = foot(found, hidden, live, redraw);
   if (end) items.push(end);
   return items;
 }
@@ -187,15 +190,21 @@ export function allEscape(): boolean {
 
 async function read(redraw: () => void): Promise<void> {
   reading = true;
+  const asked = changes;
   try {
-    listed = await api.conversationsAll();
-    failed = false;
+    const got = await api.conversationsAll();
+    // A hide or a move since it was asked: its answer may not know it, so it is read again.
+    if (asked === changes) {
+      listed = got;
+      failed = false;
+      readAt = Date.now();
+    }
   } catch {
     // The list read before stays; the next drawing past FRESH_MS tries again.
     failed = true;
+    readAt = Date.now();
   } finally {
     reading = false;
-    readAt = Date.now();
   }
   redraw();
 }
@@ -419,13 +428,14 @@ function pick(key: string): void {
  * move said, and "Select" with "Show hidden"; in "Select", how many are
  * picked and what to do with them.
  */
-function foot(found: ConversationListed[], kept: ConversationListed[], hidden: number, live: ReadonlyMap<string, Live>, redraw: () => void): HTMLElement | null {
+function foot(found: ConversationListed[], hidden: number, live: ReadonlyMap<string, Live>, redraw: () => void): HTMLElement | null {
   const node = el("div", "convs-foot");
   if (leaving) node.append(leavingLine(leaving, redraw));
   if (note) node.append(el("p", "convs-note", note));
   const bar = el("div", "convs-bar");
   if (picked) {
-    const chosen = kept.filter((c) => picked?.has(keyOf(c)));
+    // Only the ones in sight: one picked, then left out by the search, stays as it is.
+    const chosen = found.filter((c) => picked?.has(keyOf(c)));
     const stopped = chosen.filter((c) => !live.has(c.id));
     if (askingMany && stopped.length > 0) {
       const panel = el("div", "conv-menu");
@@ -435,8 +445,8 @@ function foot(found: ConversationListed[], kept: ConversationListed[], hidden: n
       }, redraw);
       node.append(panel);
     }
-    const many = stopped.length > MAX_TRASHED;
-    bar.append(el("span", "conv-hint", many ? `${t("convs.picked", chosen.length)} · ${t("convs.atMost", MAX_TRASHED)}` : t("convs.picked", chosen.length)), el("span", "hist-gap"));
+    const running = found.some((c) => live.has(c.id));
+    bar.append(el("span", "conv-hint", running ? `${t("convs.picked", chosen.length)} · ${t("convs.runningStays")}` : t("convs.picked", chosen.length)), el("span", "hist-gap"));
     const hide = keepFocus(button("btn-neutral convs-act", t("convs.hidePicked"), () => void hideThem(chosen, true, redraw)), "convs pick hide");
     hide.disabled = chosen.length === 0;
     const remove = keepFocus(button("btn-neutral convs-act conv-delete", t("convs.deletePicked", stopped.length), () => {
@@ -444,7 +454,7 @@ function foot(found: ConversationListed[], kept: ConversationListed[], hidden: n
       focusOnDraw("convs many cancel");
       redraw();
     }), "convs pick delete");
-    remove.disabled = stopped.length === 0 || many;
+    remove.disabled = stopped.length === 0;
     bar.append(keepFocus(button("hist-link convs-act", t("common.cancel"), () => {
       picked = null;
       askingMany = false;
@@ -516,10 +526,11 @@ function tick(): void {
 
 /** Out of the list now; to the Trash once their time to undo is over. */
 function toTrash(conversations: ConversationListed[], redraw: () => void): void {
-  // One still in its time to undo goes now: one Undo at a time.
-  void moveNow(redraw);
+  // Ones still in their time to undo wait with these: Undo puts them all back.
+  const before = leaving?.conversations ?? [];
+  if (leaving) window.clearTimeout(leaving.timer);
   const timer = window.setTimeout(() => void moveNow(redraw), UNDO_MS);
-  leaving = { conversations, until: Date.now() + UNDO_MS, timer };
+  leaving = { conversations: [...before, ...conversations], until: Date.now() + UNDO_MS, timer };
   menu = null;
   picked = null;
   askingMany = false;
@@ -536,13 +547,17 @@ async function moveNow(redraw: () => void): Promise<void> {
   leaving = null;
   const keys = going.conversations.map(keyOf);
   for (const key of keys) moving.add(key);
-  let results: TrashedOne[];
-  try {
-    results = await api.conversationsTrash(going.conversations.map(named));
-  } catch {
-    results = going.conversations.map((c) => ({ ...named(c), result: "failed" as const }));
+  const results: TrashedOne[] = [];
+  for (let at = 0; at < going.conversations.length; at += MAX_TRASHED) {
+    const part = going.conversations.slice(at, at + MAX_TRASHED);
+    try {
+      results.push(...(await api.conversationsTrash(part.map(named))));
+    } catch {
+      results.push(...part.map((c) => ({ ...named(c), result: "failed" as const })));
+    }
   }
   for (const key of keys) moving.delete(key);
+  changes++;
   const went = new Set(results.filter((r) => r.result === "moved" || r.result === "gone").map(keyOf));
   if (listed) listed = listed.filter((c) => !went.has(keyOf(c)));
   const running = results.filter((r) => r.result === "running").length;
@@ -563,6 +578,7 @@ async function hideThem(conversations: ConversationListed[], hide: boolean, redr
     redraw();
     return;
   }
+  changes++;
   const keys = new Set(conversations.map(keyOf));
   for (const c of listed ?? []) if (keys.has(keyOf(c))) c.hidden = hide;
   menu = null;

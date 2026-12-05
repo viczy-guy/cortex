@@ -234,19 +234,27 @@ fn files(app: &AppHandle) -> std::sync::MutexGuard<'_, Files> {
 
 /// A conversation's file among those read, and its folder.
 fn found(files: &Files, agent: Agent, id: &str) -> Option<(PathBuf, String)> {
+    every(files, agent, id).into_iter().next()
+}
+
+/// Each file read that holds conversation `id`, and its folder: more than
+/// one when it was copied elsewhere.
+fn every(files: &Files, agent: Agent, id: &str) -> Vec<(PathBuf, String)> {
     match agent {
         Agent::Claude => files
             .claude
             .iter()
             .filter(|(path, _)| path.file_stem().is_some_and(|stem| stem == id))
-            .find_map(|(path, known)| {
+            .filter_map(|(path, known)| {
                 Some((path.clone(), known.scan.listed(id, known.helpers)?.folder))
-            }),
+            })
+            .collect(),
         Agent::Codex => files
             .codex
             .iter()
             .filter(|(_, known)| known.scan.id() == Some(id))
-            .find_map(|(path, known)| Some((path.clone(), known.scan.listed(None)?.folder))),
+            .filter_map(|(path, known)| Some((path.clone(), known.scan.listed(None)?.folder)))
+            .collect(),
     }
 }
 
@@ -614,6 +622,26 @@ mod tests {
         std::fs::create_dir_all(app.join("Contents")).unwrap();
         append(&app.join("Contents/Info.plist"), "");
         assert_eq!(reveals(&app), cfg!(target_os = "macos"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_conversation_copied_elsewhere_is_found_twice() {
+        let home = scratch("copied");
+        let claude = home.join(".claude");
+        for project in ["-loja", "-copia"] {
+            let dir = claude.join("projects").join(project);
+            std::fs::create_dir_all(&dir).unwrap();
+            append(
+                &dir.join(format!("{ID}.jsonl")),
+                &user("2026-12-05T10:00:00Z", "Corrige"),
+            );
+        }
+        let mut files = Files::default();
+        all(&mut files, Some(&claude), None, &HashSet::new());
+        // Which one a click meant is not known: the Trash refuses it.
+        assert_eq!(every(&files, Agent::Claude, ID).len(), 2);
+        assert!(every(&files, Agent::Codex, ID).is_empty());
         let _ = std::fs::remove_dir_all(&home);
     }
 
