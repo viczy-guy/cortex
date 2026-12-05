@@ -170,7 +170,7 @@ pub const QUERY: &str = r#"query {
   viewer { login }
   mine: search(query: "is:open is:pr author:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
     issueCount
-    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt headRefName repository { nameWithOwner } author { login } additions deletions changedFiles
+    nodes { ... on PullRequest { id number title url isDraft reviewDecision updatedAt headRefName repository { nameWithOwner } author { login } additions deletions changedFiles
       latestOpinionatedReviews(last: 10) { nodes { state submittedAt fullDatabaseId author { __typename login } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
@@ -232,9 +232,10 @@ pub struct PullRequest {
     pub requested_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_by: Option<String>,
-    /// On a review request: GitHub's own id for it, where a review from the
-    /// island goes (#91); a renamed repository never moves it. The box keeps
-    /// it, so a review goes only to the pull request it showed.
+    /// On a review request or one of yours: GitHub's own id for it, where a
+    /// review from the island goes (#91), and a comment to Atlantis (#163);
+    /// a renamed repository never moves it. The box keeps it, so a review
+    /// goes only to the pull request it showed.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub node_id: String,
     /// Its size as GitHub counts it: lines added and removed, files (#255).

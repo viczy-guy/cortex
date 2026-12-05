@@ -1,6 +1,7 @@
 //! Ferlo's Tauri app: the windows, the socket server and the commands the
 //! UI calls. `main.rs` only runs it, as in Tauri 2's template.
 
+mod atlantis;
 mod autostart;
 mod away;
 mod displays;
@@ -259,6 +260,7 @@ pub fn run() {
             suggestion::suggestion_browser,
             suggestion::suggestion_open,
             review::github_review,
+            atlantis::github_atlantis,
             reply::github_reply,
             reply::github_reply_undo,
             quit,

@@ -202,6 +202,22 @@ impl GithubState {
         })
     }
 
+    /// Where `atlantis plan` or `atlantis apply` goes as `login`, GitHub's
+    /// id for the pull request at `url`, and its words, while Ferlo reads
+    /// that account: only with the plan the island showed (#163).
+    pub fn atlantis_place(
+        &self,
+        login: &str,
+        url: &str,
+        planned_at: &str,
+        ask: cortex_core::atlantis::ask::Ask,
+        project: Option<&str>,
+    ) -> Option<(String, String)> {
+        self.read_now(login, |summary| {
+            cortex_core::atlantis::ask::place(summary, url, planned_at, ask, project)
+        })
+    }
+
     /// What `read` finds in the last answer for `login`, while Ferlo reads
     /// that account (GitHub on, the account shown and answering).
     fn read_now<T>(&self, login: &str, read: impl Fn(&GithubSummary) -> Option<T>) -> Option<T> {
