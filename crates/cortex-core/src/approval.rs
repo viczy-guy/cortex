@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::diff::{self, DiffLine};
-use crate::event::{HookEvent, QUESTION_TOOL};
+use crate::event::{HookEvent, DEFAULT_AGENT, QUESTION_TOOL};
 use crate::session::SessionKey;
 
 /// A pending request expires after this long and resolves to `Ask`.
@@ -295,8 +295,10 @@ impl ApprovalQueue {
             return Registered::Skip;
         }
         let (diff, diff_hidden) = diff_of(ev);
-        // A risk is a fact only for the tool it belongs to: the sandbox is the shell's.
-        let outside_sandbox = unsandboxed && tool_name == "Bash";
+        // A risk is a fact only for the tool it belongs to: the sandbox is
+        // Claude Code's shell's, whose schema has that field.
+        let outside_sandbox =
+            unsandboxed && tool_name == "Bash" && ev.agent.as_str() == DEFAULT_AGENT;
         let outside_project = outside_project(ev, &tool_name);
 
         let approval = PendingApproval {
@@ -899,6 +901,18 @@ mod tests {
             serde_json::json!({"dangerouslyDisableSandbox": true}),
         );
         let Registered::Card(card) = q.register(&tool, "r0".into(), 0) else {
+            panic!("must show a card");
+        };
+        assert!(!card.outside_sandbox && card.always_rule.is_none());
+        q.take("r0");
+        let theirs = HookEvent::parse(
+            &serde_json::json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
+                "cortex_agent": "my-agent", "tool_name": "Bash",
+                "tool_input": {"command": "ls", "dangerouslyDisableSandbox": true}})
+            .to_string(),
+        )
+        .unwrap();
+        let Registered::Card(card) = q.register(&theirs, "r0".into(), 0) else {
             panic!("must show a card");
         };
         assert!(!card.outside_sandbox && card.always_rule.is_none());

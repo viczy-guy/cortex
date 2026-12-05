@@ -147,15 +147,17 @@ const CONTROLS = "button, a, input, textarea, select, [contenteditable], [role=b
 
 /**
  * A click that took the island's keys (`target`), or `null` for any other:
- * on a permission card, past its buttons, and counting as a click on its
- * buttons would (`answers`), the card hears ↵ and esc; a click on one of its
- * buttons, even one dropped as too early, or anywhere else, takes them away.
+ * pressed and let go on a permission card past its buttons, and counting as
+ * a click on its buttons would (`answers`), it gives the card ↵ and esc; a
+ * click on one of its buttons, even one dropped as too early or dragged off
+ * it, or anywhere else, takes them away.
  */
 export function armCard(target: EventTarget | null): void {
   const card = target instanceof Element && !target.closest(CONTROLS) ? target.closest<HTMLElement>(".permission") : null;
   const id = card?.dataset.card;
+  const from = id !== undefined && press?.id === id && !press.control ? press : null;
   const now = performance.now();
-  armed = id !== undefined && answers(shownAt.get(id) ?? now, press?.id === id ? press : null, now) ? id : null;
+  armed = id !== undefined && from !== null && answers(shownAt.get(id) ?? now, from, now) ? id : null;
 }
 
 /** ↵ or esc for the permission card in view (`inView`, its id); true when the key was the card's. */
@@ -176,8 +178,20 @@ export function cardKey(event: KeyboardEvent, inView: string | null): boolean {
 let saved: { scope: string; until: number } | null = null;
 const SAVED_MS = 2500;
 
+/** What a screen reader says of it: one region kept apart from the redraws, its words written anew, as Settings' "Saved". */
+let heard: HTMLElement | null = null;
+
 function ruleSaved(rule: AlwaysRule, rerender: () => void): void {
   saved = { scope: alwaysScope(rule), until: performance.now() + SAVED_MS };
+  if (!heard) {
+    heard = el("div", "heard-only");
+    heard.setAttribute("role", "status");
+    document.body.append(heard);
+  }
+  const region = heard;
+  const words = `${t("card.ruleSaved")} · ${saved.scope}`;
+  region.textContent = "";
+  requestAnimationFrame(() => { region.textContent = words; });
   rerender();
   window.setTimeout(rerender, SAVED_MS);
 }
@@ -185,7 +199,6 @@ function ruleSaved(rule: AlwaysRule, rerender: () => void): void {
 export function savedNote(): HTMLElement | null {
   if (!saved || performance.now() >= saved.until) return null;
   const note = el("div", "rule-saved");
-  note.setAttribute("role", "status");
   note.append(el("i", undefined, "✓"), el("b", undefined, t("card.ruleSaved")), `· ${saved.scope}`);
   return note;
 }
@@ -193,7 +206,7 @@ export function savedNote(): HTMLElement | null {
 /** When each card was first drawn (#242, `settle.ts`). */
 const shownAt = new Map<string, number>();
 /** The press a click comes from: a slow release is still the early press, and its count tells a double click. */
-let press: (Press & { id: string }) | null = null;
+let press: (Press & { id: string; control: boolean }) | null = null;
 // Only the click right after it: a press dragged off, or on a card's text,
 // never times a later key. The click comes in the same turn as the mouseup.
 window.addEventListener("mouseup", () => window.setTimeout(() => { press = null; }), true);
@@ -201,7 +214,8 @@ window.addEventListener("mouseup", () => window.setTimeout(() => { press = null;
 /** Every card notes the presses on it, before its buttons, or the click that arms it (`armCard`), hear the click. */
 function notePresses(card: HTMLElement, id: string): void {
   card.addEventListener("mousedown", (event) => {
-    press = { id, at: performance.now(), count: event.detail };
+    const control = event.target instanceof Element && event.target.closest(CONTROLS) !== null;
+    press = { id, at: performance.now(), count: event.detail, control };
   }, true);
 }
 

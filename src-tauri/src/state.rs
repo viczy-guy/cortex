@@ -183,8 +183,9 @@ impl AppState {
 
     /// Resolve a pending approval from the UI. `always` records a rule.
     /// `None` for unknown/stale ids (nothing is sent anywhere); otherwise
-    /// whether all of it holds: an Always rule not written down is
-    /// `Some(false)`, so the card never says "Rule saved" for it (#256).
+    /// whether all of it holds: an Always rule not kept (the list full) or not
+    /// written down is `Some(false)`, so the card never says "Rule saved"
+    /// for it (#256).
     pub fn resolve(&self, request_id: &str, ui_decision: &str) -> Option<bool> {
         let decision = match ui_decision {
             "allow" | "always" => Decision::Allow,
@@ -192,7 +193,7 @@ impl AppState {
             "ask" => Decision::Ask,
             _ => return None,
         };
-        {
+        let kept = {
             let mut domain = self.domain.lock().expect("state poisoned");
             let taken = if ui_decision == "always" {
                 domain.approvals.take_always(request_id)
@@ -208,7 +209,10 @@ impl AppState {
                 return Some(true);
             }
             close_wait(&mut domain, &approval.session);
-        }
+            approval
+                .always_rule
+                .is_none_or(|rule| domain.approvals.rules().contains(&rule))
+        };
         // Answer the agent first: it must never wait on our disk.
         self.send(request_id, DecisionResponse::new(decision));
         if ui_decision == "always" {
@@ -217,6 +221,7 @@ impl AppState {
                 eprintln!("cortex: {error}");
                 return Some(false);
             }
+            return Some(kept);
         }
         Some(true)
     }

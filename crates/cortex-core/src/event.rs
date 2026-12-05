@@ -153,8 +153,11 @@ impl HookEvent {
             .unwrap_or_else(AgentId::default_agent);
 
         let get_str = |key: &str| obj.get(key).and_then(Value::as_str).map(str::to_owned);
-        // Claude Code's alone (#256): an agent it started inherits its variable.
-        let claude = agent.as_str() == DEFAULT_AGENT;
+        // Claude Code's alone (#256): an agent it started inherits its
+        // variable, and an event naming another agent, or naming one badly, is not its.
+        let claude = obj
+            .get("cortex_agent")
+            .is_none_or(|a| a.as_str() == Some(DEFAULT_AGENT));
 
         Ok(Self {
             kind: EventKind::from_name(name),
@@ -224,6 +227,7 @@ mod tests {
             Some("/work/app")
         );
         assert_eq!(project(r#","cortex_agent":"codex""#), None);
+        assert_eq!(project(r#","cortex_agent":"Bad Name""#), None);
     }
 
     #[test]

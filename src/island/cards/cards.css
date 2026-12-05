@@ -168,6 +168,15 @@
   font-size: var(--text-sm);
 }
 .rule-saved i { color: var(--tone-green); font-style: normal; font-weight: 800; }
+/* Heard, not seen: what a screen reader says of it. */
+.heard-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .rule-saved b { color: var(--text); font-weight: 600; }
 
 .permission .detail i { margin-right: 8px; color: var(--text-faint); font-style: normal; }
