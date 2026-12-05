@@ -29,7 +29,7 @@ pub use approval::{
     rules_from_json, rules_to_json, AlwaysRule, ApprovalQueue, PendingApproval, Registered,
     MAX_RULES,
 };
-pub use event::{AgentId, EventKind, HookEvent};
+pub use event::{AgentId, EventKind, HelperRef, HookEvent};
 pub use github::{GithubSummary, PullRequest};
 pub use protocol::{Answers, Decision, DecisionResponse};
 pub use session::{Session, SessionBoard, SessionKey, SessionState};

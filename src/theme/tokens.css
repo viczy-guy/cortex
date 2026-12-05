@@ -37,12 +37,14 @@
   --blue-450: #5b9dff;
   --sky-100: #d6efff;
   --sky-300: #6ebcf2;
+  --sky-250: #7dd3fc;
   --cyan-300: #67e8f9;
   --cyan-450: #3fc1dc;
   --indigo-300: #a5b4fc;
   --violet-300: #c4b5fd;
   --violet-400: #a78bfa;
   --pink-300: #f9a8d4;
+  --fuchsia-300: #f0abfc;
   --red-300: #fca5a5;
   --red-400: #f87171;
   --coral-400: #fb7a59;
@@ -240,6 +242,14 @@
   --agent-4: var(--amber-300);
   --agent-5: var(--pink-300);
   --agent-6: var(--cyan-300);
+  /* A conversation's helpers (#257), one per name: purples, blues and pinks,
+     never amber or red, which on the island mean "waits for you" and "failed". */
+  --helper-1: var(--violet-400);
+  --helper-2: var(--sky-250);
+  --helper-3: var(--pink-300);
+  --helper-4: var(--violet-300);
+  --helper-5: var(--blue-300);
+  --helper-6: var(--fuchsia-300);
   /* The mascot's reactions to clicks (#254): blue only when dizzy, red only
      when angry, always with a symbol, drawn in these. */
   --emo-dizzy: var(--royal-500);

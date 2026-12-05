@@ -51,6 +51,24 @@ export interface SessionView {
   receipt: Receipt | null;
   /** Asked from the island (ADR 0006): the request it runs for. */
   request: string | null;
+  /** Its helpers (#257), in the order they started. */
+  helpers: HelperView[];
+  /** It stopped while helpers still worked: it waits on them. */
+  stopped: boolean;
+}
+
+/** A helper the conversation called (#257): one of Claude Code's own, or one of the user's agents. */
+export interface HelperView {
+  id: string;
+  /** Its kind: "Explore", "aws-security-auditor"; empty when not given. */
+  name: string;
+  /** What it was asked, when its call said. */
+  asked: string | null;
+  /** What it runs now; `null` while it thinks. */
+  doing: string | null;
+  started_ms: number;
+  /** Once it stopped; it goes a minute later. */
+  finished_ms: number | null;
 }
 
 /** What a request took, written as its agent stops (#255): "4 min · 3 files · +40 −12". */
@@ -96,6 +114,8 @@ export interface PendingApproval {
   created_ms: number;
   /** Asked from the island (ADR 0006): the request it belongs to. Waits 9 minutes; no terminal to answer in. */
   request: string | null;
+  /** The helper that asks (#257), by its kind; `null` for the conversation itself. */
+  helper: string | null;
 }
 
 /** An "Always allow" rule: for Bash, `pattern` is the program name. */

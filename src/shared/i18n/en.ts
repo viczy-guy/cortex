@@ -32,6 +32,14 @@ export const en = {
   "work.done": (name: string) => `${name} finished`,
   "work.waiting": (name: string) => `${name} needs you`,
   "work.failed": (name: string) => `${name} failed`,
+  "work.helpers": (name: string, n: number) => `${name} with ${many(n, "helper", "helpers")} working`,
+  // A conversation's helpers (#257).
+  "helpers.title": "helpers",
+  "helpers.working": (n: number) => `${n} working`,
+  "helpers.done": (n: number) => `${n} done`,
+  "helpers.finished": "done",
+  "helpers.unnamed": "helper",
+  "helpers.waiting": (n: number) => `waiting on ${many(n, "helper", "helpers")}`,
   // Skills and plugins (#227).
   "ext.search": "Search by name or what it does",
   "ext.plugins": "Plugins",
@@ -408,6 +416,8 @@ export const en = {
   "card.wantsFetch": "wants to open a web address",
   "card.wantsTool": (tool: string) => `wants to use ${tool}`,
   "card.inFolder": "in the folder",
+  "card.helper": "(helper)",
+  "card.inChatOf": "for the conversation in",
   "card.outsideProject": "outside the project folder",
   "card.outsideSandbox": "outside the sandbox",
   "card.ruleSaved": "Rule saved",

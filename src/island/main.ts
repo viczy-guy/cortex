@@ -57,6 +57,7 @@ import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
+import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
 import { agentNotice, awayLine, githubNotice, sayLine, type ViewNotice } from "./notices/notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
@@ -234,6 +235,7 @@ setWorkHooks({
   tone: toneOf,
   reviewStands: (id) => requestNotices.has(`request-review:${id}`),
   redraw: render,
+  mascot: () => mascot,
 });
 
 /** Every GitHub notice of the shown accounts, once each, clicked away or not. */
@@ -1396,7 +1398,7 @@ function cardsInView(): HTMLElement[] {
   const top = note ? [note] : [];
   const [first, ...rest] = snapshot.approvals;
   if (!first) return top;
-  const card = first.questions.length > 0 ? questionCard(first, render) : approvalCard(first, render);
+  const card = first.questions.length > 0 ? questionCard(first, render) : approvalCard(first, mascot, render);
   return rest.length === 0 ? [...top, card] : [...top, card, nextUp(rest)];
 }
 
@@ -1519,7 +1521,12 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);
         const ago = waited(new Date(session.last_event_ms).toISOString());
-        return agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
+        const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
+        if (session.helpers.length === 0) return row;
+        // Its helpers under it (#257).
+        const group = el("div", `agent-group tone-${tone}`);
+        group.append(row, helperRows(session, sessionKey(session), mascot, render));
+        return group;
       });
     case "prs":
       for (const row of tabs.reviews.rows) if (row.fresh) reviewsSeen.add(row.key);

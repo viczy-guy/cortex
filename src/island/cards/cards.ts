@@ -11,7 +11,9 @@ import {
 import { diffView } from "../../shared/diff-view";
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
+import type { Mascot } from "../../shared/mascots";
 import { alwaysScope } from "../../shared/rules";
+import { sticker, waitingOn } from "../helpers/helpers";
 import { agentIcon, agentName } from "../notch";
 import { answers, keyAnswer, type Press, SETTLE_MS } from "./settle";
 
@@ -36,7 +38,8 @@ export function agentRow(session: SessionView, tag: HTMLElement, tone: string, a
   const row = el("button", `rev-row agent-row tone-${tone}`);
   row.type = "button";
   const folder = session.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? session.key.agent;
-  const doing = (session.state === "working" || session.state === "thinking") && session.current ? fromRust(session.current) : stateLabel(session.state);
+  // Stopped with helpers still at work, it is not done: it waits on them (#257).
+  const doing = waitingOn(session) ?? ((session.state === "working" || session.state === "thinking") && session.current ? fromRust(session.current) : stateLabel(session.state));
   const steps = session.ticker.slice(-3).map((step) => fromRust(step.label));
   const trail = session.prompt ? `“${session.prompt}”` : steps.length > 0 ? `↳ ${steps.join(" · ")}` : "";
   row.append(tag, el("span", "rev-title", folder), el("span", "rev-age", ago), el("span", "rev-sub agent-doing", doing));
@@ -64,7 +67,7 @@ const WANTS = new Map<string, "card.wantsRun" | "card.wantsEdit" | "card.wantsWr
  * the risks Rust found to be facts; one filled button, Allow, with Deny
  * beside it and Always far to the left, as it counts for good.
  */
-export function approvalCard(approval: PendingApproval, rerender: () => void): HTMLElement {
+export function approvalCard(approval: PendingApproval, mascot: Mascot, rerender: () => void): HTMLElement {
   const id = approval.request_id;
   const card = el("div", "card approval permission");
   card.dataset.card = id;
@@ -74,7 +77,11 @@ export function approvalCard(approval: PendingApproval, rerender: () => void): H
   const agent = approval.session.agent;
   const wants = WANTS.get(approval.tool_name);
   const who = el("span", "card-who");
-  who.append(el("b", undefined, agentName(agent)), ` ${wants ? t(wants) : t("card.wantsTool", approval.tool_name)}`);
+  const asks = wants ? t(wants) : t("card.wantsTool", approval.tool_name);
+  // A helper asking (#257) is named, with its sticker; its conversation is the folder's.
+  const helper = approval.helper;
+  if (helper) who.append(sticker(helper, mascot), el("b", undefined, helper), ` ${t("card.helper")} ${asks}`);
+  else who.append(el("b", undefined, agentName(agent)), ` ${asks}`);
   const head = el("div", "card-head");
   head.append(agentIcon(agent), who);
   // A tool with no words of its own is named in the phrase already.
@@ -83,7 +90,7 @@ export function approvalCard(approval: PendingApproval, rerender: () => void): H
 
   const where = el("div", "card-where");
   const folder = approval.folder?.split(/[\\/]/).filter(Boolean).at(-1);
-  if (folder) where.append(`${t("card.inFolder")} `, el("code", undefined, folder), " · ");
+  if (folder) where.append(`${t(helper ? "card.inChatOf" : "card.inFolder")} `, el("code", undefined, folder), " · ");
   // Asked from the island (#86): it waits 9 minutes, and there is no terminal to answer in.
   where.append(approval.request ? el("span", "card-from", t("card.fromIsland")) : terminalLink(id));
   card.append(where);

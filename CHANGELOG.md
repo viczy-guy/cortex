@@ -18,6 +18,13 @@ follows [Semantic Versioning](https://semver.org).
 - **Send a suggestion** from Settings → About, or from the menu-bar item:
   an idea or a problem becomes an issue in Ferlo's repository, sent with
   your GitHub account; without one, through the browser or copied (#250).
+- **A conversation's helpers:** when Claude Code calls a helper (one of its
+  own, like Explore, or one of your agents), the Agents tab lists it under
+  the conversation, with what it was asked, what it runs now and for how
+  long; on the closed island, its sticker (your mascot, small, in a color
+  per name) sticks to Claude Code's icon. A card a helper asks with says
+  which. A conversation that stops with helpers still at work says
+  "waiting on 2 helpers", and is done when they are (#257).
 
 ### Changed
 
