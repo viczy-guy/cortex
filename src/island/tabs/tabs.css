@@ -70,12 +70,12 @@
 /* The rows of Agents and PRs (#255): the reviews' row, ringed in its color
    when it asks for something. */
 /* With its helpers under it (#257), a conversation's row and their list are one card. */
-:is(.rev-row, .agent-group):is(.tone-green, .tone-blue, .tone-amber, .tone-red, .tone-atlantis) { box-shadow: var(--shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--row-tone) 45%, transparent); }
-:is(.rev-row, .agent-group).tone-green { --row-tone: var(--tone-green); }
-:is(.rev-row, .agent-group).tone-blue { --row-tone: var(--tone-blue); }
-:is(.rev-row, .agent-group).tone-amber { --row-tone: var(--tone-amber); }
-:is(.rev-row, .agent-group).tone-red { --row-tone: var(--tone-red); }
-:is(.rev-row, .agent-group).tone-atlantis { --row-tone: var(--tone-atlantis); }
+:is(.rev-row, .agent-group, .pr-group):is(.tone-green, .tone-blue, .tone-amber, .tone-red, .tone-atlantis) { box-shadow: var(--shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--row-tone) 45%, transparent); }
+:is(.rev-row, .agent-group, .pr-group).tone-green { --row-tone: var(--tone-green); }
+:is(.rev-row, .agent-group, .pr-group).tone-blue { --row-tone: var(--tone-blue); }
+:is(.rev-row, .agent-group, .pr-group).tone-amber { --row-tone: var(--tone-amber); }
+:is(.rev-row, .agent-group, .pr-group).tone-red { --row-tone: var(--tone-red); }
+:is(.rev-row, .agent-group, .pr-group).tone-atlantis { --row-tone: var(--tone-atlantis); }
 .agent-row { align-items: center; }
 .agent-row .tag { align-self: start; }
 .agent-doing { color: var(--text); }

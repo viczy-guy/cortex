@@ -8,7 +8,9 @@
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import type { AtlantisRun, Plan, Watched } from "../../shared/ipc";
+import { readyToMerge } from "../github/cares";
 import { atlantisIcon } from "../notch";
+import { mergeLine } from "./act";
 import { explainButton, explanation } from "./explain";
 import { appliedLine, envTags, planChips, planSummary } from "./plans";
 
@@ -234,6 +236,8 @@ export function atlantisCard(w: Watched, opened: boolean, actions: CardActions):
   if (!opened) return card;
   card.append(nowLine(w, plan, actions.open));
   if (plan.stage === "applied") card.append(appliedLine(plan));
+  // Yours, applied, approved and green: only the merge is left, on GitHub (#163).
+  if (w.own && !w.merged && plan.stage === "applied" && readyToMerge(w.pull)) card.append(mergeLine(() => actions.open(w.pull.url)));
   if (plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied") card.append(...planSummary(plan));
   const explained = explanation(w.pull.url, plan);
   if (explained) card.append(explained);

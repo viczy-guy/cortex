@@ -1,7 +1,10 @@
 import { el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import type { AccountStatus, GithubSummary, PullRequest } from "../../shared/ipc";
+import { mergeLine, type AtlantisActions } from "../atlantis/act";
 import type { Tone } from "../notch";
+import { readyToMerge } from "./cares";
+import { withLine } from "./reviews";
 
 type SummarizedAccount = AccountStatus & { summary: GithubSummary };
 
@@ -21,8 +24,8 @@ function ownState(pr: PullRequest): { tone: Tone; say: string } {
 
 export const ownTone = (pr: PullRequest): Tone => ownState(pr).tone;
 
-/** The PRs tab's "Your PRs" (#255): each in its state's color; a click opens it. */
-export function ownRows(accounts: SummarizedAccount[], open: (url: string) => void): HTMLElement {
+/** The PRs tab's "Your PRs" (#255): each in its state's color; a click opens it. Under it, its Atlantis line and "Ready to merge" (#163). */
+export function ownRows(accounts: SummarizedAccount[], open: (url: string) => void, atlantis: AtlantisActions): HTMLElement {
   const list = el("div", "rev-rows");
   const several = accounts.length > 1;
   let more = 0;
@@ -37,7 +40,7 @@ export function ownRows(accounts: SummarizedAccount[], open: (url: string) => vo
         event.stopPropagation();
         open(pr.url);
       });
-      list.append(row);
+      list.append(withLine(row, pr, atlantis, `tone-${tone}`, ...(readyToMerge(pr) ? [mergeLine(() => open(pr.url))] : [])));
     }
     more += Math.max(0, summary.mine_total - summary.mine.length);
   }

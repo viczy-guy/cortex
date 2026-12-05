@@ -1626,7 +1626,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf, replier: replierOf, open: openLink }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);
@@ -1641,9 +1641,9 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
       for (const row of tabs.reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
       return [
         el("div", "tab-section", t("prs.review")),
-        reviewRows(tabs.reviews.rows, tabs.reviews.more, openReview),
+        reviewRows(tabs.reviews.rows, tabs.reviews.more, openReview, { open: openLink, redraw: render }),
         el("div", "tab-section", t("prs.mine")),
-        ownRows(tabs.accounts, openLink),
+        ownRows(tabs.accounts, openLink, { open: openLink, redraw: render }),
       ];
     case "chats":
       return [chatList(tabs.chats)];

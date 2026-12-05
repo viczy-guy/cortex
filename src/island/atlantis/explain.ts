@@ -39,14 +39,14 @@ function ask(url: string, plannedAt: string, key: string, redraw: () => void): v
     });
 }
 
-/** "Explain" (or "Explaining…" while Claude Code reads it); none once explained. */
-export function explainButton(url: string, plan: Plan, redraw: () => void): HTMLButtonElement | null {
+/** "Explain" (or "Explaining…" while Claude Code reads it), in the look asked; none once explained. */
+export function explainButton(url: string, plan: Plan, redraw: () => void, className = "btn-neutral"): HTMLButtonElement | null {
   if (!canExplain(plan)) return null;
   const key = keyOf(url, plan);
   const now = explained.get(key);
   if (now?.state === "done") return null;
   const asking = now?.state === "asking";
-  const node = button("btn-neutral", t(asking ? "explain.asking" : now?.state === "failed" ? "explain.again" : "explain.ask"), () => {
+  const node = button(className, t(asking ? "explain.asking" : now?.state === "failed" ? "explain.again" : "explain.ask"), () => {
     if (explained.get(key)?.state === "asking") return;
     explained.set(key, { state: "asking" });
     redraw();

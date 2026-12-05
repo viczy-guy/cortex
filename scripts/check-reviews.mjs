@@ -2,7 +2,7 @@
 // Node strips the types of the file it imports.
 import assert from "node:assert/strict";
 
-import { cares } from "../src/island/github/cares.ts";
+import { cares, readyToMerge } from "../src/island/github/cares.ts";
 
 const plan = (stage, destroy, replace, production = false) => ({ stage, add: 1, change: 0, destroy, replace, production });
 
@@ -20,5 +20,19 @@ assert.deepEqual(cares({ checks: "passing", plan: plan("planned", 0, 2) }), [{ k
 for (const stage of ["planning", "plan_failed", "applied", "apply_failed", "locked"]) {
   assert.deepEqual(cares({ checks: "passing", plan: plan(stage, 2, 0) }), [], stage);
 }
+
+// Ready to merge (#163): approved, green and applied, or without Atlantis; never a draft.
+const mine = (review, checks, plan = null, draft = false) => ({ review, checks, plan, draft });
+assert.equal(readyToMerge(mine("approved", "passing")), true, "approved and green, no Atlantis");
+assert.equal(readyToMerge(mine("approved", "none")), true, "no checks at all: nothing red");
+assert.equal(readyToMerge(mine("approved", "passing", plan("applied", 0, 0))), true);
+for (const stage of ["planning", "planned", "plan_failed", "locked", "applying", "apply_failed"]) {
+  assert.equal(readyToMerge(mine("approved", "passing", plan(stage, 0, 0))), false, `not applied: ${stage}`);
+}
+assert.equal(readyToMerge(mine("approved", "pending")), false, "checks running");
+assert.equal(readyToMerge(mine("approved", "failing")), false, "checks failing");
+assert.equal(readyToMerge(mine("required", "passing")), false, "not approved");
+assert.equal(readyToMerge(mine("changes_requested", "passing")), false);
+assert.equal(readyToMerge(mine("approved", "passing", null, true)), false, "a draft");
 
 console.log("reviews: ok");
