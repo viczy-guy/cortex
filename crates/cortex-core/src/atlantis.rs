@@ -8,6 +8,8 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+pub mod ask;
+
 /// Folders whose name makes an environment production, as the maintainer
 /// set them (24/11/2026, "for now").
 const PRODUCTION: [&str; 5] = ["production", "prod", "prd", "infraestructure", "network"];
@@ -166,6 +168,40 @@ impl Applied {
     }
 }
 
+/// One project of a plan that changes several, to apply alone (#163).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Target {
+    /// As the Resumo heads its changes (`Group::project`).
+    pub label: String,
+    /// Atlantis's id for it, as its statuses name it: its name, else
+    /// "dir/workspace".
+    pub id: String,
+    /// The comment that applies it alone: "atlantis apply -p name".
+    pub command: String,
+    /// Its own counts, as Terraform prints them, and where.
+    pub add: u32,
+    pub change: u32,
+    pub destroy: u32,
+    pub env: Option<String>,
+    pub production: bool,
+    /// Applied since the plan, alone.
+    pub applied: bool,
+}
+
+/// Why Atlantis refused to apply, by its own words ("**Apply Failed**: …").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    Approval,
+    Mergeable,
+    /// The base branch moved: it must be merged into the pull request.
+    Diverged,
+    Policies,
+    Locked,
+    /// Words of its own, in the plan's `error`.
+    Other,
+}
+
 /// What runs now in a plan or an apply (#173).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Live {
@@ -219,6 +255,17 @@ pub struct Plan {
     /// Once applied: what the applies of this plan did, by their comments;
     /// `None` until every project's end was read (#248).
     pub applied: Option<Applied>,
+    /// With several projects changing, each one, to apply alone (#163).
+    pub targets: Vec<Target>,
+    /// An apply Atlantis refused to run (its approval, its mergeability…):
+    /// the plan stands, to apply once that is met (#163).
+    pub refused: Option<Refusal>,
+    /// What the island may ask Atlantis now, as `ask::comment` allows it (#163).
+    pub can_plan: bool,
+    pub can_apply: bool,
+    /// Projects an apply after this plan applied, by Atlantis's id for them.
+    #[serde(skip)]
+    pub applied_ids: Vec<String>,
     /// Projects whose plan failed, by their statuses.
     #[serde(skip)]
     pub failed: u32,
@@ -227,8 +274,8 @@ pub struct Plan {
     pub checks_failed: bool,
     #[serde(skip)]
     pub drift: bool,
-    /// When this run's stage began, as GitHub writes it: a new run, a new notice.
-    #[serde(skip)]
+    /// When this run's stage began, as GitHub writes it: a new run, a new
+    /// notice; and the island's comment to Atlantis was taken (#163).
     pub at: String,
     /// When its plan ran: a comment is only ever read as this plan's when
     /// posted then. The island keeps an explanation (#162) by it.
@@ -236,6 +283,10 @@ pub struct Plan {
     /// The account that wrote the plan's status: only its comments are read.
     #[serde(skip)]
     pub author: String,
+    /// A project's status came from another account: left out, so what an
+    /// apply would do is not known (#163).
+    #[serde(skip)]
+    pub foreign: bool,
 }
 
 /// One commit status, as far as it is read.
@@ -300,10 +351,18 @@ pub fn from_statuses(contexts: &Value) -> Option<Plan> {
             checks_failed = true;
         }
     }
-    let (add, change, destroy, projects, unchanged, failed) = plan_totals(&planned);
-    let envs = accounts(planned.iter().filter_map(|(name, _)| environment(name)));
     let plan_run = plan_run?;
     let (plan_at, author) = (plan_run.at, plan_run.creator);
+    // A project's status counts only from the account that wrote the plan's:
+    // anyone who may push can post one named for a project, with any numbers.
+    let foreign = planned
+        .iter()
+        .chain(&applies)
+        .any(|(_, e)| e.creator != author);
+    planned.retain(|(_, e)| e.creator == author);
+    applies.retain(|(_, e)| e.creator == author);
+    let (add, change, destroy, projects, unchanged, failed) = plan_totals(&planned);
+    let envs = accounts(planned.iter().filter_map(|(name, _)| environment(name)));
     let planned_stage = match plan_run.state {
         "PENDING" | "EXPECTED" => Stage::Planning,
         "SUCCESS" if failed == 0 => Stage::Planned,
@@ -334,12 +393,18 @@ pub fn from_statuses(contexts: &Value) -> Option<Plan> {
     // A live log only from the account that writes Atlantis's own plan
     // status, and only one named for Atlantis: anyone who may push can post
     // a status with any link, even one named "atlantis/plan".
-    let trusted = author.to_ascii_lowercase().contains("atlantis");
+    let trusted = named_for_atlantis(author);
     let link =
         |e: &Entry| (trusted && e.creator == author && is_job_url(e.url)).then(|| e.url.to_owned());
     let (live, runs, [runs_hidden, runs_done, runs_total]) =
         runs(stage, at, plan_at, &hooks, &planned, &applies, &link);
     let production = envs.iter().any(|e| e.production);
+    // Applied alone since the plan (`-p`): not to apply again.
+    let applied_ids = applies
+        .iter()
+        .filter(|(_, a)| a.at > plan_at && a.state == "SUCCESS")
+        .map(|(name, _)| (*name).to_owned())
+        .collect();
     let mut plan = Plan {
         stage,
         add,
@@ -364,15 +429,27 @@ pub fn from_statuses(contexts: &Value) -> Option<Plan> {
         runs_done,
         runs_total,
         applied: None,
+        targets: Vec::new(),
+        refused: None,
+        can_plan: false,
+        can_apply: false,
+        applied_ids,
         failed,
         checks_failed,
         drift: false,
         at: at.into(),
         planned_at: plan_at.into(),
         author: author.into(),
+        foreign,
     };
     plan.alerts = alerts(&plan);
     Some(plan)
+}
+
+/// An account named for Atlantis: anyone who may push can post a status
+/// named "atlantis/plan", only Atlantis's own account is named so.
+pub(crate) fn named_for_atlantis(login: &str) -> bool {
+    login.to_ascii_lowercase().contains("atlantis")
 }
 
 /// The plan's counts by its projects' statuses: (add, change, destroy,
@@ -665,6 +742,10 @@ pub struct Comment<'a> {
 pub struct Project {
     pub name: String,
     pub dir: String,
+    /// Its workspace, and whether Atlantis has a name for it (else its
+    /// folder stands in for `name`).
+    pub workspace: String,
+    pub named: bool,
     /// (op, resource type) → (count, first address), as far as kept.
     pub changes: BTreeMap<(Op, String), (u32, String)>,
     /// Every resource line, kept or not, by op (destroy, replace, change, add).
@@ -672,7 +753,21 @@ pub struct Project {
     pub no_changes: bool,
     pub drift: bool,
     pub error: Option<String>,
+    /// Its error is Atlantis's refusal to run it ("**Apply Failed**: …"),
+    /// not Terraform's.
+    pub refused: bool,
     pub locked_by: Option<u64>,
+}
+
+impl Project {
+    /// Atlantis's id for it, as its statuses name it.
+    fn id(&self) -> String {
+        if self.named {
+            self.name.clone()
+        } else {
+            format!("{}/{}", self.dir, self.workspace)
+        }
+    }
 }
 
 /// The latest plan, or apply, out of a pull request's last comments.
@@ -873,13 +968,20 @@ fn section(comments: &[Comment], start: &str, continued: &str) -> Option<Section
             if words.starts_with("No changes.") {
                 current(&mut read.projects).no_changes = true;
             }
-            if let Some(reason) = words
-                .strip_prefix("**Plan Failed**:")
-                .or_else(|| words.strip_prefix("**Apply Failed**:"))
-            {
-                current(&mut read.projects)
-                    .error
-                    .get_or_insert_with(|| clip(reason));
+            // Atlantis writes its refusal outside a block: inside, it is output.
+            let refusal = (!fenced)
+                .then(|| {
+                    words
+                        .strip_prefix("**Plan Failed**:")
+                        .or_else(|| words.strip_prefix("**Apply Failed**:"))
+                })
+                .flatten();
+            if let Some(reason) = refusal {
+                let project = current(&mut read.projects);
+                if project.error.is_none() {
+                    project.error = Some(clip(reason));
+                    project.refused = true;
+                }
                 continue;
             }
             if words.starts_with("**Plan Error**") || words.starts_with("**Apply Error**") {
@@ -963,9 +1065,11 @@ fn header(line: &str) -> Option<Project> {
         Some(rest[at..end].chars().take(MAX_NAME_CHARS).collect())
     };
     let dir = field("dir")?;
-    let name = field("project").unwrap_or_else(|| dir.clone());
+    let named = field("project");
     Some(Project {
-        name,
+        name: named.clone().unwrap_or_else(|| dir.clone()),
+        workspace: field("workspace").unwrap_or_else(|| "default".into()),
+        named: named.is_some(),
         dir,
         ..Project::default()
     })
@@ -1127,10 +1231,19 @@ fn same_run(posted: &str, run: &str) -> bool {
 pub fn with_detail(mut plan: Plan, detail: Option<&Detail>) -> Plan {
     let detail = detail.filter(|_| plan.stage != Stage::Planning);
     if plan.stage == Stage::ApplyFailed {
-        plan.error = detail
+        let apply = detail
             .and_then(|d| d.apply.as_ref())
-            .filter(|s| same_run(&s.created_at, &plan.at))
-            .and_then(|s| s.projects.iter().find_map(|p| p.error.clone()));
+            .filter(|s| same_run(&s.created_at, &plan.at));
+        plan.error = apply.and_then(|s| s.projects.iter().find_map(|p| p.error.clone()));
+        // Atlantis ran none of it: every failure is its refusal, the plan
+        // stands. Only a comment read whole says so of every project.
+        let failed: Vec<&Project> = apply
+            .filter(|s| !s.cut && !s.capped)
+            .map(|s| s.projects.iter().filter(|p| p.error.is_some()).collect())
+            .unwrap_or_default();
+        if !failed.is_empty() && failed.iter().all(|p| p.refused) {
+            plan.refused = Some(refusal(plan.error.as_deref().unwrap_or_default()));
+        }
     }
     if plan.stage == Stage::Applied {
         plan.applied = detail.and_then(|d| applied(&d.completed, &plan.planned_at, plan.runs_done));
@@ -1142,6 +1255,8 @@ pub fn with_detail(mut plan: Plan, detail: Option<&Detail>) -> Plan {
         merge(&mut plan, section);
     }
     plan.alerts = alerts(&plan);
+    plan.can_plan = ask::can_plan(&plan);
+    plan.can_apply = ask::can_apply(&plan);
     plan
 }
 
@@ -1219,6 +1334,22 @@ fn merge(plan: &mut Plan, section: &Section) {
         plan.partial = true;
     }
     plan.groups = groups;
+    // Each project's numbers are the question's: only from a comment read
+    // whole that adds up to the statuses, every project to its own.
+    let own = |p: &Project| {
+        let [destroy, replace, change, add] = p.ops;
+        let printed = (
+            add.saturating_add(replace),
+            change,
+            destroy.saturating_add(replace),
+        );
+        plan.runs
+            .iter()
+            .any(|r| r.name == p.id() && (r.add, r.change, r.destroy) == printed)
+    };
+    if adds_up && !section.capped && changed.iter().all(|p| own(p)) {
+        plan.targets = targets(&changed, &plan.applied_ids);
+    }
     plan.drift = section.projects.iter().any(|p| p.drift);
     let envs: Vec<&str> = section
         .projects
@@ -1272,6 +1403,59 @@ fn merge(plan: &mut Plan, section: &Section) {
         if whole && plan.failed > 0 && locked.len() >= plan.failed as usize && errors.is_empty() {
             plan.stage = Stage::Locked;
         }
+    }
+}
+
+/// With several projects changing, each one Atlantis can apply alone, by a
+/// label of its own; every one or none, as "what is left" counts on them
+/// (two workspaces of a folder share a label, a name may not be one word).
+fn targets(changed: &[&Project], applied: &[String]) -> Vec<Target> {
+    if changed.len() < 2 || changed.len() > MAX_RUNS {
+        return Vec::new();
+    }
+    let labels: Vec<String> = changed.iter().map(|p| project_label(p)).collect();
+    changed
+        .iter()
+        .zip(&labels)
+        .map(|(project, label)| {
+            if labels.iter().filter(|l| *l == label).count() > 1 {
+                return None;
+            }
+            let command = ask::apply_one(project)?;
+            let [destroy, replace, change, add] = project.ops;
+            let env = environment(&project.dir).map(str::to_owned);
+            let id = project.id();
+            Some(Target {
+                label: label.clone(),
+                applied: applied.contains(&id),
+                id,
+                command,
+                add: add.saturating_add(replace),
+                change,
+                destroy: destroy.saturating_add(replace),
+                production: env.as_deref().is_some_and(is_production),
+                env,
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
+}
+
+/// Why Atlantis refused an apply, from its words.
+fn refusal(reason: &str) -> Refusal {
+    let reason = reason.to_ascii_lowercase();
+    if reason.contains("must be approved") {
+        Refusal::Approval
+    } else if reason.contains("must be mergeable") {
+        Refusal::Mergeable
+    } else if reason.contains("rebased") || reason.contains("diverged") {
+        Refusal::Diverged
+    } else if reason.contains("policies") {
+        Refusal::Policies
+    } else if reason.contains("locked") {
+        Refusal::Locked
+    } else {
+        Refusal::Other
     }
 }
 
@@ -1592,7 +1776,8 @@ mod tests {
             spaced,
         ]))
         .unwrap();
-        assert_eq!(plan.runs.len(), 3);
+        // Another account's status for a project is not read at all (#163).
+        assert_eq!(plan.runs.len(), 2);
         assert!(plan.runs.iter().all(|r| r.url.is_none()));
         assert_eq!(plan.live.as_ref().unwrap().url, None);
         assert!(!plan.has_link("https://atlantis.acme.dev/jobs/1"));
@@ -2651,5 +2836,213 @@ Plan: 0 to add, 0 to change, 4 to destroy.";
             (plan.add, plan.replace, plan.destroy, plan.partial),
             (0, 3, 1, true)
         );
+    }
+
+    #[test]
+    fn several_projects_can_each_be_applied_alone_once() {
+        let (statuses, detail) = two_projects();
+        let plan = with_detail(from_statuses(&statuses).unwrap(), Some(&detail));
+        let targets: Vec<_> = plan
+            .targets
+            .iter()
+            .map(|t| {
+                let counts = (t.add, t.change, t.destroy);
+                (
+                    t.label.as_str(),
+                    t.id.as_str(),
+                    t.command.as_str(),
+                    counts,
+                    t.production,
+                    t.applied,
+                )
+            })
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                (
+                    "production · data/rds",
+                    "a",
+                    "atlantis apply -p a",
+                    (1, 1, 1),
+                    true,
+                    false
+                ),
+                (
+                    "pre-prod · app",
+                    "b",
+                    "atlantis apply -p b",
+                    (2, 0, 0),
+                    false,
+                    false
+                ),
+            ]
+        );
+        // Applied alone since the plan: not again.
+        let mut later = statuses.clone();
+        later.as_array_mut().unwrap().push(status(
+            "atlantis/apply: a",
+            "SUCCESS",
+            "Apply succeeded.",
+            "2026-11-25T10:05:00Z",
+        ));
+        let plan = with_detail(from_statuses(&later).unwrap(), Some(&detail));
+        let applied: Vec<bool> = plan.targets.iter().map(|t| t.applied).collect();
+        assert_eq!(
+            (plan.stage, applied.as_slice()),
+            (Stage::Planned, [true, false].as_slice())
+        );
+        assert!(plan.can_plan && plan.can_apply);
+        // Every project or none: one whose name is not one word takes the list away.
+        let text = "Ran Plan for 2 projects:\n### 1. project: `a` dir: `x/production/sa-east-1/data/rds` workspace: `default`\n```diff\n  # aws_db_instance.orders must be replaced\n  # aws_db_parameter_group.orders will be updated in-place\n```\n### 2. project: `b;c` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n```diff\n  # aws_instance.a will be created\n  # aws_instance.b will be created\n```\n";
+        let odd = read_comments(&[comment(text, "https://github.com/a/b/pull/3#c1")]);
+        assert_eq!(odd.plan.as_ref().map(|s| s.projects.len()), Some(2));
+        assert!(with_detail(from_statuses(&statuses).unwrap(), Some(&odd))
+            .targets
+            .is_empty());
+        // Nor from a comment that does not add up to the statuses.
+        let mut more = statuses.clone();
+        more.as_array_mut().unwrap()[2] = status(
+            "atlantis/plan: b",
+            "SUCCESS",
+            "Plan: 2 to add, 0 to change, 1 to destroy.",
+            AT,
+        );
+        assert!(with_detail(from_statuses(&more).unwrap(), Some(&detail))
+            .targets
+            .is_empty());
+        // Projects without a name go by their folder and workspace, as their statuses do.
+        let unnamed = header("### 1. dir: `envs/prod/iam` workspace: `blue`").unwrap();
+        assert_eq!(
+            (
+                unnamed.name.as_str(),
+                unnamed.named,
+                unnamed.id(),
+                ask::apply_one(&unnamed)
+            ),
+            (
+                "envs/prod/iam",
+                false,
+                "envs/prod/iam/blue".to_owned(),
+                Some("atlantis apply -d envs/prod/iam -w blue".to_owned())
+            )
+        );
+        // One project changing: the whole apply is that one.
+        let one = "Ran Plan for project: `a` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n```diff\n  # aws_instance.a will be created\n```\n";
+        let detail = read_comments(&[comment(one, "https://github.com/a/b/pull/3#c1")]);
+        let plan = with_detail(from_statuses(&statuses).unwrap(), Some(&detail));
+        assert!(plan.targets.is_empty());
+    }
+
+    #[test]
+    fn a_projects_numbers_come_only_from_atlantis_and_each_must_match_its_own() {
+        let (statuses, detail) = two_projects();
+        // Anyone who may push can post a project's status: never read.
+        let someone = |context: &str, description: &str, at: &str| json!({"context": context, "state": "SUCCESS", "description": description, "createdAt": at, "creator": {"login": "someone"}});
+        let mut forged = statuses.clone();
+        forged.as_array_mut().unwrap()[1] = someone(
+            "atlantis/plan: a",
+            "Plan: 0 to add, 0 to change, 0 to destroy.",
+            AT,
+        );
+        let plan = from_statuses(&forged).unwrap();
+        assert_eq!(
+            (plan.add, plan.change, plan.destroy, plan.projects),
+            (2, 0, 0, 1)
+        );
+        // The comment still says what goes; no project alone, and no apply:
+        // what it would do is not known.
+        let plan = with_detail(plan, Some(&detail));
+        assert_eq!(
+            (plan.add, plan.change, plan.replace, plan.destroy),
+            (2, 1, 1, 0)
+        );
+        assert!(plan.targets.is_empty());
+        assert!(plan.can_plan && !plan.can_apply);
+        let mut later = statuses.clone();
+        later.as_array_mut().unwrap().push(someone(
+            "atlantis/apply: a",
+            "Apply succeeded.",
+            "2026-11-25T10:05:00Z",
+        ));
+        let plan = with_detail(from_statuses(&later).unwrap(), Some(&detail));
+        assert_eq!(plan.targets.len(), 2);
+        assert!(plan.targets.iter().all(|t| !t.applied));
+        assert!(!plan.can_apply);
+        // The totals add up, but a destroy read in the wrong project: none alone.
+        let text = "Ran Plan for 2 projects:\n### 1. project: `a` dir: `x/production/sa-east-1/data/rds` workspace: `default`\n```diff\n  # aws_db_instance.orders will be created\n  # aws_db_parameter_group.orders will be updated in-place\n```\n### 2. project: `b` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n```diff\n  # aws_instance.a will be created\n  # aws_instance.b will be created\n  # aws_instance.old will be destroyed\n```\n";
+        let swapped = read_comments(&[comment(text, "https://github.com/a/b/pull/3#c1")]);
+        let plan = with_detail(from_statuses(&statuses).unwrap(), Some(&swapped));
+        assert_eq!((plan.add, plan.change, plan.destroy), (3, 1, 1));
+        assert!(plan.targets.is_empty());
+    }
+
+    #[test]
+    fn an_apply_atlantis_refused_keeps_its_plan_and_says_why() {
+        const LATER: &str = "2026-11-25T10:05:00Z";
+        let statuses = json!([
+            status(
+                "atlantis/plan",
+                "SUCCESS",
+                "1/1 projects planned successfully.",
+                AT
+            ),
+            status(
+                "atlantis/plan: a",
+                "SUCCESS",
+                "Plan: 1 to add, 0 to change, 0 to destroy.",
+                AT
+            ),
+            status(
+                "atlantis/apply",
+                "FAILURE",
+                "0/1 projects applied successfully.",
+                LATER
+            ),
+            status("atlantis/apply: a", "FAILURE", "Apply failed.", LATER),
+        ]);
+        let plan_text = "Ran Plan for project: `a` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n```diff\n  # aws_instance.a will be created\n```\n";
+        let read = |apply: &str| {
+            let detail = read_comments(&[
+                comment(plan_text, "https://github.com/a/b/pull/4#c1"),
+                Comment {
+                    body: apply,
+                    url: "https://github.com/a/b/pull/4#c2",
+                    created_at: "2026-11-25T10:04:58Z",
+                },
+            ]);
+            with_detail(from_statuses(&statuses).unwrap(), Some(&detail))
+        };
+        let refused = |reason: &str| {
+            read(&format!("Ran Apply for project: `a` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n\n**Apply Failed**: {reason}\n"))
+        };
+        for (reason, why) in [
+            ("Pull request must be approved according to the project's approval rules before running apply.", Refusal::Approval),
+            ("Pull request must be approved by at least one person other than the author before running apply.", Refusal::Approval),
+            ("Pull request must be mergeable before running apply.", Refusal::Mergeable),
+            ("Default branch must be rebased onto pull request before running apply.", Refusal::Diverged),
+            ("All policies must pass for project before running apply.", Refusal::Policies),
+            ("Something new.", Refusal::Other),
+        ] {
+            let plan = refused(reason);
+            assert_eq!((plan.stage, plan.refused, plan.error.as_deref()), (Stage::ApplyFailed, Some(why), Some(reason)));
+            // Its plan stands: applied again once that is met.
+            assert_eq!(ask::comment(&plan, ask::Ask::Apply, None).as_deref(), Some("atlantis apply"));
+            assert!(plan.can_plan && plan.can_apply);
+        }
+        // Only Atlantis's words, outside a block, and from a comment read whole.
+        let output = read("Ran Apply for project: `a` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n\n**Apply Error**\n```\n**Apply Failed**: Pull request must be approved\n```\n");
+        assert_eq!(output.refused, None);
+        let cut = read("Continued apply output from previous comment.\n### 2. project: `b` dir: `x/pre-prod/sa-east-1/b` workspace: `default`\n\n**Apply Failed**: Pull request must be approved by at least one person other than the author before running apply.\n");
+        assert_eq!((cut.stage, cut.refused), (Stage::ApplyFailed, None));
+        assert!(!cut.can_apply);
+        // Terraform's own error: nothing refused, the plan is spent.
+        let failed = read("Ran Apply for project: `a` dir: `x/pre-prod/sa-east-1/app` workspace: `default`\n\n**Apply Error**\n```\nError: creating EC2 Instance: quota exceeded\n```\n");
+        assert_eq!(
+            (failed.refused, failed.error.as_deref()),
+            (None, Some("creating EC2 Instance: quota exceeded"))
+        );
+        assert_eq!(ask::comment(&failed, ask::Ask::Apply, None), None);
+        assert!(failed.can_plan && !failed.can_apply);
     }
 }

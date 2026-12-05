@@ -1043,7 +1043,7 @@ pub(crate) mod tests {
     use crate::github::Change;
     use serde_json::json;
 
-    fn pull(repo: &str, number: u64) -> PullRequest {
+    pub(crate) fn pull(repo: &str, number: u64) -> PullRequest {
         PullRequest {
             repo: repo.into(),
             number,
@@ -1073,7 +1073,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn plan(stage: Stage, add: u32, destroy: u32) -> Plan {
+    pub(crate) fn plan(stage: Stage, add: u32, destroy: u32) -> Plan {
         Plan {
             stage,
             add,
@@ -1101,12 +1101,18 @@ pub(crate) mod tests {
             runs_done: 0,
             runs_total: 0,
             applied: None,
+            targets: vec![],
+            refused: None,
+            can_plan: false,
+            can_apply: false,
+            applied_ids: vec![],
             failed: 0,
             checks_failed: false,
             drift: false,
             at: "2026-11-25T10:00:00Z".into(),
             planned_at: "2026-11-25T10:00:00Z".into(),
             author: "atlantis-acme".into(),
+            foreign: false,
         }
     }
 

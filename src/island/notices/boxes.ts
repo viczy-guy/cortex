@@ -36,6 +36,8 @@ export interface BoxActions {
   open: (url: string) => void;
   /** Draw the island again: something in a box opened or closed (#163). */
   redraw: () => void;
+  /** The account a comment to Atlantis goes as (#163); none, no Run plan nor Apply…. */
+  writer: (url: string) => string | null;
 }
 
 /**
@@ -219,8 +221,8 @@ function bubble(by: string | undefined, words: string): HTMLElement {
 function reviewBody(notice: ViewNotice, github: GithubNotice, pull: PullRequest | undefined, actions: BoxActions, top: { title: string }): HTMLElement[] {
   const login = actions.reviewer(github.url);
   const panel = pull && login ? verdictPanel(pull, login) : null;
-  // What its Atlantis line opened (#163): the Resumo, the explanation.
-  const below = atlantisBelow(github.url, pull?.plan ?? notice.plan ?? null);
+  // What its Atlantis line opened (#163): what was asked, the Resumo, the explanation, Apply…'s question.
+  const below = atlantisBelow(github.url, pull?.plan ?? notice.plan ?? null, pull ? pullWhere(pull) : notice.detail, actions);
   if (panel) return [ticket(github, pull, notice, actions), ...below, panel];
   // Its Atlantis plan has its card (#173), as the chips on its line had.
   const plan = notice.plan ? [button("btn-neutral", t("box.seePlan"), () => actions.plan(notice))] : [];
@@ -274,10 +276,12 @@ function checkChips(runs: NonNullable<PullRequest["check_runs"]>): HTMLElement {
  */
 function atlantisBox(notice: ViewNotice, kind: GithubNotice["kind"], actions: BoxActions): HTMLElement[] {
   const plan = notice.plan;
-  const planned = kind === "plan_ready" || kind === "plan_destroys" || kind === "plan_failed";
+  // An apply Atlantis refused keeps its plan (#163): its numbers, and why under them.
+  const refused = kind === "apply_failed" && Boolean(plan?.refused);
+  const planned = kind === "plan_ready" || kind === "plan_destroys" || kind === "plan_failed" || refused;
   const top = head(atlantisIcon(), notice.say, notice.detail, plan && planned ? waited(plan.planned_at) : "");
   const parts = [top];
-  if (plan && (kind === "plan_ready" || kind === "plan_destroys")) {
+  if (plan && (kind === "plan_ready" || kind === "plan_destroys" || refused)) {
     const numbers = el("div", "box-plan");
     numbers.append(planCounts(plan), envTags(plan));
     parts.push(numbers);

@@ -985,11 +985,38 @@ action).
 An Atlantis notice's box has the Summary on a button that says the plan in
 a sentence, **Open PR** (the notice goes) and **More** (Explain, Full plan),
 or **Full plan** when it failed. One of your pull requests approved, with
-its checks green (or none) and its plan applied (or no Atlantis, or a plan
-that changes nothing: nothing to apply), says "✓
-Ready to merge · Open on GitHub" on its row, its approval's box, its applied
-plan's box and its Atlantis card: the merge stays on GitHub, which opens
-on the pull request.
+its checks green (or none) and its plan applied (or no Atlantis; a plan of
+zeros still waits for its apply: an import or a forget shows as zeros),
+says "✓ Ready to merge · Open on GitHub" on its row, its approval's box, its
+applied plan's box and its Atlantis card: the merge stays on GitHub, which
+opens on the pull request.
+
+**Run plan** and **Apply…** ask Atlantis by a comment on the pull request,
+as the account shown whose pull request it is (its own first, else the one
+asked to review it), on the line, in an Atlantis notice's box and on its
+card (ADR 0007). Run plan (Run plan again after a failure) comments
+`atlantis plan` at once: the plan changes nothing. Apply… shows only on a
+plan whose statuses Atlantis's own account wrote, every one (named for
+Atlantis), and
+first asks in the box: "Comments `atlantis apply` on infra-live #812 as
+@you", the projects when several ("Applies the 2 projects: …", or what is
+left, with its numbers), the numbers and where, and "Destroys: …" by name;
+its button says the weight, "Apply", "Apply in prod" or, in red, "Apply
+and destroy 2". The question is for that plan and that account: another
+plan since, or another account, closes it; just before the comment goes,
+GitHub is read again, and another plan since sends nothing. With several
+projects changing, the Summary has "apply only this one" by each
+(`atlantis apply -p name`), and "✓ applied" once it was; only when the
+plan's comment was read whole and each project's numbers in it are its own
+status's, and every project can be named alone. Once sent, the
+line says "applying…" and under it "Applying… · commented `atlantis apply`
+on the PR as @you", until Atlantis's run moves; after three minutes
+without it, "Atlantis has not answered", with the pull request a click
+away. Atlantis's rules still stand: when it refuses an apply (approval,
+mergeable, behind its base branch, policies, a lock), the plan stays as
+planned, with "✗ Atlantis refused: the PR needs an approval · Open PR"
+under it, to apply again once that is met; its notice says "Atlantis
+refused the apply". Merging and unlocking stay on GitHub.
 
 ## Updates
 

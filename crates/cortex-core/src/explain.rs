@@ -249,12 +249,18 @@ mod tests {
             runs_done: 0,
             runs_total: 0,
             applied: None,
+            targets: vec![],
+            refused: None,
+            can_plan: false,
+            can_apply: false,
+            applied_ids: vec![],
             failed: 0,
             checks_failed: false,
             drift: false,
             at: String::new(),
             planned_at: String::new(),
             author: String::new(),
+            foreign: false,
         }
     }
 

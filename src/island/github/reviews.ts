@@ -88,9 +88,10 @@ export function reviewRows(rows: ReviewRow[], more: number, open: (row: ReviewRo
  * (`ring`); the row alone without them.
  */
 export function withLine(row: HTMLElement, pull: PullRequest, atlantis: AtlantisActions, ring: string, ...after: HTMLElement[]): HTMLElement {
-  const line = atlantisLine(pull.url, pull.plan, `${pull.repo}#${pull.number}`, atlantis);
+  const name = `${pull.repo}#${pull.number}`;
+  const line = atlantisLine(pull.url, pull.plan, name, atlantis);
   if (!line && after.length === 0) return row;
   const group = el("div", `pr-group${ring ? ` ${ring}` : ""}`);
-  group.append(row, ...(line ? [line, ...atlantisBelow(pull.url, pull.plan)] : []), ...after);
+  group.append(row, ...(line ? [line, ...atlantisBelow(pull.url, pull.plan, name, atlantis)] : []), ...after);
   return group;
 }
