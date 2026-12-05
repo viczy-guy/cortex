@@ -8,7 +8,7 @@
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import type { Checks, GithubNotice, PullRequest, Receipt, SessionView } from "../../shared/ipc";
-import { agentIcon, atlantisIcon, prIcon } from "../notch";
+import { agentIcon, atlantisIcon, mergeIcon, prIcon } from "../notch";
 import { appliedLine, envTags, planChips, planCounts, sentence } from "../atlantis/plans";
 import { isReview, longestFirst, waited } from "../github/reviews";
 import { pullWhere, type ViewNotice } from "./notices";
@@ -137,9 +137,58 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       const top = head(prIcon(), notice.say, notice.detail, "");
       return [top, buttons(top, open("box.seeError"))];
     }
+    // What GitHub's notifications mark, and changes asked (#260): who, and their words.
+    case "mention":
+    case "comment":
+    case "changes_requested":
+    case "assigned": {
+      const top = head(prIcon(), notice.say, notice.detail, waited(github.at));
+      const parts = [top];
+      if (github.file && github.line) {
+        const where = el("div", "box-loc", t("box.onLine", github.line));
+        where.append(el("code", undefined, github.file));
+        parts.push(where);
+      }
+      if (github.quote) parts.push(bubble(github.by, github.quote));
+      return [...parts, buttons(top, open("box.open"))];
+    }
+    // A pull request you approved, merged: what went in, and whether Atlantis applied it.
+    case "merged":
+    case "merged_unapplied": {
+      const merged = actions.pull(github.url, false);
+      const top = head(prIcon(), notice.say, notice.detail, waited(github.at));
+      const what = el("div");
+      what.append(el("p", "box-words", merged?.title ?? github.title));
+      const into = el("div", "box-by", merged?.base ? t("box.mergedInto", merged.base) : t("box.merged"));
+      if (merged) into.append(" · ", ...size(merged.additions, merged.deletions));
+      what.append(into);
+      if (github.kind === "merged" && notice.plan?.stage === "applied") what.append(appliedLine(notice.plan));
+      const disc = el("span", "box-disc box-disc--merge");
+      disc.append(mergeIcon());
+      const cel = el("div", "box-cel");
+      cel.append(disc, what);
+      const parts = [top, cel];
+      if (github.kind === "merged_unapplied") parts.push(el("p", "box-warn", t("box.unapplied")));
+      return [...parts, buttons(top, open("box.open"))];
+    }
     default:
       return atlantisBox(notice, github.kind, actions);
   }
+}
+
+/** Someone's words in a balloon, by their initial. */
+function bubble(by: string | undefined, words: string): HTMLElement {
+  const node = el("div", "box-said");
+  if (by) {
+    // shortcut: the initial stands for the person's photo until #90 brings it.
+    const face = el("span", "box-face", by.slice(0, 1));
+    face.title = by;
+    node.append(face);
+  }
+  const balloon = el("div", "box-quote");
+  balloon.append(el("q", undefined, words));
+  node.append(balloon);
+  return node;
 }
 
 /** A review request: who asks, the title, its checks and its size, as a ticket. */

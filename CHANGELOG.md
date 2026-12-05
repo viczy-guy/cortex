@@ -34,9 +34,20 @@ follows [Semantic Versioning](https://semver.org).
   Nothing"; and quiet hours, from 7 pm to 9 am, when notices show without a
   sound. One more joining a group plays a quiet "tic", and the mascot's
   reactions to a click have sounds of their own (#259).
+- **More from GitHub:** mentions, comments on your pull requests and
+  assignments, from GitHub's notifications, within a minute; a change
+  request on your pull request, amber, within seconds; and a pull request
+  you approved getting merged, amber when its Atlantis plan was never
+  applied. The box shows who and their words; each can be turned off in
+  Settings → GitHub → Also notify. Ferlo only reads: it marks nothing as
+  read (#260).
 
 ### Changed
 
+- **GitHub is checked every 5 seconds** while somebody uses the computer,
+  every minute when nobody does (it was every 15 seconds). A check costs one
+  point of the 5,000 GitHub gives an hour, and an unchanged notifications
+  list costs none (#260).
 - **A new Settings window:** a sidebar with your mascot, a search and the
   pages in groups; switches, and choices with previews (where the island
   sits, the mascots, how the island shows who works); an Overview with the

@@ -354,7 +354,12 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
         out.push(Notice {
             key: format!("{tag}:{}{id}", mark.thread),
             kind: mark.kind,
-            detail: bounded(&format!("{} #{}", short(&mark.repo), mark.number)),
+            // "You were assigned #93" names the number already.
+            detail: if mark.kind == NoticeKind::Assigned {
+                bounded(short(&mark.repo))
+            } else {
+                bounded(&format!("{} #{}", short(&mark.repo), mark.number))
+            },
             url: words.map_or_else(|| mark.url.clone(), |w| w.url.clone()),
             number: mark.number,
             title: short_title(&mark.title),
@@ -1624,7 +1629,10 @@ mod tests {
             (Some("src/paths.rs"), Some(42))
         );
         assert_eq!(c.url, words.url);
-        assert_eq!(all[2].key, "assigned:5");
+        assert_eq!(
+            (all[2].key.as_str(), all[2].detail.as_str()),
+            ("assigned:5", "loja-web")
+        );
         assert_eq!(all[2].at.as_deref(), Some("2026-12-05T10:00:00Z"));
         // A mention's words only when they name the user (or their team).
         let named = parse_quote(&comment("bruno", "@me, 5 s não é pouco?").to_string(), "me");

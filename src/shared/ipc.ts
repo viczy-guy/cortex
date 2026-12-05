@@ -239,6 +239,9 @@ export const SOUND_FAMILIES: readonly SoundFamily[] = ["glass", "wood", "once"];
 /** As `cortex_core::prefs::SOUND_SCOPES` (#259): every notice, amber and red only, or none. */
 export type SoundScope = "all" | "needs" | "none";
 export const SOUND_SCOPES: readonly SoundScope[] = ["all", "needs", "none"];
+/** As `cortex_core::notices::NOTICE_SWITCHES` (#260): GitHub's notices Settings can turn off. */
+export type NoticeSwitch = "mention" | "comment" | "changes_requested" | "assigned" | "merged";
+export const NOTICE_SWITCHES: readonly NoticeSwitch[] = ["mention", "comment", "changes_requested", "assigned", "merged"];
 /** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
 export type IslandTab = "notices" | "agents" | "prs" | "chats" | "atlantis";
 /** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
@@ -454,6 +457,7 @@ export const api = {
   githubInstall: () => invoke<void>("github_install"),
   githubCancelTask: () => invoke<void>("github_cancel_task"),
   githubRefresh: () => invoke<void>("github_refresh"),
+  githubSetNotice: (kind: NoticeSwitch, enabled: boolean) => invoke<void>("github_set_notice", { kind, enabled }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   suggestionAbout: () => invoke<string>("suggestion_about"),
   /** The issue's number. */
@@ -664,12 +668,29 @@ export interface PullRequest {
   /** Who approved it, and when the last of them did (ISO 8601). */
   approved_by?: string[];
   approved_at?: string;
+  /** One you approved, merged (#260): the branch it went into. */
+  base?: string;
 }
 /** Something on GitHub worth a notice (#131), most urgent first. */
 export interface GithubNotice {
   /** The same while the notice stands; a new failure or plan gets a new one. */
   key: string;
-  kind: "review" | "approved" | "failed" | "plan_ready" | "plan_destroys" | "plan_failed" | "applied" | "apply_failed" | "action";
+  kind:
+    | "review"
+    | "approved"
+    | "failed"
+    | "plan_ready"
+    | "plan_destroys"
+    | "plan_failed"
+    | "applied"
+    | "apply_failed"
+    | "action"
+    | "mention"
+    | "comment"
+    | "assigned"
+    | "changes_requested"
+    | "merged"
+    | "merged_unapplied";
   /** Where it happened: "cortex #128 · checks". */
   detail: string;
   url: string;
@@ -678,6 +699,15 @@ export interface GithubNotice {
   title: string;
   /** The Atlantis run it tells about; on a review request, its plan when that destroys nothing. */
   plan?: Plan;
+  /** Who did it, when GitHub tells (#260): who mentioned or commented, asks for changes, merged. */
+  by?: string;
+  /** Their words, on one line, cut. */
+  quote?: string;
+  /** When it happened (ISO 8601). */
+  at?: string;
+  /** A comment on a line of code: the file and the line. */
+  file?: string;
+  line?: number;
 }
 /** A pull request in the island's Atlantis tab (#173). */
 export interface Watched {
@@ -696,6 +726,8 @@ export interface GithubSummary {
   review_requests: PullRequest[];
   review_requests_total: number;
   fetched_at_ms: number;
+  /** Others' pull requests the user approved, lately merged (#260). */
+  approved_merged: PullRequest[];
   notices: GithubNotice[];
   /** Runs going first, then locked plans, then what moved in the last hour (#173). */
   atlantis: Watched[];
@@ -722,12 +754,14 @@ export interface GithubStatus {
   accounts: AccountStatus[];
   installer: "brew" | "winget" | null;
   task: GithubTask;
+  /** The notices turned off in Settings (#260). */
+  notices_off: NoticeSwitch[];
 }
 export const GITHUB_DEVICE_URL = "https://github.com/login/device";
 export const GITHUB_CLI_URL = "https://cli.github.com/";
 /** Must match `release_notes_url` in cortex-core: `open_url` accepts only that page. */
 export const releaseNotesUrl = (version: string): string => `https://github.com/viczy-guy/cortex/releases/tag/v${version}`;
 export const GITHUB_EVENT = "cortex://github";
-/** A status as drawn: `fetched_at_ms` changes on every check (15 s) but is never shown. */
+/** A status as drawn: `fetched_at_ms` changes on every check (5 s) but is never shown. */
 export const githubShown = (status: GithubStatus | null): string =>
   JSON.stringify(status, (key, value: unknown) => (key === "fetched_at_ms" ? undefined : value));

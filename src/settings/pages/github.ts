@@ -1,11 +1,12 @@
 /**
  * Settings → GitHub (#38): the pull request pill on or off, signing in
- * through the GitHub CLI, and the accounts shown. Ferlo never stores a token.
+ * through the GitHub CLI, what else it notifies (#260), and the accounts
+ * shown. Ferlo never saves a token.
  */
 
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
-import { api, GITHUB_CLI_URL, GITHUB_DEVICE_URL, type GithubStatus } from "../../shared/ipc";
+import { api, GITHUB_CLI_URL, GITHUB_DEVICE_URL, type GithubStatus, NOTICE_SWITCHES } from "../../shared/ipc";
 import { badge, banner, errorLine, group, item, pageTitle, row, saved, section, sectionFoot, setBadge, setText, switchRow, type Tone } from "../../shared/ui/kit";
 import { momentMascot } from "../mascot";
 import { changed, S } from "../state";
@@ -74,6 +75,18 @@ export function githubPage(page: HTMLElement): void {
   cli.root.append(cliBadge, refresh);
   const main = group(shown.root, cli.root);
 
+  // Also notify (#260): each of GitHub's other notices, in its color, on or off.
+  const marksError = errorLine();
+  const marks = NOTICE_SWITCHES.map((kind) => {
+    const line = switchRow(t(`github.mark.${kind}`), t(`github.mark.${kind}.text`), (on) => void changeGithub(() => api.githubSetNotice(kind, on), marksError, true));
+    const swatch = el("span", `row-icon tone-${kind === "changes_requested" ? "amber" : "blue"}`);
+    swatch.append(el("i"));
+    line.root.prepend(swatch);
+    return { kind, line };
+  });
+  const alsoNotify = section(t("github.marks"));
+  alsoNotify.append(group(...marks.map(({ line }) => line.root), marksError), sectionFoot(t("github.marksNote")));
+
   const accounts = section(t("github.accountsTitle"));
   const accountList = group();
   const addAccount = button("btn-ghost btn-inline", t("github.addAccount"), () => void changeGithub(api.githubSignIn, error));
@@ -81,7 +94,7 @@ export function githubPage(page: HTMLElement): void {
   accountsFoot.append(addAccount);
   accounts.append(accountList, accountsFoot);
 
-  page.append(pageTitle(t("nav.github"), t("page.github")), top, won, main, accounts, error);
+  page.append(pageTitle(t("nav.github"), t("page.github")), top, won, main, alsoNotify, accounts, error);
 
   let unread = false;
   draw = () => {
@@ -89,6 +102,7 @@ export function githubPage(page: HTMLElement): void {
     top.replaceChildren();
     won.hidden = true;
     accounts.hidden = true;
+    alsoNotify.hidden = true;
     cli.root.hidden = true;
     shown.root.hidden = !github;
     if (!github) {
@@ -105,6 +119,11 @@ export function githubPage(page: HTMLElement): void {
     shown.control.el.disabled = busy;
     if (enabled) {
       cli.root.hidden = false;
+      alsoNotify.hidden = false;
+      for (const { kind, line } of marks) {
+        line.control.set(!github.notices_off.includes(kind));
+        line.control.el.disabled = busy;
+      }
       const ok = state === "ok";
       // The badge says the state; in words, only what failed (gh missing or signed out: the banner above).
       setText(cli.desc, state === "error" ? githubLabel(github) : "");

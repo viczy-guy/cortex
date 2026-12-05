@@ -419,7 +419,8 @@ function reviewPulls(): Map<string, PullRequest> {
  */
 function pullByUrl(url: string, review: boolean): PullRequest | undefined {
   for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
-    const pull = (review ? summary.review_requests : summary.mine).find((p) => p.url === url);
+    // One you approved, merged (#260), is in neither open list.
+    const pull = (review ? summary.review_requests : [...summary.mine, ...summary.approved_merged]).find((p) => p.url === url);
     if (pull) return pull;
   }
   return undefined;

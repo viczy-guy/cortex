@@ -140,19 +140,32 @@ export function atlantisIcon(): SVGSVGElement {
 }
 
 /** Two branches meeting: the pull request sign. */
-export function prIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("class", "pr-icon");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of [
+export const prIcon = (): SVGSVGElement =>
+  branches([
     "M4 5.3v5.4",
     "M12 10.7V6a2 2 0 0 0-2-2H7.5",
     "M9 2.5 7.5 4 9 5.5",
     "M5.8 3.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z",
     "M5.8 12.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z",
     "M13.8 12.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z",
-  ]) {
+  ]);
+
+/** A branch gone into another: the merge sign (#260). */
+export const mergeIcon = (): SVGSVGElement =>
+  branches([
+    "M4.5 5.3v5.4",
+    "M4.5 5.3c0 2.6 2 3.6 5.2 3.6",
+    "M6.3 3.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z",
+    "M6.3 12.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z",
+    "M13.3 8.9a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z",
+  ]);
+
+function branches(paths: string[]): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", "pr-icon");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
     const path = document.createElementNS(SVG, "path");
     path.setAttribute("d", d);
     svg.append(path);

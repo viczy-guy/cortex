@@ -33,6 +33,8 @@ export interface ViewNotice {
   again: () => ViewNotice;
 }
 
+const merged = (n: GithubNotice): string => (n.by ? t("notice.merged", n.by, n.number) : t("notice.mergedPr", n.number));
+
 const GITHUB: Record<GithubNotice["kind"], { tone: ViewNotice["tone"]; say: (n: GithubNotice) => string }> = {
   // Atlantis (#161): red when something goes or fails; its own turquoise
   // when it only adds or changes, and when it is applied (#173).
@@ -47,6 +49,15 @@ const GITHUB: Record<GithubNotice["kind"], { tone: ViewNotice["tone"]; say: (n: 
   // The maintainer's words (#135): "Seu PR#000 (titulo breve do PR) - Foi aprovado!"
   // Blue, like a review request: both are about reviews (#141).
   approved: { tone: "blue", say: (n) => `${t("notice.approvedBefore", n.number)}${n.title}${t("notice.approvedAfter")}` },
+  // What GitHub's notifications mark (#260), blue as reviews; changes asked
+  // wait for you, amber. Who, once their words are read.
+  mention: { tone: "blue", say: (n) => (n.by ? t("notice.mention", n.by) : t("notice.mentioned")) },
+  comment: { tone: "blue", say: (n) => t("notice.comment", n.by ?? "GitHub") },
+  assigned: { tone: "blue", say: (n) => t("notice.assigned", n.number) },
+  changes_requested: { tone: "amber", say: (n) => t("notice.changes", n.by ?? "GitHub") },
+  // A pull request you approved, merged (#260): calm; amber when its plan was never applied.
+  merged: { tone: "blue", say: merged },
+  merged_unapplied: { tone: "amber", say: merged },
 };
 
 export function githubNotice(notice: GithubNotice): ViewNotice {
@@ -91,7 +102,16 @@ export function agentNotice(session: SessionView, tone: Tone): ViewNotice | null
 export const pullWhere = (pull: PullRequest): string => `${pull.repo.split("/").at(-1) ?? pull.repo} #${pull.number}`;
 
 /** The kinds that join until you look (#258), each with its own; the rest never join. */
-const JOINS: Partial<Record<GithubNotice["kind"], string>> = { review: "review", approved: "approved", plan_ready: "plan", applied: "applied" };
+const JOINS: Partial<Record<GithubNotice["kind"], string>> = {
+  review: "review",
+  approved: "approved",
+  plan_ready: "plan",
+  applied: "applied",
+  mention: "mention",
+  comment: "comment",
+  assigned: "assigned",
+  merged: "merged",
+};
 
 /** The kind a notice joins others of while you have not looked (#258): calm ones alike; `null`, never. */
 export function joinKind(notice: ViewNotice): string | null {
@@ -113,6 +133,12 @@ const ACTS: Record<GithubNotice["kind"], "say.review" | "box.open" | "box.see" |
   plan_failed: "box.seeError",
   applied: "box.see",
   apply_failed: "box.seeError",
+  mention: "box.open",
+  comment: "box.open",
+  assigned: "box.open",
+  changes_requested: "box.open",
+  merged: "box.open",
+  merged_unapplied: "box.open",
 };
 
 const act = (notice: ViewNotice): string => t(notice.github ? ACTS[notice.github.kind] : notice.tone === "red" ? "box.seeError" : "box.see");
@@ -140,12 +166,19 @@ export interface Phrase {
   many: boolean;
 }
 
-const GROUPS: Record<string, "box.reviews" | "group.approved" | "group.plans" | "group.applied" | "group.done"> = {
+const GROUPS: Record<
+  string,
+  "box.reviews" | "group.approved" | "group.plans" | "group.applied" | "group.done" | "group.mentions" | "group.comments" | "group.assigned" | "group.merged"
+> = {
   review: "box.reviews",
   approved: "group.approved",
   plan: "group.plans",
   applied: "group.applied",
   done: "group.done",
+  mention: "group.mentions",
+  comment: "group.comments",
+  assigned: "group.assigned",
+  merged: "group.merged",
 };
 
 /**
