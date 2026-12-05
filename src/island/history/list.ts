@@ -39,6 +39,8 @@ let listed: ConversationListed[] | null = null;
 let reading = false;
 let failed = false;
 let readAt = 0;
+/** The box started a conversation while a reading was under way (#263). */
+let missed = false;
 let agent: ConversationListed["agent"] | null = null;
 let origin: ConversationOrigin | null = null;
 let shown = PAGE;
@@ -165,6 +167,8 @@ export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void, ju
 /** A conversation the box just started: read again on the next draw, until it is listed (#263). */
 export function staleAll(): void {
   readAt = 0;
+  // One under way may have looked before the conversation was written: its answer is not fresh.
+  if (reading) missed = true;
 }
 
 export const isListed = (id: string): boolean => listed?.some((c) => c.id === id) ?? false;
@@ -197,6 +201,7 @@ export function allEscape(): boolean {
 
 async function read(redraw: () => void): Promise<void> {
   reading = true;
+  missed = false;
   const asked = changes;
   try {
     const got = await api.conversationsAll();
@@ -204,12 +209,12 @@ async function read(redraw: () => void): Promise<void> {
     if (asked === changes) {
       listed = got;
       failed = false;
-      readAt = Date.now();
+      readAt = missed ? 0 : Date.now();
     }
   } catch {
     // The list read before stays; the next drawing past FRESH_MS tries again (at once after a change).
     failed = true;
-    if (asked === changes) readAt = Date.now();
+    if (asked === changes) readAt = missed ? 0 : Date.now();
   } finally {
     reading = false;
   }

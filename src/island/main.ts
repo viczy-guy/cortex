@@ -2094,7 +2094,7 @@ async function start(): Promise<void> {
     const inView = root.querySelector<HTMLElement>(".permission")?.dataset.card ?? null;
     if (!askOpen() && !fanOpen() && cardKey(event, inView)) return;
     const loose = event.target === document.body || event.target === document.documentElement;
-    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !askOpen() && !fanOpen()) {
+    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !root.querySelector(".ask") && !fanOpen()) {
       const strip = root.querySelector<HTMLElement>(".tabs");
       const tab = strip ? keyedTab(strip, view.tab, event.key) : null;
       if (tab) {
@@ -2180,12 +2180,15 @@ async function start(): Promise<void> {
   }, showBox);
   await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
     setRequestsView(payload);
-    // All reads again until it lists the conversation just started, so it comes at its top (#263).
+    // All reads again until it lists the conversation just started, so it comes at its top (#263); not once it ended (it may have failed with none).
     const just = justSession();
-    if (just && !isListed(just)) staleAll();
+    const state = justSent ? requestById(justSent)?.state : undefined;
+    if (just && (state === "waiting" || state === "running") && !isListed(just)) staleAll();
     render();
   });
   await listen<RequestRecord>(REQUEST_DONE_EVENT, ({ payload }) => {
+    // Its conversation is written by now: All reads once more, past the last event that asked it to.
+    if (payload.id === justSent) staleAll();
     const view = doneNotice(payload);
     if (view) {
       requestNotices.set(view.key, view);

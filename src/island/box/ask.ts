@@ -105,6 +105,8 @@ let lastView: RequestsView | null = null;
 let terminalHadFocus = false;
 /** One of the row's icons had the keys when the island redrew: they go back to it. */
 let puckHadFocus: string | null = null;
+/** Something out of the box had the keys when the island redrew (the list below it): a redraw never moves them into the box. */
+let keysElsewhere = false;
 
 let rerender: () => void = () => {
   /* Set by the island. */
@@ -112,7 +114,7 @@ let rerender: () => void = () => {
 let sent: (id: string) => void = () => {
   /* Set by the island. */
 };
-/** Opened by a click on its line: the island stays open on it, as for the mascot's click. */
+/** Opened by a click on its line, or a conversation's Continue: the island shows it, over the Agents tab's list, as for the mascot's click. */
 let opened: () => void = () => {
   /* Set by the island. */
 };
@@ -226,6 +228,8 @@ export function continueInTerminal(resume: TerminalResume): boolean {
   // Started first: opening on the terminal starts your shell only when none is.
   startTerminal(rerender, resume);
   openAsk(undefined, undefined, "terminal");
+  // The box is drawn over the list, not over the history the click came from.
+  opened();
   return true;
 }
 
@@ -281,7 +285,9 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   // Esc closes the box from anywhere in it, unless a character is being
   // composed, or it is the shell's (vim, a pager).
   terminalHadFocus = terminalFocused();
-  const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>(".ask .ask-puck") : null;
+  const active = document.activeElement;
+  keysElsewhere = active instanceof HTMLElement && active !== document.body && active.closest(".ask") === null;
+  const focused = active instanceof HTMLElement ? active.closest<HTMLElement>(".ask .ask-puck") : null;
   puckHadFocus = focused?.dataset.who ?? null;
   box.addEventListener("keydown", (event) => {
     const live = terminalState() === "on" || terminalState() === "starting";
@@ -315,21 +321,22 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   return box;
 }
 
-/** Closed: one line, what you wrote kept ("Draft: …"), who answers and where; a click opens it. */
+/** Closed: one line, what you wrote kept ("Draft: …"), who answers and where; a click opens it. The conversation "Go on here" picked, by its name: the next Enter goes on with it. */
 function closedLine(): HTMLElement {
-  const where = state.who === "terminal" ? t("ask.terminal") : [agentName(state.who), ...(state.folder ? [shortFolder(state.folder)] : [])].join(" · ");
+  const chat = currentChat(lastView);
+  const folder = chat?.folder ?? state.folder;
+  const where = state.who === "terminal" ? t("ask.terminal") : [agentName(state.who), ...(folder ? [shortFolder(folder)] : [])].join(" · ");
   const draft = state.draft.trim().replace(/\s+/g, " ");
   const line = button("ask-closed", "", () => {
     openAsk();
     opened();
   });
-  line.append(el("b", undefined, `+ ${t("ask.title")}`), el("span", draft ? "ask-draft on" : "ask-draft", draft ? t("ask.draft", draft) : t("ask.placeholder")), el("small", undefined, where));
-  line.setAttribute("aria-label", `${t("ask.title")} · ${where}`);
+  line.append(el("b", undefined, chat ? chat.name : `+ ${t("ask.title")}`), el("span", draft ? "ask-draft on" : "ask-draft", draft ? t("ask.draft", draft) : t("ask.placeholder")), el("small", undefined, where));
   line.setAttribute("aria-expanded", "false");
   return line;
 }
 
-/** Esc or Close: the box is one line again, what you wrote kept, and the keys on that line. */
+/** Esc or Close: the box is one line again, what you wrote kept, and the focus on that line (the keys, while the island has them). */
 function shut(): void {
   closeAsk();
   lineKeys = true;
@@ -358,6 +365,8 @@ export function askDrawn(): void {
     if (!state.open) document.querySelector<HTMLElement>(".ask-closed")?.focus({ preventScroll: true });
   }
   if (!state.open || !box) return;
+  // Into the box when it just opened, or when nothing out of it had them: a pending command must not take an Enter meant for the list (#263).
+  const free = !box.contains(document.activeElement) && (state.wantKeys || !keysElsewhere);
   if (state.wantKeys) {
     state.wantKeys = false;
     holdKeys("box", true);
@@ -377,12 +386,12 @@ export function askDrawn(): void {
   if (state.who === "terminal" && !state.trust) {
     if (terminalState() === "on" || terminalState() === "starting") {
       // The keys go to the shell, unless you are on one of the box's own buttons.
-      terminalDrawn(terminalHadFocus || !box.contains(document.activeElement));
+      terminalDrawn(terminalHadFocus || free);
       return;
     }
     // No shell running: its last words stay in sight, and the box keeps the focus, so Esc closes it.
     terminalDrawn(false);
-    if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
+    if (free) box.focus({ preventScroll: true });
     return;
   }
   if (area?.isConnected) {
@@ -397,7 +406,7 @@ export function askDrawn(): void {
       // Never from elsewhere: a selection, another field.
       area.focus({ preventScroll: true });
     }
-  } else if (!box.contains(document.activeElement)) {
+  } else if (free) {
     box.focus({ preventScroll: true });
   }
 }
@@ -572,7 +581,7 @@ function reviewerBadge(view: RequestsView): HTMLElement {
 function pick(who: Who): void {
   // A click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
   if (who === "terminal" && terminalState() === "off") startTerminal(rerender);
-  // Another agent: its own newest conversation (#225); the same one keeps yours.
+  // Another agent: the next message starts a new conversation (#263); the same one keeps yours.
   const other = who !== state.who;
   state.who = who;
   state.chosen = true;
