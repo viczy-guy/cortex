@@ -10,6 +10,7 @@ import { fromRust, t } from "../../shared/i18n";
 import type { Checks, GithubNotice, PullRequest, Receipt, SessionView } from "../../shared/ipc";
 import { agentIcon, atlantisIcon, mergeIcon, prIcon } from "../notch";
 import { appliedLine, envTags, planChips, planCounts, sentence } from "../atlantis/plans";
+import { rowOpen, toggleRow, verdictButtons, verdictPanel } from "../github/approve";
 import { face } from "../github/faces";
 import { isReview, longestFirst, waited } from "../github/reviews";
 import { pullWhere, type ViewNotice } from "./notices";
@@ -22,6 +23,8 @@ export interface BoxActions {
   plan: (notice: ViewNotice) => void;
   /** A pull request GitHub sent, by its address: its size, its checks and who approved it. */
   pull: (url: string, review: boolean) => PullRequest | undefined;
+  /** The account a review request asks, to approve as (#91); none, no buttons. */
+  reviewer: (url: string) => string | undefined;
 }
 
 /**
@@ -58,8 +61,8 @@ function head(sign: Element, say: string, where: string, ago: string): HTMLEleme
 }
 
 /** A box's buttons, each named with its top line: several boxes have one alike, a screen reader still tells which. */
-function buttons(top: HTMLElement, ...nodes: HTMLElement[]): HTMLElement {
-  for (const node of nodes) node.setAttribute("aria-label", `${node.textContent ?? ""} · ${top.title}`);
+function buttons(top: { title: string }, ...nodes: HTMLElement[]): HTMLElement {
+  for (const node of nodes) if (node instanceof HTMLButtonElement) node.setAttribute("aria-label", `${node.textContent ?? ""} · ${top.title}`);
   const row = el("div", "box-buttons");
   row.append(...nodes);
   return row;
@@ -112,9 +115,7 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       // Only who asked asks; GitHub may not say who (a team's request).
       const say = pull?.requested_by ? t("box.review", pull.requested_by) : notice.say;
       const top = head(prIcon(), say, pull ? pullWhere(pull) : notice.detail, waited(pull?.requested_at));
-      // Its Atlantis plan has its card (#173), as the chips on its line had.
-      const plan = notice.plan ? [button("btn-neutral", t("box.seePlan"), () => actions.plan(notice))] : [];
-      return [top, ticket(github, pull, notice), buttons(top, ...plan, open("box.open"))];
+      return [top, ...reviewBody(notice, github, pull, actions, top)];
     }
     case "approved": {
       const by = pull?.approved_by ?? [];
@@ -196,6 +197,17 @@ function bubble(by: string | undefined, words: string): HTMLElement {
   return node;
 }
 
+/** A review request's ticket, then its buttons, or its question once Approve… or Request changes… was clicked (#91). */
+function reviewBody(notice: ViewNotice, github: GithubNotice, pull: PullRequest | undefined, actions: BoxActions, top: { title: string }): HTMLElement[] {
+  const login = actions.reviewer(github.url);
+  const panel = pull && login ? verdictPanel(pull, login) : null;
+  if (panel) return [ticket(github, pull, notice), panel];
+  // Its Atlantis plan has its card (#173), as the chips on its line had.
+  const plan = notice.plan ? [button("btn-neutral", t("box.seePlan"), () => actions.plan(notice))] : [];
+  const open = button("btn-neutral", t("box.open"), () => actions.act(notice));
+  return [ticket(github, pull, notice), buttons(top, ...plan, open, ...(pull && login ? verdictButtons(pull) : []))];
+}
+
 /** A review request: who asks, the title, its checks and its size, as a ticket. */
 function ticket(github: GithubNotice, pull: PullRequest | undefined, notice: ViewNotice): HTMLElement {
   const node = el("div", "box-ticket");
@@ -260,8 +272,8 @@ function plainBox(notice: ViewNotice, actions: BoxActions): HTMLElement[] {
 /**
  * Several review requests: one deck, its cards' edges showing under it, a
  * line per pull request, the one waiting longest first. A line opens its
- * pull request; one with an Atlantis plan shows its numbers and opens its
- * card (#173), as its line in the list did.
+ * box in place, with Approve… (#91); one with an Atlantis plan shows its
+ * numbers, and its box the plan's button (#173).
  */
 function deck(reviews: ViewNotice[], actions: BoxActions, lit: ReadonlySet<string>): HTMLElement {
   const pulls = new Map<string, PullRequest>();
@@ -279,7 +291,9 @@ function deck(reviews: ViewNotice[], actions: BoxActions, lit: ReadonlySet<strin
     // The one whose phrase was on screen: the island scrolls to it.
     const row = el("button", `box-deck-row${lit.has(notice.key) ? " box-deck-row--lit" : ""}`);
     row.type = "button";
-    row.title = t(notice.plan ? "rows.showSteps" : "rows.open", named(notice));
+    const opened = notice.github !== undefined && rowOpen(notice.github.url);
+    row.title = named(notice);
+    row.setAttribute("aria-expanded", String(opened));
     const title = el("span", "box-deck-title");
     title.append(el("span", "box-deck-text", pull?.title ?? notice.github?.title ?? ""));
     if (notice.plan) title.append(planChips(notice.plan));
@@ -291,10 +305,14 @@ function deck(reviews: ViewNotice[], actions: BoxActions, lit: ReadonlySet<strin
     );
     row.addEventListener("click", (event) => {
       event.stopPropagation();
-      if (notice.plan) actions.plan(notice);
-      else actions.act(notice);
+      if (notice.github) toggleRow(notice.github.url);
     });
     rows.append(row);
+    if (opened && notice.github) {
+      const inner = el("div", "box-deck-open");
+      inner.append(...reviewBody(notice, notice.github, pull, actions, row));
+      rows.append(inner);
+    }
   }
   const newest = order.map(asked).filter(Boolean).at(-1);
   const [first] = order;

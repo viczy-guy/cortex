@@ -304,3 +304,32 @@
 .box-deck-title { display: flex; align-items: baseline; gap: 8px; }
 .box-deck-title .plan-chips--mini { margin-left: 0; }
 .box-deck-ago { color: var(--text-faint); font-size: var(--text-xs); text-align: right; }
+
+/* Approve… or Request changes… (#91): the question, your words, what came of it. */
+.box-gap { flex: 1; }
+.box-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill-hover);
+}
+.box-warn--hot { color: var(--tone-red); }
+.box-field {
+  min-height: 56px;
+  resize: none;
+  padding: 8px;
+  border: 1px solid var(--line-dashed);
+  border-radius: var(--radius-sm);
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+}
+.box-field:focus { border-color: var(--brand); }
+.box-field::placeholder { color: var(--text-placeholder); }
+.box-error { color: var(--btn-deny-fg); font-size: var(--text-sm); }
+.box-done { color: var(--tone-green); font-size: var(--text-sm); font-weight: 600; }
+/* A deck's line opened in place: its box, on the deck's own ground (the ticket's notches cut into it). */
+.box-deck-open { display: grid; gap: 8px; margin: 4px 0 8px; }

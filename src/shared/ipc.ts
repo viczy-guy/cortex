@@ -462,6 +462,9 @@ export const api = {
   githubStatus: () => invoke<GithubStatus>("github_status"),
   /** The people's photos as `data:` URLs, by login in lower case (#90). */
   githubPhotos: () => invoke<Record<string, string>>("github_photos"),
+  /** Approves the pull request asking `login` for its review, or asks for changes with `text` (#91): only on a click (ADR 0007). */
+  githubReview: (login: string, url: string, verdict: "approve" | "request_changes", text: string) =>
+    invoke<void>("github_review", { login, url, verdict, text }),
   githubSetEnabled: (enabled: boolean) => invoke<void>("github_set_enabled", { enabled }),
   githubSetAccountShown: (login: string, shown: boolean) => invoke<void>("github_set_account_shown", { login, shown }),
   githubSignIn: () => invoke<void>("github_sign_in"),

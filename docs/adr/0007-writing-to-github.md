@@ -1,7 +1,7 @@
 # ADR 0007 — Writing to GitHub: only on a click, to a place fixed in code
 
 **Status:** accepted · 2026-12-05 (the maintainer decided the suggestions on
-2026-12-02, #250)
+2026-12-02, #250; reviews from the island, #91, on 2026-12-04)
 
 ## Context
 
@@ -17,24 +17,33 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    agent's word: each write is one command, which the page calls only from
    its button. Rust cannot tell a click from a call, so the window that
    may call it is trusted as it is for the hooks it installs: only Settings
-   is granted the command, and it runs only Ferlo's own code and draws data
-   with `textContent`.
+   is granted the suggestion's command, only the island a review's (#91),
+   and each runs only Ferlo's own code and draws data with `textContent`
+   (the island already answers the agents' permission cards).
 2. **The place is fixed in Rust.** A suggestion goes only to
    `viczy-guy/cortex` (`cortex_core::suggestion::REPO`). The page sends what
    it is (one of three kinds), the text and the account; never a repository
-   or an address.
+   or an address. A review goes only to a pull request Rust read, in its
+   last answer for that account, as asking it for its review: the page's
+   address only picks one of them, and the call is built from what Rust read,
+   once its repository and page are checked to have GitHub's own shape
+   (`cortex_core::review::endpoint`).
 3. **Checked and capped in `cortex-core`.** The text: not empty, at most
    2,000 characters, line ends made `\n`, no other control character (nor
    the ones that turn text around, which could disguise a title). The title
    is made from it there. GitHub's answer counts only when the issue's
-   page is in the same repository.
+   page is in the same repository, or when the review it made is the one
+   sent, on that pull request's page. A review's words get the same check;
+   its last line says Ferlo sent it, in the app's language.
 4. **As the account the page names, through `gh`.** It must be an account
-   Ferlo reads now, checked again once its token is read (turned off or
-   hidden meanwhile, nothing goes). Its token goes only into the environment
+   Ferlo reads now (for a review, one the pull request asks), checked again
+   once its token is read (turned off, hidden or answered meanwhile,
+   nothing goes). Its token goes only into the environment
    of that one `gh api` call, as for reads (ADR 0005); Ferlo stores none.
    The values go as `-f` fields: `gh` reads no file and fills in no
    placeholder from them.
-5. **One at a time.** A second click while one is on its way is refused.
+5. **One at a time.** A second click while one is on its way is refused:
+   one suggestion, and one write from the island.
 6. **Without an account,** the browser opens GitHub's own form, filled in,
    and the user sends it there; or the text is copied, to send another way.
 7. **What Ferlo cannot set, a workflow sets.** People outside the project
@@ -54,4 +63,8 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
 - A write that fails says so on the page, without GitHub's own words (a call
   with a token never shows what `gh` printed), and the text stays there.
 - A write may have reached GitHub when its answer is lost (a timeout): the
-  page says it failed, and sending again makes a second issue.
+  page says it failed, and sending again makes a second issue (or review).
+- A review approves the pull request as it stands when it reaches GitHub,
+  as GitHub's own button does: the question names the pull request, never a
+  commit. It goes as the first shown account the request asks; another
+  account asked reviews on GitHub.

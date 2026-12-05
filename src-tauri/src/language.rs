@@ -1,6 +1,7 @@
 //! The language of every text (#154): the one picked in Settings, else the
 //! system's. The webviews translate their own texts; Rust only draws the
-//! menu-bar item, a window title and a suggestion's kind (its issue's title).
+//! menu-bar item, a window title, a suggestion's kind (its issue's title)
+//! and the line a review from the island ends with (#91).
 
 use cortex_core::{
     prefs::{language, Prefs},
@@ -40,6 +41,15 @@ pub fn suggestion_kind(lang: &str, kind: Kind) -> &'static str {
         (false, Kind::Idea) => "Idea",
         (false, Kind::Broken) => "Something doesn't work",
         (false, Kind::Other) => "Other",
+    }
+}
+
+/// The last line of a review sent from the island (#91): Ferlo sent it.
+pub fn review_mark(lang: &str) -> &'static str {
+    if lang == "pt" {
+        "Enviado pelo [Ferlo](https://github.com/viczy-guy/cortex)."
+    } else {
+        "Sent with [Ferlo](https://github.com/viczy-guy/cortex)."
     }
 }
 

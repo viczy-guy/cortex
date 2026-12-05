@@ -188,13 +188,13 @@ pub fn suggestion_open(number: u64) -> Result<(), String> {
 }
 
 #[cfg(all(test, unix))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::atomic::AtomicUsize};
 
     /// A `gh` that writes down each call (its arguments, and the token it
     /// was handed) and answers the write with `answer`.
-    fn fake_gh(answer: &str) -> PathBuf {
+    pub(crate) fn fake_gh(answer: &str) -> PathBuf {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "ferlo-suggestion-{}-{}",
@@ -217,7 +217,7 @@ mod tests {
         gh
     }
 
-    fn calls(gh: &Path) -> String {
+    pub(crate) fn calls(gh: &Path) -> String {
         std::fs::read_to_string(gh.with_file_name("calls.txt")).unwrap()
     }
 

@@ -15,6 +15,7 @@ mod language;
 mod photos;
 mod prefs;
 mod requests;
+mod review;
 mod rules;
 mod server;
 mod state;
@@ -256,6 +257,7 @@ pub fn run() {
             suggestion::suggestion_send,
             suggestion::suggestion_browser,
             suggestion::suggestion_open,
+            review::github_review,
             quit,
             rules_list,
             rule_remove,

@@ -23,6 +23,7 @@ pub mod prefs;
 pub mod protocol;
 pub mod recovery;
 pub mod requests;
+pub mod review;
 pub mod session;
 pub mod suggestion;
 
