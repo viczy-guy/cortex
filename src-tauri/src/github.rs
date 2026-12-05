@@ -1470,7 +1470,7 @@ pub async fn poller(app: AppHandle) {
                 Err(_) => eprintln!("cortex: GitHub notices not kept for the next launch"),
             }
         }
-        // The photos of the people in sight (#90), a few a check, after the answer.
+        // The photos of the people in sight (#90), beside the checks.
         let people: Vec<String> = state
             .lock()
             .status
@@ -1480,12 +1480,7 @@ pub async fn poller(app: AppHandle) {
             .filter_map(|a| a.summary.as_ref())
             .flat_map(people)
             .collect();
-        let now = crate::state::now_ms();
-        if let Ok(Some(photos)) =
-            tauri::async_runtime::spawn_blocking(move || crate::photos::fetch(&people, now)).await
-        {
-            let _ = app.emit(crate::photos::PHOTOS_EVENT, photos);
-        }
+        crate::photos::fetch_soon(&app, people);
         // Woken every POLL_SECS to look whether anybody is (#157): somebody
         // coming back is seen within 5 s.
         let failing = state.lock().status.state == "error";

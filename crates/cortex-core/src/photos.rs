@@ -2,7 +2,7 @@
 //! image from the web, which its CSP forbids: the app downloads each small
 //! photo once, keeps it and hands the island a `data:` URL.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
@@ -103,31 +103,45 @@ pub fn people(summary: &GithubSummary) -> Vec<String> {
     out
 }
 
-/// Each person's photo and when it was last tried; a failed try keeps the
-/// photo there was.
+/// Each person's photo, kept between launches.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Photos {
-    kept: BTreeMap<String, (u64, Option<String>)>,
+    kept: BTreeMap<String, Kept>,
+}
+
+/// One person's: when it was last tried, the photo (kept when a later try
+/// fails) and whether that try failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Kept {
+    at: u64,
+    photo: Option<String>,
+    failed: bool,
 }
 
 impl Photos {
-    /// The people due a download, up to `limit`: never tried, failed half an
-    /// hour ago, or downloaded a week ago.
+    /// The people due a download, up to `limit`: never tried, a failure half
+    /// an hour on, a photo a week on. Only the first [`MAX_PHOTOS`] people
+    /// count: past them, each download would push out someone in sight.
     pub fn due(&self, people: &[String], now_ms: u64, limit: usize) -> Vec<String> {
-        let mut due: Vec<String> = Vec::new();
+        let mut counted = BTreeSet::new();
+        let mut due = Vec::new();
         for login in people {
-            let key = login.to_ascii_lowercase();
-            if due.len() == limit {
+            if due.len() == limit || counted.len() == MAX_PHOTOS {
                 break;
             }
-            let ready = match self.kept.get(&key) {
-                None => true,
-                Some((at, photo)) => {
-                    let wait = if photo.is_some() { STALE_MS } else { RETRY_MS };
-                    now_ms.saturating_sub(*at) >= wait
-                }
-            };
-            if ready && is_valid_login(login) && !due.contains(&key) {
+            let key = login.to_ascii_lowercase();
+            if !is_valid_login(login) || !counted.insert(key.clone()) {
+                continue;
+            }
+            let ready = self.kept.get(&key).is_none_or(|kept| {
+                let wait = if kept.photo.is_some() && !kept.failed {
+                    STALE_MS
+                } else {
+                    RETRY_MS
+                };
+                now_ms.saturating_sub(kept.at) >= wait
+            });
+            if ready {
                 due.push(key);
             }
         }
@@ -137,13 +151,21 @@ impl Photos {
     /// A download's result.
     pub fn record(&mut self, login: &str, photo: Option<String>, now_ms: u64) {
         let key = login.to_ascii_lowercase();
-        let photo = photo.or_else(|| self.kept.get(&key).and_then(|(_, p)| p.clone()));
-        self.kept.insert(key, (now_ms, photo));
+        let failed = photo.is_none();
+        let photo = photo.or_else(|| self.kept.get(&key).and_then(|kept| kept.photo.clone()));
+        self.kept.insert(
+            key,
+            Kept {
+                at: now_ms,
+                photo,
+                failed,
+            },
+        );
         while self.kept.len() > MAX_PHOTOS {
             let Some(oldest) = self
                 .kept
                 .iter()
-                .min_by_key(|(_, (at, _))| *at)
+                .min_by_key(|(_, kept)| kept.at)
                 .map(|(login, _)| login.clone())
             else {
                 break;
@@ -156,7 +178,7 @@ impl Photos {
     pub fn urls(&self) -> BTreeMap<String, String> {
         self.kept
             .iter()
-            .filter_map(|(login, (_, photo))| Some((login.clone(), photo.clone()?)))
+            .filter_map(|(login, kept)| Some((login.clone(), kept.photo.clone()?)))
             .collect()
     }
 
@@ -165,7 +187,10 @@ impl Photos {
         let kept: Map<String, Value> = self
             .kept
             .iter()
-            .map(|(login, (at, photo))| (login.clone(), serde_json::json!([at, photo])))
+            .map(|(login, kept)| {
+                let entry = serde_json::json!([kept.at, kept.photo, kept.failed]);
+                (login.clone(), entry)
+            })
             .collect();
         Value::Object(kept).to_string()
     }
@@ -178,36 +203,44 @@ impl Photos {
             return photos;
         };
         for (login, entry) in kept.iter().take(MAX_PHOTOS) {
-            let (Some(at), photo) = (entry[0].as_u64(), &entry[1]) else {
+            let Some(at) = entry[0].as_u64() else {
                 continue;
             };
-            let photo = photo
-                .as_str()
-                .filter(|url| is_photo(url))
-                .map(str::to_owned);
+            let photo = entry[1].as_str().filter(|url| is_photo(url));
             if is_valid_login(login) {
-                photos.kept.insert(login.to_ascii_lowercase(), (at, photo));
+                let kept = Kept {
+                    at,
+                    photo: photo.map(str::to_owned),
+                    failed: entry[2].as_bool().unwrap_or(false),
+                };
+                photos.kept.insert(login.to_ascii_lowercase(), kept);
             }
         }
         photos
     }
 }
 
-/// A `data:` URL [`data_url`] could have made.
+/// A `data:` URL [`data_url`] could have made: an image type, and that
+/// type's first bytes in base64.
 fn is_photo(url: &str) -> bool {
+    const KINDS: [(&str, &str); 4] = [
+        ("image/png", "iVBORw0KGgo"),
+        ("image/jpeg", "/9j/"),
+        ("image/gif", "R0lGOD"),
+        ("image/webp", "UklGR"),
+    ];
     url.len() <= MAX_PHOTO_BYTES.div_ceil(3) * 4 + 30
-        && ["image/png", "image/jpeg", "image/gif", "image/webp"]
-            .iter()
-            .any(|mime| {
-                url.strip_prefix("data:")
-                    .and_then(|rest| rest.strip_prefix(mime))
-                    .and_then(|rest| rest.strip_prefix(";base64,"))
-                    .is_some_and(|data| {
-                        data.bytes().all(|b| {
+        && KINDS.iter().any(|(mime, start)| {
+            url.strip_prefix("data:")
+                .and_then(|rest| rest.strip_prefix(mime))
+                .and_then(|rest| rest.strip_prefix(";base64,"))
+                .is_some_and(|data| {
+                    data.starts_with(start)
+                        && data.bytes().all(|b| {
                             b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'='
                         })
-                    })
-            })
+                })
+        })
 }
 
 #[cfg(test)]
@@ -247,6 +280,17 @@ mod tests {
         assert!(is_photo(&data_url(png).unwrap()));
         assert!(!is_photo("data:image/svg+xml;base64,PHN2Zz4="));
         assert!(!is_photo("data:image/png;base64,<b>"));
+        // An image type over bytes of another kind, or of none.
+        assert!(!is_photo("data:image/png;base64,AA=="));
+        assert!(!is_photo("data:image/jpeg;base64,iVBORw0KGgo="));
+        for bytes in [
+            &b"GIF87a"[..],
+            b"GIF89a",
+            b"RIFF\0\0\0\0WEBP",
+            &[0xFF, 0xD8, 0xFF],
+        ] {
+            assert!(is_photo(&data_url(bytes).unwrap()));
+        }
         assert!(!is_photo("https://avatars.githubusercontent.com/u/1"));
         assert_eq!(
             photo_url("Ana-b").as_deref(),
@@ -264,18 +308,23 @@ mod tests {
             .to_vec();
         // Never tried: a few a check, each person once, never a bot.
         assert_eq!(photos.due(&people, 0, 3), ["ana", "bruno", "carla"]);
-        let ana = "data:image/png;base64,AA==".to_string();
+        let ana = data_url(b"\x89PNG\r\n\x1a\n").unwrap();
         photos.record("Ana", Some(ana.clone()), 0);
         photos.record("bruno", None, 0);
         assert_eq!(photos.due(&people, 1, 3), ["carla", "davi"]);
         // A failure is tried again half an hour later.
         assert!(photos.due(&people[1..2], RETRY_MS - 1, 3).is_empty());
         assert_eq!(photos.due(&people[1..2], RETRY_MS, 3), ["bruno"]);
-        // A photo, a week later; a failure then keeps the one there was.
+        // A photo, a week later; a failure then keeps the one there was,
+        // and is tried again half an hour on.
         assert!(photos.due(&people[..1], STALE_MS - 1, 3).is_empty());
         assert_eq!(photos.due(&people[..1], STALE_MS, 3), ["ana"]);
         photos.record("ana", None, STALE_MS);
         assert_eq!(photos.urls(), BTreeMap::from([("ana".to_string(), ana)]));
+        assert!(photos
+            .due(&people[..1], STALE_MS + RETRY_MS - 1, 3)
+            .is_empty());
+        assert_eq!(photos.due(&people[..1], STALE_MS + RETRY_MS, 3), ["ana"]);
         // Kept between launches, and checked when read back.
         assert_eq!(Photos::from_json(&photos.to_json()), photos);
         let tampered =
@@ -293,6 +342,14 @@ mod tests {
         assert_eq!(photos.kept.len(), MAX_PHOTOS);
         assert!(!photos.kept.contains_key("p0"));
         assert!(photos.kept.contains_key(&format!("p{MAX_PHOTOS}")));
+    }
+
+    #[test]
+    fn past_as_many_people_as_are_kept_nobody_more_is_due() {
+        let people: Vec<String> = (0..=MAX_PHOTOS).map(|i| format!("p{i}")).collect();
+        let due = Photos::default().due(&people, 0, usize::MAX);
+        assert_eq!(due.len(), MAX_PHOTOS);
+        assert!(!due.contains(&format!("p{MAX_PHOTOS}")));
     }
 
     #[test]

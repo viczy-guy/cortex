@@ -3,7 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
+
+use tauri::{AppHandle, Emitter};
 
 use cortex_core::photos::{
     data_url, photo_url, Photos, MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_PHOTO_FETCH,
@@ -59,6 +62,8 @@ fn curl() -> Option<PathBuf> {
 fn download(curl: &Path, url: &str) -> Option<String> {
     let max = MAX_PHOTO_BYTES.to_string();
     let args = [
+        // First, or curl reads the user's own settings (~/.curlrc).
+        "--disable",
         "--silent",
         "--fail",
         "--location",
@@ -85,9 +90,33 @@ fn download(curl: &Path, url: &str) -> Option<String> {
     }
 }
 
+/// Downloads under way: a check never waits for them, nor starts more.
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Downloads the photos of `people` that are due beside the checks, and
+/// tells the island when one arrived.
+pub fn fetch_soon(app: &AppHandle, people: Vec<String>) {
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            BUSY.store(false, Ordering::Release);
+        }
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _done = Done;
+        if let Some(photos) = fetch(&people, crate::state::now_ms()) {
+            let _ = app.emit(PHOTOS_EVENT, photos);
+        }
+    });
+}
+
 /// Downloads the photos of `people` that are due, a few at a time; every
 /// photo when one arrived, for the island.
-pub fn fetch(people: &[String], now_ms: u64) -> Option<BTreeMap<String, String>> {
+fn fetch(people: &[String], now_ms: u64) -> Option<BTreeMap<String, String>> {
     let due = photos().as_ref()?.due(people, now_ms, MAX_PHOTO_FETCH);
     if due.is_empty() {
         return None;

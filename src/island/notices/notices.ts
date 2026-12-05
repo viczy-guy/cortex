@@ -201,31 +201,19 @@ export function sayLine(phrase: Phrase, pull: PullLookup): HTMLElement[] {
   // A review says who asks, an approval who gave it, a failure which pull
   // request: GitHub's own facts.
   const github = first.github;
-  const looked = github && (github.kind === "review" || github.kind === "approved" || github.kind === "failed");
-  const found = looked ? pull(github.url, github.kind === "review") : undefined;
-  const approver = github?.kind === "approved" ? found?.approved_by?.[0] : undefined;
+  const found = github && (github.kind === "review" || github.kind === "failed") ? pull(github.url, github.kind === "review") : undefined;
   const say =
     github?.kind === "review" && found?.requested_by
       ? el("b", undefined, t("box.review", found.requested_by))
-      : approver && github
-        ? el("b", undefined, t("box.approved", approver, github.number))
+      : github?.kind === "approved" && github.by
+        ? el("b", undefined, t("box.approved", github.by, github.number))
         : bold(first);
-  const who = person(first, found);
-  // An approval names its number already: only the repository.
-  const where = found && github?.kind !== "approved" ? pullWhere(found) : first.detail;
-  return [who ? photo(who) : signs([first]), text(say, where), go];
+  const who = github && BY.has(github.kind) ? github.by : undefined;
+  return [who ? photo(who) : signs([first]), text(say, found ? pullWhere(found) : first.detail), go];
 }
 
-/** The kinds whose notice names who did it (#90). */
-const BY: ReadonlySet<GithubNotice["kind"]> = new Set(["mention", "comment", "changes_requested", "merged", "merged_unapplied"]);
-
-/** The person behind a notice, when one is: who asks, approved, wrote or merged. */
-function person(notice: ViewNotice, found: PullRequest | undefined): string | undefined {
-  const github = notice.github;
-  if (github?.kind === "review") return found?.requested_by;
-  if (github?.kind === "approved") return found?.approved_by?.[0];
-  return github && BY.has(github.kind) ? github.by : undefined;
-}
+/** The kinds whose notice names a person (#90), who Rust says; Atlantis and the agents keep their signs. */
+const BY: ReadonlySet<GithubNotice["kind"]> = new Set(["review", "approved", "mention", "comment", "changes_requested", "merged", "merged_unapplied"]);
 
 /** Their photo where the line's icon goes (#90): 14 pt, before the name. */
 function photo(login: string): HTMLElement {
