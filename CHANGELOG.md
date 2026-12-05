@@ -16,6 +16,14 @@ follows [Semantic Versioning](https://semver.org).
   (#254).
 - **Settings → Island → Mascot size:** small (as before), medium or large.
 
+### Changed
+
+- **A new Settings window:** a sidebar with your mascot, a search and the
+  pages in groups; switches, and choices with previews (where the island
+  sits, the mascots, how the island shows who works); an Overview with the
+  steps left and a tile per subject; **Saved** after each change; and a
+  light look when the system is light (#244).
+
 ### Fixed
 
 - **Always** is no longer offered for commands whose program says nothing

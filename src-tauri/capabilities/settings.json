@@ -9,6 +9,8 @@
     "allow-requests-set-reviewer",
     "allow-requests-reviewer-on",
     "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
     "allow-autostart-status",
     "allow-autostart-set",
     "allow-island-prefs",

@@ -47,6 +47,8 @@ const c = (cx: number, cy: number, radius: number): Record<string, number> => ({
 
 // From `tokens.css`: `var()` is read in an SVG presentation attribute as in a style.
 const WHITE = "var(--mascot-white)";
+// A face drawn in white: a light page darkens it (`--mascot-paper`); the island, always dark, never sets it.
+const PAPER = "var(--mascot-paper, var(--mascot-white))";
 const BANDANA = "var(--mascot-bandana)";
 /** The sticker's body, filled and then outlined: the bandana goes between the two. */
 const STICKER_FILL: Shape = ["c", "rect", { ...r(12.3, 1.2, 15.4, 21.6, 7.7), fill: "var(--mascot-body)" }];
@@ -112,7 +114,7 @@ export const DESIGNS: Record<Exclude<Mascot, "none">, Design> = {
   // An F lying down: its stem is the brow, its two arms are the eyes.
   monogram: {
     face: [0],
-    shapes: [["c", "rect", { ...r(4, 2, 32, 6, 3), fill: WHITE }], ["f", "rect", r(17, 10.7, 6, 8, 3)], ["f", "rect", r(28, 10.7, 6, 12, 3)]],
+    shapes: [["c", "rect", { ...r(4, 2, 32, 6, 3), fill: PAPER }], ["f", "rect", r(17, 10.7, 6, 8, 3)], ["f", "rect", r(28, 10.7, 6, 12, 3)]],
     look: [1, 2],
     lids: [1, 2],
     reach: [1.4, 1],
@@ -120,8 +122,8 @@ export const DESIGNS: Record<Exclude<Mascot, "none">, Design> = {
   // Its light is the island's color.
   firefly: {
     shapes: [
-      ["c", "rect", { ...r(6.7, 2.7, 6.7, 18.7, 3.35), fill: WHITE }],
-      ["c", "rect", { ...r(17.3, 2.7, 6.7, 18.7, 3.35), fill: WHITE }],
+      ["c", "rect", { ...r(6.7, 2.7, 6.7, 18.7, 3.35), fill: PAPER }],
+      ["c", "rect", { ...r(17.3, 2.7, 6.7, 18.7, 3.35), fill: PAPER }],
       ["f", "circle", { ...c(33.3, 12, 6.7), opacity: 0.3 }],
       ["f", "circle", c(33.3, 12, 3.7)],
     ],

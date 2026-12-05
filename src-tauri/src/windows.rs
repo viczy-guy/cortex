@@ -48,11 +48,11 @@ pub(crate) async fn show_settings(
     at: Option<&str>,
 ) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("settings") {
-        // Opened by hand during the first opening screen: Get started too.
+        // Opened by hand during the first opening screen: the steps too.
         if start {
             let mut url = window.url().map_err(|e| e.to_string())?;
             url.set_query(Some("start"));
-            // Get started is on the Overview, whatever page it was left on.
+            // The steps are on the Overview, whatever page it was left on.
             url.set_fragment(None);
             window.navigate(url).map_err(|e| e.to_string())?;
         }
@@ -66,7 +66,7 @@ pub(crate) async fn show_settings(
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
 
-    let window = tauri::WebviewWindowBuilder::new(
+    let builder = tauri::WebviewWindowBuilder::new(
         &app,
         "settings",
         tauri::WebviewUrl::App(
@@ -79,14 +79,19 @@ pub(crate) async fn show_settings(
         ),
     )
     .title(language::settings_title(language::current(&prefs::load())))
-    // A 184-point sidebar beside a page about as wide as the old window (#151).
-    .inner_size(720.0, 560.0)
-    .min_inner_size(620.0, 440.0)
+    // A 220-point sidebar beside a 680-point page (#244).
+    .inner_size(880.0, 640.0)
+    .min_inner_size(720.0, 500.0)
     .resizable(true)
     .center()
-    .focused(true)
-    .build()
-    .map_err(|e| e.to_string())?;
+    .focused(true);
+    // The three buttons over the sidebar's glass, with no title bar of their
+    // own: the page's top strips drag the window (`data-tauri-drag-region`).
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    let window = builder.build().map_err(|e| e.to_string())?;
 
     #[cfg(target_os = "macos")]
     {
