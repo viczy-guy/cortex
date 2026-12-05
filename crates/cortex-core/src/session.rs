@@ -61,8 +61,11 @@ pub struct Session {
     pub key: SessionKey,
     pub state: SessionState,
     pub prompt: Option<String>,
+    /// When the prompt came: what the agent did since is its receipt (#255).
+    pub prompt_at_ms: Option<u64>,
     pub current: Option<String>,
     pub ticker: VecDeque<Step>,
+    /// The files changed since the prompt.
     pub changes: Vec<FileChange>,
     pub cwd: Option<String>,
     pub started_at_ms: u64,
@@ -77,6 +80,7 @@ impl Session {
             key,
             state: SessionState::Idle,
             prompt: None,
+            prompt_at_ms: None,
             current: None,
             ticker: VecDeque::new(),
             changes: Vec::new(),
@@ -164,6 +168,9 @@ impl SessionBoard {
             EventKind::UserPromptSubmit => {
                 session.state = SessionState::Thinking;
                 session.prompt = ev.prompt.clone();
+                // A new request, a new receipt: "4 min · 3 files · +40 −12" counts from here.
+                session.prompt_at_ms = Some(now_ms);
+                session.changes.clear();
                 if let Some(p) = &ev.prompt {
                     session.push_step(now_ms, truncate(p, 120));
                 }
@@ -380,6 +387,24 @@ mod tests {
         assert_eq!(s.changes.len(), 1);
         assert_eq!(s.changes[0].added, 4); // 2 per edit
         assert_eq!(s.changes[0].removed, 2); // 1 per edit
+    }
+
+    #[test]
+    fn a_new_prompt_starts_its_own_receipt() {
+        let mut board = SessionBoard::new();
+        let edit = r#"{"hook_event_name":"PostToolUse","session_id":"s1","tool_name":"Write",
+            "tool_input":{"file_path":"/p/a.rs","content":"a\nb"}}"#;
+        board.apply(&ev(edit), 1);
+        assert_eq!(board.snapshot()[0].prompt_at_ms, None);
+        board.apply(
+            &ev(r#"{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"and now"}"#),
+            5,
+        );
+        let s = board.snapshot()[0];
+        assert_eq!(s.prompt_at_ms, Some(5));
+        assert!(s.changes.is_empty());
+        board.apply(&ev(edit), 6);
+        assert_eq!(board.snapshot()[0].changes.len(), 1);
     }
 
     #[test]
