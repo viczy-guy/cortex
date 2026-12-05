@@ -979,11 +979,14 @@ opens Atlantis's comment), "locked by #331", "applied · 2 added, 1
 changed". Without Atlantis, no line. Once planned, **More** opens, in the
 line, the **Summary** (the changes by project and by action, under the
 line), **Explain** (#162, its answers under the line too) and **Full
-plan**; what is open stays open for that pull request wherever it shows.
+plan**; what is open stays open for that pull request wherever it shows
+(More only when it holds something; a long plan's partial list counts no
+action).
 An Atlantis notice's box has the Summary on a button that says the plan in
 a sentence, **Open PR** (the notice goes) and **More** (Explain, Full plan),
 or **Full plan** when it failed. One of your pull requests approved, with
-its checks green (or none) and its plan applied (or no Atlantis), says "✓
+its checks green (or none) and its plan applied (or no Atlantis, or a plan
+that changes nothing: nothing to apply), says "✓
 Ready to merge · Open on GitHub" on its row, its approval's box, its applied
 plan's box and its Atlantis card: the merge stays on GitHub, which opens
 on the pull request.

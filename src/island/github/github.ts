@@ -40,7 +40,7 @@ export function ownRows(accounts: SummarizedAccount[], open: (url: string) => vo
         event.stopPropagation();
         open(pr.url);
       });
-      list.append(withLine(row, pr, atlantis, `tone-${tone}`, ...(readyToMerge(pr) ? [mergeLine(() => open(pr.url))] : [])));
+      list.append(withLine(row, pr, atlantis, `tone-${tone}`, ...(readyToMerge(pr) ? [mergeLine(`${pr.repo}#${pr.number}`, () => open(pr.url))] : [])));
     }
     more += Math.max(0, summary.mine_total - summary.mine.length);
   }

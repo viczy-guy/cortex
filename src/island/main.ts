@@ -484,6 +484,15 @@ function pullByUrl(url: string, review: boolean): PullRequest | undefined {
   return undefined;
 }
 
+/** One of the shown accounts' own open pull requests: never one merged that another account approved (#163). */
+function ownPull(url: string): PullRequest | undefined {
+  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
+    const pull = summary.mine.find((p) => p.url === url);
+    if (pull) return pull;
+  }
+  return undefined;
+}
+
 /** The Reviews tab's rows, and how many more wait than GitHub listed. */
 function reviewsNow(): { rows: ReviewRow[]; more: number } {
   const rows = [...reviewPulls().values()].map((pull) => {
@@ -1626,7 +1635,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);

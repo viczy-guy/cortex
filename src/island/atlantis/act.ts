@@ -19,9 +19,14 @@ export interface AtlantisActions {
   redraw: () => void;
 }
 
-/** By pull request: its More and its Resumo, open or not, wherever it shows. */
+/**
+ * By pull request: its More and its Resumo, open or not, wherever it shows.
+ * shortcut: never pruned (an address and two flags per pull request opened); prune with the summaries if it ever shows.
+ */
 const opened = new Map<string, { more: boolean; resumo: boolean }>();
 const openOf = (url: string): { more: boolean; resumo: boolean } => opened.get(url) ?? { more: false, resumo: false };
+/** The toggle the keyboard was on when it redrew the island: drawn again, it takes the keys back. */
+let refocus: string | null = null;
 
 /** A plan past planning, whose Resumo, explanation and comment can be seen. */
 const planned = (plan: Plan): boolean => plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied";
@@ -29,10 +34,19 @@ const planned = (plan: Plan): boolean => plan.stage === "planned" || plan.stage 
 /** A button that opens something below it, and says whether it is open; its arrow is only seen. */
 function toggle(url: string, which: "more" | "resumo", label: string, className: string, redraw: () => void, ...more: HTMLElement[]): HTMLButtonElement {
   const now = openOf(url)[which];
+  const key = `${which} ${url}`;
   const node = button(className, label, () => {
+    // Only the keyboard's focus comes back: a click leaves none (ADR 0006).
+    if (document.activeElement === node) refocus = key;
     opened.set(url, { ...openOf(url), [which]: !openOf(url)[which] });
     redraw();
+    // That draw only: a later opening of the island never takes the keys.
+    refocus = null;
   });
+  if (refocus === key) {
+    refocus = null;
+    queueMicrotask(() => node.focus());
+  }
   const arrow = el("span", "atl-arrow", now ? "▴" : "▾");
   arrow.setAttribute("aria-hidden", "true");
   node.append(arrow, ...more);
@@ -72,9 +86,12 @@ export function atlantisLine(url: string, plan: Plan | null, name: string, actio
       break;
     }
     case "plan_failed":
-    case "apply_failed":
-      line.append(say(t(plan.stage === "plan_failed" ? "line.plan" : "line.apply")), say("✗", "atl-line-hot"), say("·"), ...named([button("btn-text", t("box.seeError"), () => actions.open(plan.comment_url ?? url))], name));
+    case "apply_failed": {
+      // A plan's error is in its comment; an apply's in the apply's, on the pull request (`comment_url` is the plan's).
+      const where = plan.stage === "plan_failed" ? (plan.comment_url ?? url) : url;
+      line.append(say(t(plan.stage === "plan_failed" ? "line.plan" : "line.apply")), say("✗", "atl-line-hot"), say("·"), ...named([button("btn-text", t("box.seeError"), () => actions.open(where))], name));
       break;
+    }
     case "locked":
       line.append(say(plan.locked_by ? t("line.lockedBy", plan.locked_by) : t("line.locked")));
       break;
@@ -82,8 +99,9 @@ export function atlantisLine(url: string, plan: Plan | null, name: string, actio
       line.append(say(`${t("line.applied")} · ${doneWords(plan)}`));
       break;
   }
-  if (!planned(plan)) return line;
-  line.append(...named([toggle(url, "more", t("line.more"), "btn-text", actions.redraw), ...(openOf(url).more ? moreButtons(url, plan, actions, "btn-text", true) : [])], name));
+  const more = planned(plan) ? moreButtons(url, plan, actions, "btn-text", true) : [];
+  // More only when it holds something.
+  if (more.length > 0) line.append(...named([toggle(url, "more", t("line.more"), "btn-text", actions.redraw), ...(openOf(url).more ? more : [])], name));
   return line;
 }
 
@@ -102,7 +120,7 @@ function moreButtons(url: string, plan: Plan, actions: AtlantisActions, classNam
 export function atlantisBelow(url: string, plan: Plan | null): HTMLElement[] {
   if (!plan || !planned(plan)) return [];
   const out: HTMLElement[] = [];
-  const list = openOf(url).resumo ? resumo(plan) : null;
+  const list = openOf(url).resumo ? resumo(plan, url) : null;
   if (list) out.push(list);
   const explained = explanation(url, plan);
   if (explained) out.push(explained);
@@ -113,9 +131,11 @@ export function atlantisBelow(url: string, plan: Plan | null): HTMLElement[] {
  * An Atlantis notice's box (3.10): the Resumo, its sentence on the button,
  * and what was opened; then its buttons, Open PR (`go`: the notice goes;
  * none beside "Ready to merge", which opens it too) and More (Explain, Full
- * plan), or Full plan when it failed.
+ * plan), or Full plan when it failed: its comment not read yet, See the
+ * error (`card`: its card in the Atlantis tab, with its projects' logs).
+ * `name`: the pull request, for a screen reader.
  */
-export function atlantisKit(url: string, plan: Plan, go: (() => void) | null, actions: AtlantisActions): { above: HTMLElement[]; buttons: HTMLElement[]; below: HTMLElement[] } {
+export function atlantisKit(url: string, plan: Plan, name: string, go: (() => void) | null, card: () => void, actions: AtlantisActions): { above: HTMLElement[]; buttons: HTMLElement[]; below: HTMLElement[] } {
   const above: HTMLElement[] = [];
   const buttons: HTMLElement[] = go ? [button("btn-neutral", t("plan.openPr"), go)] : [];
   const below: HTMLElement[] = [];
@@ -123,24 +143,27 @@ export function atlantisKit(url: string, plan: Plan, go: (() => void) | null, ac
     if (plan.groups.length > 0) {
       const says = sentence(plan);
       const sum = toggle(url, "resumo", t("line.resumo"), "btn-text box-sum", actions.redraw, el("span", "box-sum-says", says));
-      sum.setAttribute("aria-label", `${t("line.resumo")} · ${says}`);
+      sum.setAttribute("aria-label", `${t("line.resumo")} · ${says} · ${name}`);
       above.push(sum, ...atlantisBelow(url, plan));
     } else {
       const explained = explanation(url, plan);
       if (explained) above.push(explained);
     }
-    buttons.push(toggle(url, "more", t("line.more"), "btn-neutral", actions.redraw));
-    if (openOf(url).more) below.push(...moreButtons(url, plan, actions, "btn-neutral", false));
-  } else if (plan.comment_url) {
+    const more = moreButtons(url, plan, actions, "btn-neutral", false);
+    if (more.length > 0) buttons.push(toggle(url, "more", t("line.more"), "btn-neutral", actions.redraw));
+    if (more.length > 0 && openOf(url).more) below.push(...more);
+  } else {
     const comment = plan.comment_url;
-    buttons.push(button("btn-neutral", t("plan.full"), () => actions.open(comment)));
+    buttons.push(comment ? button("btn-neutral", t("plan.full"), () => actions.open(comment)) : button("btn-neutral", t("box.seeError"), card));
   }
   return { above, buttons, below };
 }
 
-/** "✓ Ready to merge · Open on GitHub" (#163): the merge stays on GitHub. */
-export function mergeLine(go: () => void): HTMLElement {
+/** "✓ Ready to merge · Open on GitHub" (#163): the merge stays on GitHub. `name`: the pull request, for a screen reader. */
+export function mergeLine(name: string, go: () => void): HTMLElement {
   const line = el("p", "box-done", `${t("merge.ready")} · `);
-  line.append(button("btn-text box-inline", t("merge.open"), go));
+  const open = button("btn-text box-inline", t("merge.open"), go);
+  open.setAttribute("aria-label", t("merge.openNamed", name));
+  line.append(open);
   return line;
 }

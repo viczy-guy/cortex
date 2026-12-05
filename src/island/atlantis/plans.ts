@@ -207,10 +207,10 @@ export function appliedLine(plan: Plan): HTMLElement {
   return line;
 }
 
-/** A plan's summary (#161), inside its Atlantis card (#173): the sentence, the alerts and the Resumo. */
-export function planSummary(plan: Plan): HTMLElement[] {
+/** A plan's summary (#161), inside its Atlantis card (#173): the sentence, the alerts and the Resumo of the pull request at `url`. */
+export function planSummary(plan: Plan, url: string): HTMLElement[] {
   const parts: HTMLElement[] = [el("div", "plan-sum", sentence(plan))];
-  const list = resumo(plan);
+  const list = resumo(plan, url);
   // A partial list says so at its end.
   for (const alert of alerts(plan).filter((a) => !(list && a.partial))) parts.push(el("div", `plan-alert${alert.hot ? " plan-alert--hot" : ""}`, alert.text));
   if (list) parts.push(list);
@@ -223,12 +223,14 @@ const ACTS = { add: "plan.act.add", change: "plan.act.change", replace: "plan.ac
 /**
  * The Resumo (#163): what changes, by project (the most dangerous first)
  * and by action, "Create (2): …", "Destroy (1): …" in red, three named at
- * most; none without the plan's comment read.
+ * most; none without the plan's comment read. A partial list counts no
+ * action: its groups add up to less than the plan.
  */
-export function resumo(plan: Plan): HTMLElement | null {
+export function resumo(plan: Plan, url: string): HTMLElement | null {
   if (plan.groups.length === 0) return null;
   const list = el("ul", "plan-groups");
-  list.dataset.scroll = "plan";
+  // Several can be open at once: each keeps its own scroll through a redraw.
+  list.dataset.scroll = `plan:${url}`;
   const projects = new Map<string | null, Plan["groups"]>();
   for (const group of plan.groups) projects.set(group.project, [...(projects.get(group.project) ?? []), group]);
   for (const [project, groups] of projects) {
@@ -240,7 +242,8 @@ export function resumo(plan: Plan): HTMLElement | null {
       const shown = names.slice(0, 3).join(", ");
       const item = el("li", `plan-act plan-act--${op}`);
       item.title = names.join("\n");
-      item.append(el("span", "plan-op", `${t(ACTS[op], mine.reduce((n, group) => n + group.count, 0))}:`), el("span", "plan-what", names.length > 3 ? `${shown} ${t("plan.more", names.length - 3)}` : shown));
+      const said = plan.partial ? t(ACTS[op]) : t(ACTS[op], mine.reduce((n, group) => n + group.count, 0));
+      item.append(el("span", "plan-op", `${said}:`), el("span", "plan-what", names.length > 3 ? `${shown} ${t("plan.more", names.length - 3)}` : shown));
       list.append(item);
     }
   }

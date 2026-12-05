@@ -68,8 +68,9 @@ follows [Semantic Versioning](https://semver.org).
   plan**. The Summary lists what changes by project and by action ("Create
   (2): …", "Destroy (1): …" in red), in the box of an Atlantis notice too,
   which now has **Open PR** and **More**. One of your pull requests
-  approved, green and applied (or without Atlantis) says "✓ Ready to merge ·
-  Open on GitHub": the merge stays on GitHub (#163).
+  approved, green and applied (or without Atlantis, or with nothing to
+  apply) says "✓ Ready to merge · Open on GitHub": the merge stays on GitHub
+  (#163).
 
 ### Changed
 

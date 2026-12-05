@@ -26,6 +26,8 @@ export interface BoxActions {
   plan: (notice: ViewNotice) => void;
   /** A pull request GitHub sent, by its address: its size, its checks and who approved it. */
   pull: (url: string, review: boolean) => PullRequest | undefined;
+  /** One of the shown accounts' own open pull requests, by its address: only one of those can be ready to merge (#163). */
+  mine: (url: string) => PullRequest | undefined;
   /** The account a review request asks, to approve as (#91); none, no buttons. */
   reviewer: (url: string) => string | undefined;
   /** The account a comment or a mention came to, to reply as (#261); none, no Reply…. */
@@ -143,8 +145,8 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       cel.append(el("span", "box-disc", "✓"), words);
       const top = head(prIcon(), say, notice.detail, waited(pull?.approved_at));
       // Green and applied too: only the merge is left, on GitHub (#163).
-      const mine = actions.pull(github.url, false);
-      if (mine && readyToMerge(mine)) return [top, cel, mergeLine(() => actions.act(notice))];
+      const mine = actions.mine(github.url);
+      if (mine && readyToMerge(mine)) return [top, cel, mergeLine(pullWhere(mine), () => actions.act(notice))];
       return [top, cel, buttons(top, open("box.open"))];
     }
     case "failed": {
@@ -286,10 +288,10 @@ function atlantisBox(notice: ViewNotice, kind: GithubNotice["kind"], actions: Bo
   const label = kind === "plan_failed" || kind === "apply_failed" ? "box.seeError" : kind === "applied" ? "box.see" : "box.seePlan";
   if (!plan || !url) return [...parts, buttons(top, button("btn-neutral", t(label), () => actions.plan(notice)))];
   // One of yours applied, approved and green: only the merge is left, on GitHub.
-  const mine = kind === "applied" ? actions.pull(url, false) : undefined;
+  const mine = kind === "applied" ? actions.mine(url) : undefined;
   const ready = mine !== undefined && readyToMerge(mine);
-  if (ready) parts.push(mergeLine(() => actions.act(notice)));
-  const kit = atlantisKit(url, plan, ready ? null : () => actions.act(notice), actions);
+  if (ready) parts.push(mergeLine(pullWhere(mine), () => actions.act(notice)));
+  const kit = atlantisKit(url, plan, notice.detail, ready ? null : () => actions.act(notice), () => actions.plan(notice), actions);
   parts.push(...kit.above, buttons(top, ...kit.buttons));
   if (kit.below.length > 0) parts.push(buttons(top, ...kit.below));
   return parts;

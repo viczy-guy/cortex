@@ -147,6 +147,7 @@
 /* A pull request's row and its Atlantis line under it (#163): one card, as a conversation's with its helpers (the ring is in tabs.css). */
 .pr-group { display: flex; flex-direction: column; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-card); }
 .pr-group > .rev-row { background: transparent; box-shadow: none; }
+.pr-group.rev-row--new { box-shadow: inset 0 0 0 1.5px var(--tone-blue), inset 0 0 12px -6px var(--tone-blue); }
 .pr-group > .rev-row:hover { background: var(--btn-neutral-bg); }
 .pr-group > :not(.rev-row) { margin: 0 12px 8px; }
 .pr-group > .atl-line { margin-top: -2px; }
