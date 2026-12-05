@@ -45,7 +45,7 @@ pub fn agents_extensions(app: AppHandle, ask: bool) -> ExtensionsView {
 }
 
 /// `CODEX_HOME`, else `~/.codex`.
-fn codex_home() -> Option<PathBuf> {
+pub(crate) fn codex_home() -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("CODEX_HOME").filter(|h| !h.is_empty()) {
         return Some(PathBuf::from(home));
     }

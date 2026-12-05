@@ -41,6 +41,7 @@ const COMMANDS: &[&str] = &[
     "island_set_mascot_size",
     "island_set_tabs",
     "agents_extensions",
+    "conversations_all",
     "language_set",
     "island_gaze_origin",
     "splash_done",

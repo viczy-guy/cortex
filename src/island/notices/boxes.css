@@ -327,6 +327,7 @@
   font: inherit;
   font-size: var(--text-md);
 }
+.box-field--line { min-height: 0; padding: 4px 8px; font-size: var(--text-sm); }
 .box-field:focus { border-color: var(--brand); }
 .box-field::placeholder { color: var(--text-placeholder); }
 .box-error { color: var(--btn-deny-fg); font-size: var(--text-sm); }

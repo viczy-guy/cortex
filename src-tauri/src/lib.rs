@@ -23,6 +23,7 @@ mod server;
 mod state;
 mod suggestion;
 mod terminal;
+mod transcripts;
 mod updates;
 
 #[cfg(target_os = "macos")]
@@ -192,6 +193,7 @@ pub fn run() {
         .manage(requests::RequestsState::load())
         .manage(explain::ExplainState::default())
         .manage(terminal::TerminalState::default())
+        .manage(transcripts::TranscriptsState::default())
         .manage(updates::UpdateState::new(prefs.updates))
         .manage(github::GithubState::new(prefs))
         .manage(Mutex::new(IslandPlacement {
@@ -246,6 +248,7 @@ pub fn run() {
             prefs::island_set_mascot_size,
             prefs::island_set_tabs,
             extensions::agents_extensions,
+            transcripts::conversations_all,
             prefs::language_set,
             gaze::island_gaze_origin,
             windows::splash_done,

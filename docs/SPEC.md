@@ -452,6 +452,37 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   mascot picked in Settings (its initial with none), small, in a color fixed
   by the helper's name, never amber or red. No notice or sound per helper.
 
+### Every conversation (#262)
+
+- The Agents tab has two views, **Now · All**. Now: the agents at work, as
+  above (asleep with none). All: every conversation Claude Code and the
+  Codex keep on this computer, the newest first, by day (Today, Yesterday,
+  This week, Older).
+- Read from their own files: Claude Code's `projects/<folder>/<id>.jsonl`
+  in `CLAUDE_CONFIG_DIR` or `~/.claude` (its helpers' own, in
+  `<id>/subagents/`, are counted, not listed); the Codex's
+  `sessions/<year>/<month>/<day>/rollout-….jsonl` in `CODEX_HOME` or
+  `~/.codex`, with the names it gave them from `session_index.jsonl`. A
+  link is not followed. Read only while All is shown, at most every 15 s,
+  and then only what was added to each file since (a file that shrank is
+  read again; one gone is let go). Ferlo never writes to them, and nothing
+  read leaves the computer.
+- A row: the agent, the title (your name for it, else the agent's, else
+  its first message; "Untitled" with none), the folder, where it began
+  (VS Code, App, Terminal, Island: one the island asked, while its request
+  is in Ferlo's log; Other), when it last moved, how many messages (yours
+  and its answers; not its thinking, its tools or their output), its
+  helpers, the pull request it opened. One in the middle of a turn has the
+  green ring and "working".
+- **Search** in the title, the folder and the first message, lowercase and
+  without accents, never the rest; filters by agent and by where it began
+  (only the places some conversation began). Esc empties the search, then
+  lets the keys go.
+- Not listed: one with no message in it (only commands, like `/model`),
+  and a Codex helper's own. Limits: the 2,000 newest files per agent, the
+  1,000 newest conversations, a line over 8 MB skipped, a title of 120
+  characters and a first message of 300; 50 rows drawn, 50 more per click.
+
 ## Approvals
 
 - A `PermissionRequest` shows a card: who asks and for what, in words

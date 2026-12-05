@@ -7,7 +7,7 @@
 //! permission a card); Codex, which runs in its own sandbox and cannot ask,
 //! through the events it prints, which become the same session events.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -177,6 +177,16 @@ impl RequestsState {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().expect("requests poisoned")
+    }
+
+    /// The agents' own ids of the conversations asked from the island (#262).
+    pub fn own_sessions(&self) -> HashSet<String> {
+        self.lock()
+            .saved
+            .log
+            .iter()
+            .filter_map(|r| r.session.clone())
+            .collect()
     }
 
     pub fn view(&self) -> RequestsView {

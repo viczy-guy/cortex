@@ -1,0 +1,29 @@
+/* Every conversation (#262): "Now · All" atop the Agents tab; in All, the
+   search and its filters, then a row per conversation, by day (the rows are
+   the Reviews tab's, in atlantis.css; the ring of one at work, tabs.css). */
+.convs-views { display: flex; gap: 2px; }
+.convs-view,
+.convs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--text-dim);
+}
+.convs-view { padding: 3px 10px; font: 600 var(--text-sm) var(--font); }
+.convs-chip { padding: 1px 8px; font: 600 var(--text-xs) / 18px var(--font); }
+:is(.convs-view, .convs-chip):hover { background: var(--fill-hover); color: var(--text); filter: none; }
+.convs-view.on { background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--text); }
+.convs-chip.on { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
+.convs-n { color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.convs-head { display: flex; flex-direction: column; gap: 6px; }
+.convs-chips { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.convs-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.convs-label { margin-right: 2px; color: var(--text-faint); font-size: var(--text-xs); }
+/* Not opened yet (the history comes with #262's next part). */
+.conv-row { cursor: default; }
+.conv-row:hover { background: var(--surface-raised); }
+.conv-facts { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.convs-more { align-self: center; padding: 2px 12px; font-size: var(--text-xs); }
