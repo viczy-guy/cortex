@@ -35,7 +35,7 @@ follows [Semantic Versioning](https://semver.org).
   sound. One more joining a group plays a quiet "tic", and the mascot's
   reactions to a click have sounds of their own (#259).
 - **More from GitHub:** mentions, comments on your pull requests and
-  assignments, from GitHub's notifications, within a minute; a change
+  assignments, from GitHub's notifications, usually within a minute; a change
   request on your pull request, amber, within seconds; and a pull request
   you approved getting merged, amber when its Atlantis plan was never
   applied. The box shows who and their words; each can be turned off in

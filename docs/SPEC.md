@@ -759,12 +759,14 @@ previous active gh account after adding an account. If gh is missing, Settings
 offers to install it with Homebrew on macOS or winget on Windows when available,
 or links to the GitHub CLI site. Cortex validates each account token and passes
 it only in the environment of that account's `gh api` children, without
-storing or logging it. The accounts gh lists (when every one of them
-answered) and each account's token stay in memory for 5 minutes (#260), so a
+storing or logging it. The accounts gh lists on github.com, the only host
+read (when every one of them answered), and each account's token stay in
+memory for 5 minutes (#260), so a
 request starts gh once; Refresh now, turning GitHub off or on, and the end of
 a sign-in or an install forget them. An account whose check fails loses its
 token, has gh's accounts asked again and rests a minute, keeping its last
-answer; the others go on.
+answer; the others go on. A check that began before they were forgotten
+fails without a rest.
 
 Each check of an account runs these requests, all reads (#131): the summary
 query above, kept under 150 nodes so that it costs one point of GitHub's
@@ -785,7 +787,8 @@ request; each is read once (a failed read is tried again after 5 minutes)
 for who wrote it, its text without the lines it quotes, as one line, up to
 280 characters, a review comment's file and line, and the review it came
 in. An account's first answer, which is no news, waits for all of the marks'
-words (up to 23 reads): a comment held back for them would ring after it.
+words (up to 23 reads): a comment held back for them would ring after it. So
+does the first answer after a kind is turned back on.
 And, for up to 2 pull requests with an Atlantis run past its plan whose
 `updatedAt` changed since their comments were last read (the least recently
 tried first, per account), their last 8 comments (#161). Cortex never marks
@@ -851,7 +854,8 @@ on by default): a mention, once per thread, with its words while they name
 the user (or a team, for a team's mention) and are not the user's own or a
 bot's; a comment on an own pull request, once its words are read, each
 comment once, unless the user, a bot or an account that writes Atlantis's
-statuses wrote it, or it came in a change request told already; an
+statuses wrote it, or it came in a change request told already (not while
+change requests are turned off); an
 assignment, without words; each change request standing on an own pull
 request, one per review, amber, with its words, never a bot's; and a pull
 request the user approved, merged in the last hour, amber when its Atlantis

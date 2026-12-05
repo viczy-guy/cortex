@@ -385,6 +385,8 @@ pub fn notices(summary: &GithubSummary) -> Vec<Notice> {
             line: words.and_then(|w| w.line),
         });
     }
+    // Turned off in Settings (#260): the island never hears of them.
+    keep_switched_on(&mut out, &summary.off);
     out
 }
 
@@ -415,9 +417,10 @@ fn atlantis_account(summary: &GithubSummary, by: &str) -> bool {
 }
 
 /// Whether these words came in a review that asks for changes on that pull
-/// request of the user's: its notice tells them already.
+/// request of the user's: its notice tells them already, unless turned off.
 fn told_by_change(summary: &GithubSummary, url: &str, words: &Quote) -> bool {
-    words.review.is_some()
+    switched_on(NoticeKind::ChangesRequested, &summary.off)
+        && words.review.is_some()
         && summary
             .mine
             .iter()
@@ -429,11 +432,12 @@ fn told_by_change(summary: &GithubSummary, url: &str, words: &Quote) -> bool {
 /// Leaves out the notices turned off in Settings → GitHub → "Also notify"
 /// (#260); the others always show.
 pub fn keep_switched_on(notices: &mut Vec<Notice>, off: &[String]) {
-    notices.retain(|n| {
-        n.kind
-            .switch()
-            .is_none_or(|name| !off.iter().any(|o| o == name))
-    });
+    notices.retain(|n| switched_on(n.kind, off));
+}
+
+fn switched_on(kind: NoticeKind, off: &[String]) -> bool {
+    kind.switch()
+        .is_none_or(|name| !off.iter().any(|o| o == name))
 }
 
 /// "cortex #128": where a pull request is.
@@ -1799,6 +1803,11 @@ mod tests {
         words.review = Some(13);
         s.quotes.insert(on_line.clone(), Some(words.clone()));
         assert!(!kinds(&s).contains(&NoticeKind::Comment));
+        // Change requests turned off: the comment tells them instead.
+        s.off = vec!["changes_requested".into()];
+        assert!(kinds(&s).contains(&NoticeKind::Comment));
+        assert!(!kinds(&s).contains(&NoticeKind::ChangesRequested));
+        s.off.clear();
         words.review = Some(14);
         s.quotes.insert(on_line, Some(words));
         assert!(kinds(&s).contains(&NoticeKind::Comment));
@@ -1929,10 +1938,14 @@ mod tests {
         }];
         asked.checks = Checks::Failing;
         s.mine = vec![asked];
+        let off: Vec<String> = vec!["changes_requested".into(), "nonsense".into()];
+        let kinds = |notices: &[Notice]| notices.iter().map(|n| n.kind).collect::<Vec<_>>();
         let mut all = notices(&s);
-        keep_switched_on(&mut all, &["changes_requested".into(), "nonsense".into()]);
-        let kinds: Vec<NoticeKind> = all.iter().map(|n| n.kind).collect();
-        assert_eq!(kinds, [NoticeKind::Failed]);
+        keep_switched_on(&mut all, &off);
+        assert_eq!(kinds(&all), [NoticeKind::Failed]);
+        // The summary's own switches leave out the same.
+        s.off = off;
+        assert_eq!(kinds(&notices(&s)), [NoticeKind::Failed]);
     }
 
     #[test]

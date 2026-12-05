@@ -275,7 +275,7 @@ export const pt: Messages = {
   "github.note": "Mostra os seus pull requests abertos e as revisões esperando por você, pelo GitHub CLI (gh) em que você já entrou. O Ferlo nunca salva um token do GitHub. Pergunta a cada 5 s enquanto alguém usa o computador; a cada 60 s quando ninguém olha.",
   "github.accountsNote": "Toda conta com login no gh aparece; esconda as que não quiser.",
   "github.marks": "Avisar também",
-  "github.marksNote": "Menções, comentários e atribuições chegam em até 1 minuto, pela lista de notificações do GitHub; pedidos de mudança, em segundos. O Ferlo só lê: não marca nada como lido.",
+  "github.marksNote": "Menções, comentários e atribuições chegam pela lista de notificações do GitHub, em geral em até 1 minuto (o GitHub diz a cada quanto tempo ela pode ser lida); pedidos de mudança, em segundos. O Ferlo só lê: não marca nada como lido.",
   "github.mark.mention": "Menções a você",
   "github.mark.mention.text": "“ana te mencionou no #412”",
   "github.mark.comment": "Comentários nos seus PRs",

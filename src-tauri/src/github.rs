@@ -34,7 +34,15 @@ pub const GITHUB_EVENT: &str = "cortex://github";
 const GH_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_STDOUT: u64 = 2 * 1024 * 1024;
 const MAX_DIAGNOSTICS: u64 = 64 * 1024;
-const AUTH_STATUS: &[&str] = &["auth", "status", "--json", "hosts"];
+// Only the host Ferlo reads: another host's slow answer never holds it up.
+const AUTH_STATUS: &[&str] = &[
+    "auth",
+    "status",
+    "--hostname",
+    "github.com",
+    "--json",
+    "hosts",
+];
 /// How long `gh`'s accounts and each one's token stay in memory (#260): one
 /// `gh` per check instead of three. Never written anywhere, never sent to a
 /// window; a failed check, "Refresh now" and a sign-in forget them.
@@ -79,6 +87,10 @@ struct Inner {
     status: GithubStatus,
     prefs: Prefs,
     revision: u64,
+    /// A notice turned back on (#260): the next answer waits for all the
+    /// words, as an account's first does, so what came while it was off
+    /// arrives known and never rings later.
+    read_all_words: bool,
     // Kept until the worker reaps the child and restores the active account.
     running: Option<Arc<AtomicBool>>,
 }
@@ -119,6 +131,7 @@ impl GithubState {
                 },
                 prefs,
                 revision: 0,
+                read_all_words: false,
                 running: None,
             }),
             wake: Notify::new(),
@@ -419,10 +432,14 @@ pub(crate) fn forget_auth() {
 
 /// One account's check failed (a token gone bad, an account signed out
 /// meanwhile): its token goes, `gh` is asked its accounts again, and the
-/// account rests a minute. The others keep theirs.
-fn account_failed(login: &str, message: &str) {
+/// account rests a minute. The others keep theirs. Not when everything was
+/// forgotten since the check began (`generation`): the next one starts afresh.
+fn account_failed(login: &str, message: &str, generation: u64) {
     let key = login.to_ascii_lowercase();
     let mut auth = auth();
+    if auth.generation != generation {
+        return;
+    }
     auth.accounts = None;
     auth.tokens.remove(&key);
     auth.failed
@@ -520,10 +537,9 @@ fn fetch_summary(
     let mut summary = parse_summary(&response, crate::state::now_ms())
         .filter(|s| s.login.eq_ignore_ascii_case(login))
         .ok_or_else(|| GhError("unexpected response from gh".into()))?;
-    add_notices(gh, token, &mut summary, first);
     // Turned off in Settings (#260): the island never hears of them.
-    keep_switched_on(&mut summary.notices, off);
     summary.off = off.to_vec();
+    add_notices(gh, token, &mut summary, first);
     Ok(summary)
 }
 
@@ -759,10 +775,11 @@ fn fetch_account(
         let first = !answered
             .iter()
             .any(|login| login.eq_ignore_ascii_case(&account.login));
+        let generation = auth().generation;
         match fetch_summary(gh, &account.login, off, first) {
             Ok(summary) => ("ok", None, Some(summary)),
             Err(GhError(message)) => {
-                account_failed(&account.login, &message);
+                account_failed(&account.login, &message, generation);
                 ("error", Some(message), None)
             }
         }
@@ -912,6 +929,8 @@ pub fn github_set_notice(
             keep_switched_on(&mut summary.notices, &off);
             summary.off = off.clone();
         }
+    } else {
+        inner.read_all_words = true;
     }
     inner.emit(&app);
     // The next check tells the island; no need to ask `gh` its accounts again.
@@ -1328,7 +1347,7 @@ pub async fn poller(app: AppHandle) {
                         .status
                         .accounts
                         .iter()
-                        .filter(|a| a.summary.is_some())
+                        .filter(|a| a.summary.is_some() && !inner.read_all_words)
                         .map(|a| a.login.clone())
                         .collect::<Vec<_>>(),
                 ))
@@ -1353,6 +1372,9 @@ pub async fn poller(app: AppHandle) {
         let applied = {
             let mut inner = state.lock();
             if inner.revision == revision {
+                if matches!(result, Ok(PollResult::Accounts(_))) {
+                    inner.read_all_words = false;
+                }
                 let status = &mut inner.status;
                 status.installer = None;
                 match result {
@@ -1459,12 +1481,15 @@ mod tests {
     #[test]
     fn a_failed_account_rests_alone_until_everything_is_forgotten() {
         let before = auth().generation;
-        account_failed("Ana", "boom");
+        account_failed("Ana", "boom", before);
         assert_eq!(resting("ana").as_deref(), Some("boom"));
         assert_eq!(resting("bo"), None);
         // What a `gh` started before the failure brings back is not kept.
         assert!(auth().generation > before);
         forget_auth();
+        assert_eq!(resting("ana"), None);
+        // A check that began before "Refresh now" fails after it: no rest.
+        account_failed("Ana", "old token", before);
         assert_eq!(resting("ana"), None);
     }
     #[test]

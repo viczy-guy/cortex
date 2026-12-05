@@ -277,7 +277,7 @@ export const en = {
   "github.accountsNote": "Every account signed in to gh is shown; hide the ones you don't want.",
   // Also notify (#260): each with its switch.
   "github.marks": "Also notify",
-  "github.marksNote": "Mentions, comments and assignments arrive within a minute, through GitHub's notifications list; change requests, in seconds. Ferlo only reads: it marks nothing as read.",
+  "github.marksNote": "Mentions, comments and assignments arrive through GitHub's notifications list, usually within a minute (GitHub sets how often it may be read); change requests, in seconds. Ferlo only reads: it marks nothing as read.",
   "github.mark.mention": "Mentions of you",
   "github.mark.mention.text": "“ana mentioned you in #412”",
   "github.mark.comment": "Comments on your PRs",

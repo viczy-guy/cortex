@@ -148,6 +148,9 @@ pub const MAX_PULLS: usize = 20;
 const MAX_CHECK_RUNS: usize = 8;
 const MAX_CHECK_NAME_CHARS: usize = 60;
 const MAX_APPROVERS: usize = 3;
+/// The reviewers' latest opinions read, `latestOpinionatedReviews(last: 10)`:
+/// every change asked among them is told (#260).
+const MAX_OPINIONS: usize = 10;
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_REPO_CHARS: usize = 140;
 const MAX_LOGIN_CHARS: usize = 64;
@@ -520,7 +523,7 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
             let changes = opinions(n, "CHANGES_REQUESTED")
                 .into_iter()
                 .filter(|(.., bot)| !bot)
-                .take(MAX_APPROVERS)
+                .take(MAX_OPINIONS)
                 .map(|(by, at, review, _)| Change {
                     by: by.into(),
                     at: at.map(str::to_owned),
@@ -1111,6 +1114,7 @@ mod tests {
             // A bot asking on every push is no person waiting.
             {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T12:30:00Z", "fullDatabaseId": "15", "author": {"__typename": "Bot", "login": "lint-bot"}},
             {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T09:00:00Z", "fullDatabaseId": "x1", "author": {"__typename": "User", "login": "edu"}},
+            {"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-05T08:00:00Z", "fullDatabaseId": "16", "author": {"__typename": "User", "login": "fabi"}},
         ]});
         let s = parse_summary(&response(vec![n]).to_string(), 0).unwrap();
         let p = &s.mine[0];
@@ -1126,6 +1130,8 @@ mod tests {
                 change("davi", "2026-12-05T10:00:00Z", Some(6_177_299_554)),
                 // An id that is no number: the request stands, without its words.
                 change("edu", "2026-12-05T09:00:00Z", None),
+                // More than the approvers named: every request is told.
+                change("fabi", "2026-12-05T08:00:00Z", Some(16)),
             ]
         );
         assert_eq!(p.approved_by, ["ana"]);
