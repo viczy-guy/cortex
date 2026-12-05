@@ -361,8 +361,11 @@ function textField(): HTMLTextAreaElement {
     node.addEventListener("click", keepCaret);
     node.addEventListener("focus", keepCaret);
     node.addEventListener("blur", () => {
-      // A redraw blurs it too: only a blur with the box still drawn is yours.
-      if (node.isConnected && document.activeElement !== node) focus = null;
+      // A redraw moves it, which blurs it in Chromium (WebView2) while still drawn (#281): judged once
+      // the island drew and gave the keys back. Only a blur with the box drawn, without them, is yours.
+      queueMicrotask(() => {
+        if (node.isConnected && document.activeElement !== node) focus = null;
+      });
     });
     node.addEventListener("compositionstart", () => {
       state.composing = true;
@@ -971,8 +974,11 @@ export function startRename(chat: RequestChat, done?: () => void): void {
     }
   });
   input.addEventListener("blur", () => {
-    // A redraw detaches it: only a blur with it still drawn is a click elsewhere.
-    if (input.isConnected && document.activeElement !== input) finishRename(false);
+    // A redraw moves it, which blurs it in Chromium (WebView2) while still drawn (#281): judged once
+    // the island drew and gave it the keys back. Only a blur with it drawn, without them, is a click elsewhere.
+    queueMicrotask(() => {
+      if (renaming?.input === input && input.isConnected && document.activeElement !== input) finishRename(false);
+    });
   });
   // A character being composed (an accent) is not cut by a redraw, as in the box's field.
   input.addEventListener("compositionstart", () => {

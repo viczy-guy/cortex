@@ -111,6 +111,9 @@ follows [Semantic Versioning](https://semver.org).
 - An agent no longer waits almost two minutes for an answer Ferlo was never
   going to give (an event without a session), and a session stops showing
   "needs you" only once its last card is answered (#245).
+- On Windows, the request box no longer loses the keyboard while you type
+  when the island redraws, and renaming a conversation no longer ends by
+  itself (#281).
 
 ## [0.11.6] - 2026-12-02
 
