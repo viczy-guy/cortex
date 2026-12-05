@@ -33,6 +33,16 @@ follows [Semantic Versioning](https://semver.org).
   a tab to move it, on the island or in Settings → Island. **Agents** takes
   the place of the view a click opened; **PRs** that of Reviews, with your
   own pull requests under the ones waiting for your review (#255).
+- **A box for each kind of notice:** the same top line on every one (who,
+  what happened, where, how long ago) and a body that says what it is: what
+  you asked and what changed ("4 min · 3 files · +40 −12"), the question an
+  agent waits on, the step it failed at, a review request as a ticket with
+  its checks and size, your approved pull request with who approved it, the
+  checks of a failed one by name, a plan's three numbers and its
+  environments. Several review requests stack as a deck. Connecting Claude
+  Code ends with the mascot smiling; an error shows no mascot, only its
+  color, a "!" and what happened. The open island uses the type and spacing
+  of the new Settings (#255).
 
 ### Fixed
 
