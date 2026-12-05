@@ -10,7 +10,7 @@ import { t } from "../../shared/i18n";
 import type { AtlantisRun, Plan, Watched } from "../../shared/ipc";
 import { readyToMerge } from "../github/cares";
 import { atlantisIcon } from "../notch";
-import { mergeLine } from "./act";
+import { asking, asPlanned, atlantisAsks, atlantisOnly, mergeLine } from "./act";
 import { explainButton, explanation } from "./explain";
 import { appliedLine, envTags, planChips, planSummary } from "./plans";
 
@@ -215,13 +215,18 @@ export interface CardActions {
   toggle: (url: string) => void;
   /** Draw the island again: an explanation came. */
   redraw: () => void;
+  /** The account a comment to Atlantis goes as (#163); none, no Run plan nor Apply…. */
+  writer: (url: string) => string | null;
 }
 
 /** A pull request in the Atlantis tab: the steps always; open, what runs now, the plan, the projects and the links. */
 export function atlantisCard(w: Watched, opened: boolean, actions: CardActions): HTMLElement {
   const card = el("div", "atl-card");
-  const plan = w.pull.plan;
-  if (!plan) return card;
+  const raw = w.pull.plan;
+  if (!raw) return card;
+  // An apply Atlantis refused keeps its plan: drawn as planned, why said under (#163).
+  const plan = asPlanned(raw);
+  const name = `${w.pull.repo}#${w.pull.number}`;
   card.dataset.url = w.pull.url;
   const head = plain("atl-head", () => actions.toggle(w.pull.url));
   head.setAttribute("aria-expanded", String(opened));
@@ -235,20 +240,26 @@ export function atlantisCard(w: Watched, opened: boolean, actions: CardActions):
   card.append(head, stepList(steps(w, plan)));
   if (!opened) return card;
   card.append(nowLine(w, plan, actions.open));
+  const { top, question } = asking(w.pull.url, raw, name, actions);
+  card.append(...top);
   if (plan.stage === "applied") card.append(appliedLine(plan));
   // Yours, applied, approved and green: only the merge is left, on GitHub (#163).
-  if (w.own && !w.merged && readyToMerge(w.pull)) card.append(mergeLine(`${w.pull.repo}#${w.pull.number}`, () => actions.open(w.pull.url)));
-  if (plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied") card.append(...planSummary(plan, w.pull.url));
+  if (w.own && !w.merged && readyToMerge(w.pull)) card.append(mergeLine(name, () => actions.open(w.pull.url)));
+  if (plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied") card.append(...planSummary(plan, w.pull.url, atlantisOnly(w.pull.url, raw, name, actions)));
   const explained = explanation(w.pull.url, plan);
   if (explained) card.append(explained);
   const projects = projectList(plan, actions.open);
   if (projects) card.append(projects);
+  if (question) card.append(question);
   const links = el("div", "atl-acts");
   links.append(button("btn-neutral", t("plan.openPr"), () => actions.open(w.pull.url)));
   const comment = plan.comment_url;
   if (comment) links.append(button("btn-neutral", t("plan.full"), () => actions.open(comment)));
   const explain = explainButton(w.pull.url, plan, actions.redraw);
   if (explain) links.append(explain);
+  // Run plan, Apply… (#163), as the account shown.
+  const asks = atlantisAsks(w.pull.url, raw, name, actions);
+  if (asks) links.append(asks);
   card.append(links);
   return card;
 }

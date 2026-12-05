@@ -162,6 +162,16 @@
 .btn.btn-text.box-sum { display: flex; align-items: baseline; gap: 4px; width: 100%; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--fill-hover); color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; }
 .box-sum-says { min-width: 0; margin-left: 4px; overflow: hidden; color: var(--text-dim); font-weight: 400; text-overflow: ellipsis; }
 .atl-arrow { margin-left: 3px; }
+/* Run plan and Apply… (#163): what was asked, Atlantis's refusal, Apply…'s question, "apply only this one". */
+.atl-asked { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--text-dim); font-size: var(--text-xs); }
+.atl-asked code, .atl-ask-what code { color: var(--text); font: var(--text-xs) var(--font-mono); }
+.atl-asked .btn.btn-text, .atl-refused .btn.btn-text { padding: 0 2px; font-size: var(--text-xs); text-decoration: underline; }
+.atl-refused { color: var(--plan-destroy); font-size: var(--text-xs); font-weight: 600; }
+.atl-asks { display: flex; gap: 8px; margin-left: auto; }
+.atl-confirm > .atl-line { margin-top: 0; }
+.atl-ask-what { color: var(--text); font-size: var(--text-sm); }
+.plan-groups .plan-project .btn.btn-text { padding: 0 2px; font-size: var(--text-xs); text-decoration: underline; }
+.plan-only-done { color: var(--tone-green); }
 .rev-new { flex: none; padding: 0 4px; border-radius: 4px; background: var(--tone-blue); color: var(--surface-raised-solid); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.04em; }
 .atl-empty { padding: 8px 4px; color: var(--text-dim); font-size: var(--text-sm); min-width: 330px; }
 

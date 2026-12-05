@@ -493,6 +493,16 @@ function ownPull(url: string): PullRequest | undefined {
   return undefined;
 }
 
+/**
+ * The account a comment to Atlantis goes as (#163): the shown one whose
+ * open pull request it is, its own first, else the one asked to review it.
+ */
+function atlantisWriter(url: string): string | null {
+  const shown = github?.enabled ? shownAccounts(github.accounts) : [];
+  const owner = shown.find(({ summary }) => summary.mine.some((p) => p.url === url)) ?? shown.find(({ summary }) => summary.review_requests.some((p) => p.url === url));
+  return owner?.login ?? null;
+}
+
 /** The Reviews tab's rows, and how many more wait than GitHub listed. */
 function reviewsNow(): { rows: ReviewRow[]; more: number } {
   const rows = [...reviewPulls().values()].map((pull) => {
@@ -1646,7 +1656,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render, writer: atlantisWriter }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);
@@ -1661,9 +1671,9 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
       for (const row of tabs.reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
       return [
         el("div", "tab-section", t("prs.review")),
-        reviewRows(tabs.reviews.rows, tabs.reviews.more, openReview, { open: openLink, redraw: render }),
+        reviewRows(tabs.reviews.rows, tabs.reviews.more, openReview, { open: openLink, redraw: render, writer: atlantisWriter }),
         el("div", "tab-section", t("prs.mine")),
-        ownRows(tabs.accounts, openLink, { open: openLink, redraw: render }),
+        ownRows(tabs.accounts, openLink, { open: openLink, redraw: render, writer: atlantisWriter }),
       ];
     case "chats":
       return [chatList(tabs.chats)];
@@ -1720,6 +1730,7 @@ function atlantisList(cards: Watched[]): HTMLElement {
       render();
     },
     redraw: render,
+    writer: atlantisWriter,
   };
   for (const watched of cards) list.append(atlantisCard(watched, watched.pull.url === open, actions));
   return list;

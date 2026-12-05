@@ -478,6 +478,12 @@ export const api = {
    */
   githubReply: (login: string, key: string, url: string, text: string, ticket: number) =>
     invoke<void>("github_reply", { login, key, url, text, ticket }),
+  /**
+   * Asks Atlantis for a plan or an apply on the pull request at `url`, as `login` (#163): a comment Rust words,
+   * only on a click, for the plan the island showed (`plannedAt`), all of it or one project (Atlantis's id).
+   */
+  githubAtlantis: (login: string, url: string, plannedAt: string, ask: "plan" | "apply", project: string | null) =>
+    invoke<void>("github_atlantis", { login, url, plannedAt, ask, project }),
   /** Whether the reply was still in its 5 s to undo: then it never goes. */
   githubReplyUndo: (ticket: number) => invoke<boolean>("github_reply_undo", { ticket }),
   githubSetEnabled: (enabled: boolean) => invoke<void>("github_set_enabled", { enabled }),
@@ -673,6 +679,25 @@ export interface Plan {
   runs_total: number;
   /** Once applied: what its applies did, by Terraform's own lines; null until every project's was read (#248). */
   applied: { add: number; change: number; destroy: number } | null;
+  /** With several projects changing, each one, to apply alone (#163). */
+  targets: PlanTarget[];
+  /** An apply Atlantis refused to run: its plan stands, to apply once that is met (#163). */
+  refused: "approval" | "mergeable" | "diverged" | "policies" | "locked" | "other" | null;
+  /** When this run's stage began, as GitHub writes it: a new run, another time. */
+  at: string;
+}
+/** One project of a plan that changes several (#163): the Resumo's heading for it, Atlantis's id, the comment that applies it alone. */
+export interface PlanTarget {
+  label: string;
+  id: string;
+  command: string;
+  add: number;
+  change: number;
+  destroy: number;
+  env: string | null;
+  production: boolean;
+  /** Applied since the plan, alone. */
+  applied: boolean;
 }
 export interface PullRequest {
   repo: string;
@@ -688,7 +713,7 @@ export interface PullRequest {
   requested_at?: string;
   /** And who asked for it. */
   requested_by?: string;
-  /** On a review request: GitHub's own id for it, which a review from the island names (#91). */
+  /** On a review request or one of yours: GitHub's own id for it, which a review from the island names (#91). */
   node_id?: string;
   /** Its size (#255): lines added and removed, and files changed. */
   additions: number;

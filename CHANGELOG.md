@@ -68,9 +68,19 @@ follows [Semantic Versioning](https://semver.org).
   plan**. The Summary lists what changes by project and by action ("Create
   (2): …", "Destroy (1): …" in red), in the box of an Atlantis notice too,
   which now has **Open PR** and **More**. One of your pull requests
-  approved, green and applied (or without Atlantis, or with nothing to
-  apply) says "✓ Ready to merge · Open on GitHub": the merge stays on GitHub
-  (#163).
+  approved, green and applied (or without Atlantis) says "✓ Ready to merge ·
+  Open on GitHub": the merge stays on GitHub (#163).
+- **Run plan and Apply… from the island:** a pull request's Atlantis line,
+  an Atlantis notice's box and its card on the Atlantis tab have **Run plan**
+  and **Apply…**, which comment `atlantis plan` or `atlantis apply` on the
+  pull request as your account. Apply… asks first, in the box: the comment,
+  where and as whom, the plan's numbers and environment, and what it
+  destroys, by name, in red. With several projects, each one in the Summary
+  has **apply only this one**. Until Atlantis answers, the line says
+  "Applying… · commented `atlantis apply` on the PR as @you", and after 3
+  minutes that it has not answered; when Atlantis refuses the apply (no
+  approval, not mergeable, a lock), the box says why. The merge and the
+  unlock stay on GitHub (#163).
 
 ### Changed
 

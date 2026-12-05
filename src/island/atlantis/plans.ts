@@ -113,7 +113,7 @@ export function planSay(kind: GithubNotice["kind"], plan: Plan | undefined): str
       return t("plan.applied", done ? keys(DONE).map((op) => t(DONE[op], done[op])).join(", ") : "");
     }
     case "apply_failed":
-      return t("plan.applyFailed");
+      return t(plan?.refused ? "plan.refused" : "plan.applyFailed");
     default:
       return "";
   }
@@ -208,9 +208,9 @@ export function appliedLine(plan: Plan): HTMLElement {
 }
 
 /** A plan's summary (#161), inside its Atlantis card (#173): the sentence, the alerts and the Resumo of the pull request at `url`. */
-export function planSummary(plan: Plan, url: string): HTMLElement[] {
+export function planSummary(plan: Plan, url: string, only?: (project: string) => HTMLElement | null): HTMLElement[] {
   const parts: HTMLElement[] = [el("div", "plan-sum", sentence(plan))];
-  const list = resumo(plan, url);
+  const list = resumo(plan, url, only);
   // A partial list says so at its end.
   for (const alert of alerts(plan).filter((a) => !(list && a.partial))) parts.push(el("div", `plan-alert${alert.hot ? " plan-alert--hot" : ""}`, alert.text));
   if (list) parts.push(list);
@@ -224,9 +224,10 @@ const ACTS = { add: "plan.act.add", change: "plan.act.change", replace: "plan.ac
  * The Resumo (#163): what changes, by project (the most dangerous first)
  * and by action, "Create (2): …", "Destroy (1): …" in red, three named at
  * most; none without the plan's comment read. A partial list counts no
- * action: its groups add up to less than the plan.
+ * action: its groups add up to less than the plan. `only`: by a project's
+ * heading, "apply only this one".
  */
-export function resumo(plan: Plan, url: string): HTMLElement | null {
+export function resumo(plan: Plan, url: string, only?: (project: string) => HTMLElement | null): HTMLElement | null {
   if (plan.groups.length === 0) return null;
   const list = el("ul", "plan-groups");
   // Several can be open at once: each keeps its own scroll through a redraw.
@@ -234,7 +235,12 @@ export function resumo(plan: Plan, url: string): HTMLElement | null {
   const projects = new Map<string | null, Plan["groups"]>();
   for (const group of plan.groups) projects.set(group.project, [...(projects.get(group.project) ?? []), group]);
   for (const [project, groups] of projects) {
-    if (project) list.append(el("li", "plan-project", project));
+    if (project) {
+      const head = el("li", "plan-project", project);
+      const act = only?.(project);
+      if (act) head.append(act);
+      list.append(head);
+    }
     for (const op of CHIPS) {
       const mine = groups.filter((group) => group.op === op);
       if (mine.length === 0) continue;

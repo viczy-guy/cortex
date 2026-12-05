@@ -55,6 +55,7 @@ const COMMANDS: &[&str] = &[
     "suggestion_browser",
     "suggestion_open",
     "github_review",
+    "github_atlantis",
     "github_reply",
     "github_reply_undo",
     "quit",

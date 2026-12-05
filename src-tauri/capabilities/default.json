@@ -23,6 +23,7 @@
     "allow-github-status",
     "allow-github-photos",
     "allow-github-review",
+    "allow-github-atlantis",
     "allow-github-reply",
     "allow-github-reply-undo",
     "allow-hooks-status",

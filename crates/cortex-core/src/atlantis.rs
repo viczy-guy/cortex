@@ -271,8 +271,8 @@ pub struct Plan {
     pub checks_failed: bool,
     #[serde(skip)]
     pub drift: bool,
-    /// When this run's stage began, as GitHub writes it: a new run, a new notice.
-    #[serde(skip)]
+    /// When this run's stage began, as GitHub writes it: a new run, a new
+    /// notice; and the island's comment to Atlantis was taken (#163).
     pub at: String,
     /// When its plan ran: a comment is only ever read as this plan's when
     /// posted then. The island keeps an explanation (#162) by it.
