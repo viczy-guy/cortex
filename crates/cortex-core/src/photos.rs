@@ -29,8 +29,9 @@ pub fn photo_url(login: &str) -> Option<String> {
         .then(|| format!("https://avatars.githubusercontent.com/{login}?s={PHOTO_PX}"))
 }
 
-/// The photo as a `data:` URL: a PNG, JPEG, GIF or WebP no bigger than
-/// [`MAX_PHOTO_BYTES`]; anything else is none.
+/// The photo as a `data:` URL: a PNG, JPEG or GIF no bigger than
+/// [`MAX_PHOTO_BYTES`]; anything else is none. GitHub sends `curl` a PNG or
+/// a JPEG.
 pub fn data_url(bytes: &[u8]) -> Option<String> {
     if bytes.len() > MAX_PHOTO_BYTES {
         return None;
@@ -41,8 +42,6 @@ pub fn data_url(bytes: &[u8]) -> Option<String> {
         "image/jpeg"
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         "image/gif"
-    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
-        "image/webp"
     } else {
         return None;
     };
@@ -223,11 +222,10 @@ impl Photos {
 /// A `data:` URL [`data_url`] could have made: an image type, and that
 /// type's first bytes in base64.
 fn is_photo(url: &str) -> bool {
-    const KINDS: [(&str, &str); 4] = [
+    const KINDS: [(&str, &str); 3] = [
         ("image/png", "iVBORw0KGgo"),
         ("image/jpeg", "/9j/"),
         ("image/gif", "R0lGOD"),
-        ("image/webp", "UklGR"),
     ];
     url.len() <= MAX_PHOTO_BYTES.div_ceil(3) * 4 + 30
         && KINDS.iter().any(|(mime, start)| {
@@ -267,12 +265,10 @@ mod tests {
         assert!(data_url(b"GIF89a")
             .unwrap()
             .starts_with("data:image/gif;base64,"));
-        assert!(data_url(b"RIFF\0\0\0\0WEBPVP8 ")
-            .unwrap()
-            .starts_with("data:image/webp;base64,"));
-        // Not an image, or too big for a small photo: none.
+        // Not an image, an image the file would not keep, or too big for a
+        // small photo: none.
         assert_eq!(data_url(b"<svg onload=alert(1)>"), None);
-        assert_eq!(data_url(b"RIFF\0\0\0\0WAVE"), None);
+        assert_eq!(data_url(b"RIFF\0\0\0\0WEBPVP8 "), None);
         let mut big = png.to_vec();
         big.resize(MAX_PHOTO_BYTES + 1, 0);
         assert_eq!(data_url(&big), None);
@@ -283,12 +279,8 @@ mod tests {
         // An image type over bytes of another kind, or of none.
         assert!(!is_photo("data:image/png;base64,AA=="));
         assert!(!is_photo("data:image/jpeg;base64,iVBORw0KGgo="));
-        for bytes in [
-            &b"GIF87a"[..],
-            b"GIF89a",
-            b"RIFF\0\0\0\0WEBP",
-            &[0xFF, 0xD8, 0xFF],
-        ] {
+        assert!(!is_photo("data:image/webp;base64,UklGRgAAAABXRUJQ"));
+        for bytes in [&b"GIF87a"[..], b"GIF89a", &[0xFF, 0xD8, 0xFF]] {
             assert!(is_photo(&data_url(bytes).unwrap()));
         }
         assert!(!is_photo("https://avatars.githubusercontent.com/u/1"));

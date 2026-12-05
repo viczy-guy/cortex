@@ -56,14 +56,14 @@ import { hears, playSound, setSoundPrefs } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
-import { hasPhoto, setPhotos } from "./github/faces";
+import { photoKey, setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
-import { agentNotice, awayLine, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
+import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
@@ -675,15 +675,16 @@ const fanKey = (): string => `fan:${requestsView()?.agents.map((a) => `${a.id}${
 function foldedKey(phrase: Phrase | null, badge: HTMLElement | null): string {
   const { reviews, failing } = prTotals();
   // Who asks for a review comes with GitHub's next answer, after the notice.
-  // Who did it, and whether their photo is here yet (#90).
-  const by = (n: ViewNotice): string => (n.github?.by ? `${n.github.by}${hasPhoto(n.github.by) ? "+" : ""}` : "");
-  const say = phrase ? phrase.notices.map((n) => `${n.key}|${n.say}|${n.detail}|${n.github?.kind === "review" ? pullByUrl(n.github.url, true)?.requested_by ?? "" : ""}|${by(n)}`).join() : "";
+  const say = phrase ? phrase.notices.map((n) => `${n.key}|${n.say}|${n.detail}|${n.github?.kind === "review" ? pullByUrl(n.github.url, true)?.requested_by ?? "" : ""}`).join() : "";
+  // A one-notice line shows its person, and their photo as it is now (#90).
+  const [only] = phrase?.notices.length === 1 ? phrase.notices : [];
+  const faced = only ? facedBy(only, pullByUrl) : undefined;
   const pink = !phrase && showsSummary() ? summaryNow.map((n) => n.tone).join() : "";
   // The Atlantis sign turns until nobody looks (#173): then it is drawn once more, still.
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
   // Who works (#226), as drawn.
   const signs = `${signsKey()}${away ? " still" : ""}`;
-  return `${tone}|${mascot}|${mascotSize}|${position}|${reviews}|${failing}|${bounce?.tone}|${badge?.className}${badge?.textContent}|${cutout?.width}|${cutout?.height}|${say}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
+  return `${tone}|${mascot}|${mascotSize}|${position}|${reviews}|${failing}|${bounce?.tone}|${badge?.className}${badge?.textContent}|${cutout?.width}|${cutout?.height}|${say}|${faced ? `${faced}:${photoKey(faced)}` : ""}|${pink}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
 }
 
 /** The folded island is pink while the summary stands, unless a phrase speaks over it (#157). */

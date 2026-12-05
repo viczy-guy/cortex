@@ -208,12 +208,22 @@ export function sayLine(phrase: Phrase, pull: PullLookup): HTMLElement[] {
       : github?.kind === "approved" && github.by
         ? el("b", undefined, t("box.approved", github.by, github.number))
         : bold(first);
-  const who = github && BY.has(github.kind) ? github.by : undefined;
+  const who = facedBy(first, pull);
   return [who ? photo(who) : signs([first]), text(say, found ? pullWhere(found) : first.detail), go];
 }
 
 /** The kinds whose notice names a person (#90), who Rust says; Atlantis and the agents keep their signs. */
 const BY: ReadonlySet<GithubNotice["kind"]> = new Set(["review", "approved", "mention", "comment", "changes_requested", "merged", "merged_unapplied"]);
+
+/**
+ * Whose photo a one-notice line shows (#90): for a review, who the line says
+ * asks (the pull request it found, of whichever account), else who Rust says.
+ */
+export function facedBy(notice: ViewNotice, pull: PullLookup): string | undefined {
+  const github = notice.github;
+  if (!github || !BY.has(github.kind)) return undefined;
+  return github.kind === "review" ? (pull(github.url, true)?.requested_by ?? github.by) : github.by;
+}
 
 /** Their photo where the line's icon goes (#90): 14 pt, before the name. */
 function photo(login: string): HTMLElement {

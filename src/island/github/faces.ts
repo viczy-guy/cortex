@@ -6,17 +6,23 @@
 import { el } from "../../shared/dom";
 
 const photos = new Map<string, string>();
+/** Bumped when someone's photo comes, changes or goes. */
+const versions = new Map<string, number>();
 
 /** The photos Rust has, by login in lower case. */
 export function setPhotos(urls: Record<string, string>): void {
+  const before = new Map(photos);
   photos.clear();
   for (const [login, url] of Object.entries(urls)) {
     if (url.startsWith("data:image/")) photos.set(login, url);
   }
+  for (const login of new Set([...before.keys(), ...photos.keys()])) {
+    if (before.get(login) !== photos.get(login)) versions.set(login, (versions.get(login) ?? 0) + 1);
+  }
 }
 
-/** Whether `login`'s photo is here: a line drawn with the initial redraws once it is. */
-export const hasPhoto = (login: string): boolean => photos.has(login.toLowerCase());
+/** Changes with `login`'s photo: a line drawn with it redraws when it comes or is renewed. */
+export const photoKey = (login: string): number => versions.get(login.toLowerCase()) ?? 0;
 
 /** Someone's photo, or their initial, named on hover. */
 export function face(login: string, className: string): HTMLElement {

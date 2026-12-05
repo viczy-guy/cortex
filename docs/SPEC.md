@@ -883,8 +883,8 @@ manages), with the system's `curl`, the user's own curl settings left out
 (HTTPS only, at most 3 redirects, 10 s; no token; a file over 16 KiB is
 refused). It keeps them in `github-photos.json` in its data folder (the
 first 100 people in sight at most, the least recently tried leaving first)
-and hands them to the island as `data:` URLs, each a PNG, JPEG, GIF or WebP
-by its first bytes, all of them again whenever one arrives. A failed
+and hands them to the island as `data:` URLs, each a PNG, JPEG or GIF by
+its first bytes, all of them again whenever one arrives. A failed
 download is tried again after half an hour, a photo again after a week, the
 old one kept meanwhile. Without `curl`, offline, until a photo arrives or
 when one does not draw: the person's initial in a circle.
