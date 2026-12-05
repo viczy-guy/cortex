@@ -6,6 +6,16 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- **The mascot has volume:** its face slides toward the mouse over a
+  thicker body, and it floats a point with the mouse near. Clicks make it
+  happy, dizzy (blue, spiral eyes) or, going on, angry (red, steam), then
+  it sulks for a moment; asleep, a click startles it. On a notice it looks
+  at the phrase, hops once only for what went well and never for an error
+  (#254).
+- **Settings → Island → Mascot size:** small (as before), medium or large.
+
 ### Fixed
 
 - **Always** is no longer offered for commands whose program says nothing

@@ -45,6 +45,9 @@ pub struct Prefs {
     /// How the closed island shows an agent at work (#226), one of
     /// [`WORKING_LOOKS`]; `None` is the ring.
     pub working: Option<String>,
+    /// The mascot's size on the island (#254), one of [`MASCOT_SIZES`];
+    /// `None` is small.
+    pub mascot_size: Option<String>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -60,6 +63,13 @@ pub const WORKING_LOOKS: [&str; 4] = ["ring", "mascot", "light", "quiet"];
 
 pub fn is_working_look(look: &str) -> bool {
     WORKING_LOOKS.contains(&look)
+}
+
+/// The mascot on the island 18, 24 or 30 points tall (#254).
+pub const MASCOT_SIZES: [&str; 3] = ["small", "medium", "large"];
+
+pub fn is_mascot_size(size: &str) -> bool {
+    MASCOT_SIZES.contains(&size)
 }
 
 /// English and Portuguese, for now (#154).
@@ -217,6 +227,10 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .as_str()
             .filter(|s| is_working_look(s))
             .map(str::to_owned),
+        mascot_size: v["mascot_size"]
+            .as_str()
+            .filter(|s| is_mascot_size(s))
+            .map(str::to_owned),
         // A look too: a broken size is the size as it comes.
         island_size: match v["island_size"].as_array().map(Vec::as_slice) {
             Some([w, h]) => w
@@ -229,7 +243,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size})
         .to_string()
 }
 #[cfg(test)]
@@ -436,6 +450,21 @@ mod tests {
         let unknown = prefs_from_json(r#"{"version":1,"github":true,"working":"sparkles"}"#);
         assert_eq!(unknown.working, None);
         assert!(!is_working_look("Ring"));
+    }
+
+    #[test]
+    fn the_mascot_size_round_trips_and_an_unknown_one_is_small() {
+        for size in MASCOT_SIZES {
+            let p = Prefs {
+                github: true,
+                mascot_size: Some(size.into()),
+                ..Prefs::default()
+            };
+            assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        }
+        let unknown = prefs_from_json(r#"{"version":1,"github":true,"mascot_size":"huge"}"#);
+        assert_eq!(unknown.mascot_size, None);
+        assert!(!is_mascot_size("Small"));
     }
 
     #[test]

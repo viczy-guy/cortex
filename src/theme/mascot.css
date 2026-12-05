@@ -1,0 +1,181 @@
+/*
+ * The mascot with volume (#254), built by src/shared/mascot-layers.ts: flat
+ * layers that slide by different amounts, the moods of the lively mascot
+ * (#145) and the reactions to clicks. Every move is a transform on a layer
+ * of its own, which the compositor slides without drawing it again. With
+ * Reduce motion nothing moves or grows; a reaction's color and symbol still
+ * come and go.
+ */
+
+.m3d {
+  position: relative;
+  flex: none;
+  width: var(--w);
+  height: calc(var(--w) * 0.6);
+  color: var(--brand);
+  --gx: 0;
+  --gy: 0;
+  --a: var(--sa, 1);
+  --depth: color-mix(in srgb, currentColor 38%, var(--black));
+}
+.m3d.gray { color: var(--text-faint); }
+.m-float, .m-react, .m-stack { position: absolute; inset: 0; }
+.m-react { transform-origin: 50% 100%; }
+.m-stack { transform: perspective(calc(var(--w) * 3)) rotateY(calc(var(--gx) * var(--a) * 16deg)) rotateX(calc(var(--gy) * var(--a) * -12deg)); }
+.m3d.island .m-stack { transform: none; }
+.m3d .layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform: translate(calc(var(--gx) * var(--kx) * var(--a) * 2.5%), calc(var(--gy) * var(--ky) * var(--a) * 4.1667%));
+}
+.l-back { --kx: -0.6; --ky: -0.5; }
+.l-body, .l-shine { --kx: 0.7; --ky: 0.5; }
+.l-face, .l-fx { --kx: 1.7; --ky: 1.1; }
+.l-fx { pointer-events: none; }
+.shine-dot { transform: translate(calc(var(--gx) * var(--a) * -2.4px), calc(var(--gy) * var(--a) * -1.8px)); }
+.m-depth { fill: var(--depth); }
+.m-depth-line { fill: none; stroke: var(--depth); stroke-linecap: round; }
+.m-shadow {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 62%;
+  height: calc(var(--w) * 0.1);
+  margin-top: calc(var(--w) * 0.07);
+  border-radius: 50%;
+  translate: -50% 0;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--brand) 36%, transparent), transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .m3d :is(.layer, .m-stack, .shine-dot, .m-look, .m-follow) { transition: transform var(--island) var(--ease); }
+  .m3d .layer:not(.l-fx) { will-change: transform; }
+  .m3d:is([data-float="always"], [data-float="near"].near) .m-float { animation: m-float var(--dur, 3.4s) ease-in-out infinite; }
+  .m3d:is([data-float="always"], [data-float="near"].near) .m-shadow { animation: m-shade var(--dur, 3.4s) ease-in-out infinite; }
+}
+/* Nobody looking (out of sight, a hidden window): still. */
+.m3d.paused :is(.m-float, .m-shadow, .m-z) { animation-play-state: paused; }
+@keyframes m-float { 50% { transform: translateY(calc(var(--fl, 4) * -1px)); } }
+@keyframes m-shade { 50% { transform: scale(0.74); opacity: 0.45; } }
+
+/* ---- Moods (#145): lids, eyebrows, ears -------------------------------------- */
+.m3d :is(.m-look, .m-follow, .m-lid, .m-brow, .m-stache, .m-ear-l, .m-ear-r, .m-knot) { transform-box: fill-box; }
+.m3d :is(.m-lid, .m-brow) { transform-origin: center; }
+/* A glint is the top left quarter of its pixel eye: it closes and widens from the eye's middle. */
+.m3d .m-glint { transform-origin: 100% 200%; }
+.m3d .m-stache { transform-origin: 50% 30%; }
+.m3d .m-z { font: 700 7px var(--font); fill: currentColor; opacity: 0; }
+.m3d.blink:not(.has-closed) .m-lid { transform: scaleY(0.1); }
+.m3d.happy:not(.has-happy) .m-lid { transform: translateY(-0.6px) scaleY(0.32); }
+.m3d.wide .m-lid { transform: scale(1.22); }
+.m3d.near:not(.happy, .wide, .blink, .asleep) .m-lid { transform: scale(1.1); }
+.m3d.asleep:not(.has-closed) .m-lid { transform: scaleY(0.12); }
+.m3d.has-closed:is(.blink, .asleep) .m-lid, .m3d.has-happy.happy .m-lid { opacity: 0; }
+.m3d.has-closed:is(.blink, .asleep) .m-closed, .m3d.has-happy.happy .m-happy { display: inline; }
+.m3d.asleep .m-z { opacity: 0.8; }
+.m3d.wide .m-brow { transform: translateY(-1.4px); }
+.m3d.happy .m-brow { transform: translateY(-0.7px); }
+.m3d.asleep .m-brow { transform: translateY(0.7px); }
+.m3d :is(.m-ear-l, .m-ear-r) { transform-origin: 50% 100%; transition: rotate 0.3s ease; }
+.m3d.asleep .m-ear-l { rotate: -38deg; }
+.m3d.asleep .m-ear-r { rotate: 38deg; }
+/* Angry: the eyebrows it has slope down to the middle. */
+.m3d.angry .m-brow > * { transform-box: fill-box; transform-origin: center; translate: 0 0.6px; rotate: 18deg; }
+.m3d.angry .m-brow > :last-child { rotate: -18deg; }
+
+/* ---- Moves, each played once on the whole stack ----------------------------- */
+@media (prefers-reduced-motion: no-preference) {
+  .m-react.boop { animation: m-boop 0.32s ease-out; }
+  .m-react.wobble { animation: m-wobble 0.4s ease-in-out 5; }
+  .m-react.hop { animation: m-hop 0.42s ease-in-out 1; }
+  .m-react.hop2 { animation: m-hop 0.42s ease-in-out 2; }
+  .m-react.shake { animation: m-shake 0.09s linear 4; }
+  .m3d.dizzy .m-look { animation: m-roll 0.5s linear 4; }
+  .m3d.happy .m-stache { animation: m-wiggle 0.2s ease-in-out 4; }
+  .m3d.happy .m-ear-l { animation: m-ear-l 0.3s ease-in-out 3; }
+  .m3d.happy .m-ear-r { animation: m-ear-r 0.3s ease-in-out 0.1s 3; }
+  .m3d.happy .m-knot { animation: m-bob 0.28s ease-in-out 3; }
+  .m3d.asleep .m-z { animation: m-zz 2.6s ease-in-out infinite; }
+}
+@keyframes m-boop { 35% { transform: scale(1.14, 0.8); } 70% { transform: translateY(-11%) scale(0.96, 1.06); } }
+@keyframes m-wobble { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+@keyframes m-hop { 45% { transform: translateY(-16%); } }
+@keyframes m-shake { 25% { transform: translateX(-4%); } 75% { transform: translateX(4%); } }
+@keyframes m-roll { 0%, 100% { transform: translate(2px, 0); } 25% { transform: translate(0, 1.4px); } 50% { transform: translate(-2px, 0); } 75% { transform: translate(0, -1.4px); } }
+@keyframes m-wiggle { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+@keyframes m-ear-l { 50% { rotate: -16deg; } }
+@keyframes m-ear-r { 50% { rotate: 16deg; } }
+@keyframes m-bob { 50% { transform: translateY(-1.8px); } }
+@keyframes m-zz { 50% { transform: translate(1px, -2.5px); opacity: 0.3; } }
+
+/* ---- Reactions (#254): color, symbol, move --------------------------------
+   The color is an animation with no first or last frame written: it always
+   comes back to the color of now, even when the color or the mascot changes
+   in the middle. */
+.m3d.e-dizzy { --emo: var(--emo-dizzy); --emo-t: 2.6s; }
+.m3d.e-angry { --emo: var(--emo-angry); --emo-t: 2.8s; }
+.m3d:is(.e-dizzy, .e-angry) { --emo-eye: var(--emo); }
+/* On the stack: the root's own animations (a jump, the reading bob) stay free. */
+.m3d:is(.e-dizzy, .e-angry) .m-stack { animation: m-emo var(--emo-t) ease-in-out; }
+/* A body of its own colors (the Sticker, the ferret): the body takes the color and the eyes go light, to stay in sight. */
+.m3d.inked:is(.e-dizzy, .e-angry) { --emo-eye: color-mix(in oklab, var(--emo), var(--white) 78%); }
+/* Eyes only: the color goes to the eyes and a glow around them. */
+.m3d.bare:is(.e-dizzy, .e-angry) .l-face { animation: m-glow var(--emo-t) ease-in-out; }
+.m3d.bare .fx-spiral { filter: drop-shadow(0 0 1.2px currentColor); }
+@keyframes m-emo {
+  6%, 70% {
+    color: var(--emo-eye);
+    --mascot-body: var(--emo);
+    --mascot-fur: var(--emo);
+    --mascot-fur-light: color-mix(in oklab, var(--emo), var(--white) 35%);
+    --mascot-steel: color-mix(in oklab, var(--emo), var(--black) 40%);
+  }
+}
+@keyframes m-glow { 6%, 70% { filter: drop-shadow(0 0 max(2px, calc(var(--w) * 0.06)) currentColor); } }
+
+/* The symbols: drawings on a layer over the face, hidden until a reaction.
+   Each has two boxes: the outer one comes and goes (always), the inner one
+   moves (not with Reduce motion). */
+.l-fx .fx { display: none; }
+.m3d.e-happy .fx-heart { display: inline; animation: fx-in 1s ease-out both; }
+.m3d.e-startle .fx-bang { display: inline; animation: fx-in 0.9s ease-out both; }
+.m3d.e-dizzy :is(.fx-spiral, .fx-stars), .m3d.e-angry :is(.fx-vein, .fx-brow, .fx-steam) { display: inline; animation: fx-on var(--emo-t) ease-in-out both; }
+.m3d.e-dizzy .m-lid { animation: fx-off var(--emo-t) ease-in-out both; }
+.m3d.e-calm .fx-dots { display: inline; animation: fx-in 3s ease-in-out both; }
+@keyframes fx-in { 0%, 100% { opacity: 0; } 12%, 72% { opacity: 1; } }
+@keyframes fx-on { 0%, 76%, 100% { opacity: 0; } 6%, 66% { opacity: 1; } }
+@keyframes fx-off { 6%, 66% { opacity: 0; } }
+.fx-ox { translate: var(--sx) 0; }
+.fx-oy { translate: 0 var(--sy); }
+@media (prefers-reduced-motion: no-preference) {
+  .fx-heart .fx-mv { animation: fx-rise 1s ease-out both; }
+  .fx-bang .fx-mv { animation: fx-pop 0.5s ease-out both; }
+  .fx-spiral .fx-mv { animation: fx-spin 0.7s linear infinite; }
+  .fx-ox { animation: fx-ox 0.6s ease-in-out var(--d) infinite alternate; }
+  .fx-oy { animation: fx-oy 0.6s ease-in-out calc(var(--d) - 0.3s) infinite alternate; }
+  .fx-vein .fx-mv { animation: fx-throb 0.5s ease-in-out infinite; }
+  .fx-puff { animation: fx-puff 0.7s ease-out infinite; }
+  .fx-puff + .fx-puff { animation-delay: 0.35s; }
+  .fx-dots circle { animation: fx-blink 1.2s ease-in-out infinite; }
+  .fx-dots circle:nth-of-type(2) { animation-delay: 0.2s; }
+  .fx-dots circle:nth-of-type(3) { animation-delay: 0.4s; }
+}
+@keyframes fx-rise { 0% { scale: 0.3; } 16% { scale: 1.15; } 28% { scale: 1; } 100% { translate: 0 calc(var(--up) * -1px); } }
+@keyframes fx-pop { 0% { scale: 0.2; } 50% { scale: 1.2; } 75% { scale: 0.95; } }
+@keyframes fx-spin { to { rotate: 1turn; } }
+@keyframes fx-ox { from { translate: calc(var(--rx) * -1px) 0; } to { translate: calc(var(--rx) * 1px) 0; } }
+@keyframes fx-oy { from { translate: 0 calc(var(--ry) * -1px); } to { translate: 0 calc(var(--ry) * 1px); } }
+@keyframes fx-throb { 50% { scale: 1.2; } }
+@keyframes fx-puff { 0% { fill-opacity: 0; stroke-opacity: 0; scale: 0.4; } 25% { fill-opacity: 1; stroke-opacity: 1; } 100% { fill-opacity: 0; stroke-opacity: 0; scale: 1.3; translate: calc(var(--dx) * 1px) -2.5px; } }
+@keyframes fx-blink { 0%, 60%, 100% { fill-opacity: 0.3; } 30% { fill-opacity: 1; } }
+.fx :is(path, rect, circle) { paint-order: stroke; stroke-linecap: round; stroke-linejoin: round; }
+.fx-heart path { fill: var(--fx-heart); stroke: var(--fx-line); stroke-width: 0.6; }
+.fx-bang :is(rect, circle), .fx-puff circle, .fx-dots rect { fill: var(--fx-paper); stroke: var(--fx-line); stroke-width: 0.6; }
+.fx-stars path { fill: var(--fx-star); stroke: var(--fx-line); stroke-width: 0.5; }
+.fx-vein path { fill: none; stroke: var(--fx-vein); stroke-width: 1.4; }
+.fx-vein .o { stroke: var(--fx-line); stroke-width: 2.6; }
+.fx-dots circle { fill: var(--fx-ink); }
+.fx-spiral path, .fx-brow path { fill: none; }

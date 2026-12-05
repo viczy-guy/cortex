@@ -7,6 +7,12 @@
  * anywhere else in the CSS fails `npm run check` (scripts/check-colors.mjs).
  */
 
+/* The colors a mascot's reaction animates (#254): registered, so they ease. */
+@property --mascot-body { syntax: "<color>"; inherits: true; initial-value: #0b0d11; }
+@property --mascot-fur { syntax: "<color>"; inherits: true; initial-value: #6b4d3a; }
+@property --mascot-fur-light { syntax: "<color>"; inherits: true; initial-value: #a07a5e; }
+@property --mascot-steel { syntax: "<color>"; inherits: true; initial-value: #4a5162; }
+
 :root,
 [data-theme="sober"] {
   /* ---- Palette ---------------------------------------------------------- */
@@ -47,6 +53,11 @@
   --yellow-300: #fde047;
   --brown-400: #a07a5e;
   --brown-600: #6b4d3a;
+  --royal-500: #4d7cff;
+  --scarlet-500: #ff3b3b;
+  --red-500: #ff2a2a;
+  --rose-400: #ff5fa2;
+  --gold-300: #ffd84d;
 
   /* ---- Scales: four times (#244), eases, sizes --------------------------- */
   /* rápido: hover, press, a color; base: "Saved ✓", a tab, a menu; ilha: open,
@@ -160,6 +171,16 @@
   --agent-4: var(--amber-300);
   --agent-5: var(--pink-300);
   --agent-6: var(--cyan-300);
+  /* The mascot's reactions to clicks (#254): blue only when dizzy, red only
+     when angry, always with a symbol, drawn in these. */
+  --emo-dizzy: var(--royal-500);
+  --emo-angry: var(--scarlet-500);
+  --fx-heart: var(--rose-400);
+  --fx-star: var(--gold-300);
+  --fx-vein: var(--red-500);
+  --fx-paper: var(--white);
+  --fx-ink: var(--ink-950);
+  --fx-line: rgba(11, 13, 17, 0.6);
   /* The mini reviewer (#86). */
   --reviewer-color: var(--violet-400);
 

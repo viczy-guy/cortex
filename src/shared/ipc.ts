@@ -181,6 +181,8 @@ export interface IslandPrefs {
   size: [number, number] | null;
   /** How the closed island shows an agent at work (#226). */
   working: WorkingLook;
+  /** The mascot's size on the island (#254). */
+  mascot_size: MascotSize;
 }
 /** What an agent has installed (#227), by name and what for: only shown. */
 export interface ExtensionItem {
@@ -212,6 +214,8 @@ export interface ExtensionsView {
 /** The agent's icon in a turning ring, the mascot at work, a light round the edge, or only the notices. */
 export const WORKING_LOOKS = ["ring", "mascot", "light", "quiet"] as const;
 export type WorkingLook = (typeof WORKING_LOOKS)[number];
+export const MASCOT_SIZES = ["small", "medium", "large"] as const;
+export type MascotSize = (typeof MASCOT_SIZES)[number];
 export type LookColor = "main" | "body" | "bandana";
 export type OpeningSwitch = "animation" | "sound" | "swap";
 /** The row of icons over the box, one field alone, or a fan out of the island. */
@@ -400,6 +404,7 @@ export const api = {
   lookSetOpening: (which: OpeningSwitch, enabled: boolean) => invoke<void>("look_set_opening", { which, enabled }),
   lookSetBoxLayout: (layout: BoxLayout) => invoke<void>("look_set_box_layout", { layout }),
   lookSetWorking: (look: WorkingLook) => invoke<void>("look_set_working", { look }),
+  islandSetMascotSize: (size: MascotSize) => invoke<void>("island_set_mascot_size", { size }),
   /** Settings → Skills and plugins (#227). */
   /** `ask`: ask Claude Code again if it has not answered (the page shown). */
   agentsExtensions: (ask: boolean) => invoke<ExtensionsView>("agents_extensions", { ask }),

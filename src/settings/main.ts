@@ -6,7 +6,7 @@ import { diffView } from "../shared/diff-view";
 import {
   api, HOOKS_EVENT, RULES_EVENT, GITHUB_EVENT, GITHUB_CLI_URL, GITHUB_DEVICE_URL, githubShown,
   type GithubStatus, UPDATES_EVENT, type UpdateStatus, ISLAND_PREFS_EVENT, type IslandPrefs, type LookColor, type OpeningSwitch, type AutostartStatus,
-  type BoxLayout, SETTINGS_AT_EVENT, WORKING_LOOKS,
+  type BoxLayout, MASCOT_SIZES, SETTINGS_AT_EVENT, WORKING_LOOKS,
   ISLAND_SCREENS_EVENT, type IslandPosition, type IslandScreen,
   type AlwaysRule, type HooksPreview, type HooksStatus, REQUESTS_EVENT, type RequestsView,
 } from "../shared/ipc";
@@ -732,7 +732,10 @@ function renderIsland(): void {
       center.append(el("span", "note", t("island.dragNote")), islandChoice(t("island.center"), false, prefs.offset === null ? undefined : () => api.islandCenter()));
       along.push(center);
     }
-    islandBlock.append(el("h3", undefined, t("island.lively")), liveNote, liveRow, el("h3", undefined, t("island.position")), positions, ...along, el("h3", undefined, t("island.screen")), displays);
+    // The mascot's size on the island (#254).
+    const sizes = el("div", "mascot-gallery");
+    for (const size of MASCOT_SIZES) sizes.append(islandChoice(t(`island.mascotSize.${size}`), size === prefs.mascot_size, () => api.islandSetMascotSize(size)));
+    islandBlock.append(el("h3", undefined, t("island.lively")), liveNote, liveRow, el("h3", undefined, t("island.mascotSize")), el("div", "note", t("island.mascotSizeNote")), sizes, el("h3", undefined, t("island.position")), positions, ...along, el("h3", undefined, t("island.screen")), displays);
     const on = prefs.sound;
     const row = el("div", "status-row");
     const toggle = button(on ? "btn-neutral" : "btn-allow", on ? t("common.turnOff") : t("common.turnOn"), () => void changeToggle(() => api.islandSetSound(!on), true));
