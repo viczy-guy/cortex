@@ -10,7 +10,7 @@ follows [Semantic Versioning](https://semver.org).
 
 - **Always** is no longer offered for commands whose program says nothing
   about what runs: interpreters and package runners (`python -c`, `node -e`,
-  `ruby -e`, `perl`, `npx`, `bunx`), more launchers and shells (`noglob`,
+  `bun`, `ruby -e`, `osascript -e`, `npx`, `bunx`…), more launchers and shells (`noglob`,
   `caffeinate`, `arch`, `pwsh`, `wsl`, …) and any command that asks to run
   outside Claude Code's sandbox. Rules saved for them stop applying (#245).
 - An agent no longer waits almost two minutes for an answer Ferlo was never

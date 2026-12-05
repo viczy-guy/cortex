@@ -197,13 +197,21 @@ const COMMAND_RUNNERS: &[&str] = &[
     "powershell",
     "pwsh",
     "wsl",
-    // Interpreters and package runners: `python -c`, `node -e`, `npx pkg`
-    // run any code (#245). Versioned names (`python3.12`) count as these.
+];
+
+/// Interpreters and package runners: `python -c`, `node -e`, `npx pkg` run
+/// any code (#245). Versioned names (`python3.12`, `python3.13t`) count as
+/// these; only these, so a project's `./time2` keeps its rule.
+const INTERPRETERS: &[&str] = &[
     "python",
     "py",
     "node",
+    "bun",
+    "deno",
     "ruby",
     "perl",
+    "php",
+    "osascript",
     "npx",
     "bunx",
 ];
@@ -497,8 +505,14 @@ fn rule_for(tool_name: &str, detail: &str) -> Option<AlwaysRule> {
         // all run the same runner.
         let name = program.rsplit('/').next().unwrap_or(program).to_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name);
-        let unversioned = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-        if COMMAND_RUNNERS.contains(&name) || COMMAND_RUNNERS.contains(&unversioned) {
+        // `python3.13t`: CPython's free-threaded build ends in a `t`.
+        let free_threaded = name
+            .strip_suffix('t')
+            .filter(|base| base.ends_with(|c: char| c.is_ascii_digit()));
+        let unversioned = free_threaded
+            .unwrap_or(name)
+            .trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        if COMMAND_RUNNERS.contains(&name) || INTERPRETERS.contains(&unversioned) {
             return None;
         }
         program.to_owned()
@@ -889,6 +903,10 @@ mod tests {
             "perl -e x",
             "npx cowsay",
             "bunx cowsay",
+            "bun -e x",
+            "/usr/local/bin/python3.13t -c x",
+            "C:/Python313/python3.13t.exe -c x",
+            "osascript -e x",
         ]
         .into_iter()
         .enumerate()
@@ -916,6 +934,19 @@ mod tests {
                 tool_name: "Bash".into(),
                 pattern: "cargo".into()
             })
+        );
+    }
+
+    #[test]
+    fn a_versioned_name_counts_only_for_interpreters() {
+        let mut q = ApprovalQueue::new();
+        let Registered::Card(card) = q.register(&bash_event("./time2 --help"), "r1".into(), 0)
+        else {
+            panic!("expected a card");
+        };
+        assert_eq!(
+            card.always_rule.map(|r| r.pattern),
+            Some("./time2".to_owned())
         );
     }
 
