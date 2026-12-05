@@ -108,11 +108,10 @@ function colorControl(which: LookColor, error: HTMLElement): ColorControl {
   // saved once it rests, and never through a redraw of this row.
   let pickTimer: number | undefined;
   const pick = (): void => {
+    // Read now: once the picker closes, a redraw may put the saved color back in it.
+    const color = picker.value;
     window.clearTimeout(pickTimer);
-    pickTimer = window.setTimeout(() => {
-      const color = picker.value;
-      void apply(() => api.lookSetColor(which, color), error, draw);
-    }, 250);
+    pickTimer = window.setTimeout(() => void apply(() => api.lookSetColor(which, color), error, draw), 250);
   };
   picker.addEventListener("input", pick);
   picker.addEventListener("change", pick);

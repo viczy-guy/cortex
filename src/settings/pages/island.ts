@@ -17,8 +17,6 @@ export const positionName = (position: IslandPosition): string => t(`position.${
 let screens: IslandScreen[] | null = null;
 let screensError: string | null = null;
 let screensRevision = 0;
-/** The read error is on the page: gone once the screens are read. */
-let screensUnread = false;
 let draw: () => void = () => undefined;
 
 /** A small screen with the island in its place. */
@@ -78,12 +76,14 @@ export function islandPage(page: HTMLElement): void {
   positionSection.append(group(stackRow(positions.el, dragged), positionError));
 
   // On which screen: drawn again when the screens change.
+  // A failed pick says why on its own line: a failed read of the screens has the other.
   const screenError = errorLine();
+  const screensUnread = errorLine();
   const screenRow = row(t("island.screenRow"), t("island.screenNote"));
   let screenPicker: Picker<string | null> | null = null;
   let screenKey = "";
   const screenSection = section(t("island.screen"));
-  screenSection.append(group(screenRow.root, screenError));
+  screenSection.append(group(screenRow.root, screensUnread, screenError));
 
   content.append(sizeSection, positionSection, screenSection);
   page.append(pageTitle(t("nav.island"), t("page.island")), loadError, content);
@@ -110,9 +110,7 @@ export function islandPage(page: HTMLElement): void {
       screenRow.root.append(screenPicker.el);
     }
     screenPicker.set(prefs.screen);
-    if (screensError) setText(screenError, fromRust(screensError));
-    else if (screensUnread) setText(screenError, "");
-    screensUnread = screensError !== null;
+    setText(screensUnread, screensError ? fromRust(screensError) : "");
   };
   draw();
 }
