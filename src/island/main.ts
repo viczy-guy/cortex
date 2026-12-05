@@ -45,7 +45,6 @@ import {
   type RequestRecord,
   REQUESTS_EVENT,
   type RequestsView,
-  type SessionState,
   type SessionView,
   type Snapshot,
   STATE_EVENT,
@@ -1680,8 +1679,8 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
 function agentItems(count: number): HTMLElement[] {
   const top = viewSwitch(count, render);
   if (agentsView() === "all") {
-    const running = new Set(snapshot.sessions.filter((s) => RUNNING.has(s.state)).map((s) => s.key.session_id));
-    return [top, ...allItems(running, render)];
+    const live = new Map(snapshot.sessions.map((s) => [s.key.session_id, { tone: toneOf(s), label: stateLabel(s.state) }]));
+    return [top, ...allItems(live, render)];
   }
   if (count === 0) return [top, tabEmpty("agents", mascot)];
   return [
@@ -1697,9 +1696,6 @@ function agentItems(count: number): HTMLElement[] {
     }),
   ];
 }
-
-/** A conversation in the middle of a turn: "working" in All (#262). */
-const RUNNING: ReadonlySet<SessionState> = new Set(["thinking", "working", "waiting_approval"]);
 
 /** The Conversations tab (#225): the open one shows its requests. */
 function chatList(chats: RequestChat[]): HTMLElement {

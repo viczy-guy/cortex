@@ -683,7 +683,6 @@ export const pt: Messages = {
   "convs.messages": (n: number) => many(n, "mensagem", "mensagens"),
   "convs.helpers": (n: number) => many(n, "ajudante", "ajudantes"),
   "convs.pull": (n: number) => `abriu o PR #${n}`,
-  "convs.working": "trabalhando",
   "convs.untitled": "Sem título",
   "convs.reading": "Lendo as conversas…",
   "convs.failed": "Não deu para ler as conversas.",

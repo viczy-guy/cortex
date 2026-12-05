@@ -690,7 +690,6 @@ export const en = {
   "convs.messages": (n: number) => many(n, "message", "messages"),
   "convs.helpers": (n: number) => many(n, "helper", "helpers"),
   "convs.pull": (n: number) => `opened PR #${n}`,
-  "convs.working": "working",
   "convs.untitled": "Untitled",
   "convs.reading": "Reading the conversations…",
   "convs.failed": "Could not read the conversations.",

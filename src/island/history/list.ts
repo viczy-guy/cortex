@@ -9,7 +9,7 @@ import { button, el } from "../../shared/dom";
 import { language, t } from "../../shared/i18n";
 import { api, type ConversationListed, type ConversationOrigin } from "../../shared/ipc";
 import { shortFolder } from "../box/ask";
-import { agentIcon, agentName } from "../notch";
+import { agentIcon, agentName, type Tone } from "../notch";
 import { fieldText, textField } from "../notices/field";
 
 /** Read again, while shown, at most this often: Rust reads only what the agents added since. */
@@ -60,8 +60,14 @@ export function viewSwitch(now: number, redraw: () => void): HTMLElement {
   return node;
 }
 
-/** The list: its search and filters, then a section per day. `running`: the ids at work now. */
-export function allItems(running: ReadonlySet<string>, redraw: () => void): HTMLElement[] {
+/** One of the agents' at work now (Now's): its color and what it does. */
+export interface Live {
+  tone: Tone;
+  label: string;
+}
+
+/** The list: its search and filters, then a section per day. `live`: Now's, by their ids. */
+export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void): HTMLElement[] {
   if (!reading && Date.now() - readAt > FRESH_MS) void read(redraw);
   const field = textField(SEARCH, {
     placeholder: t("convs.search"),
@@ -100,7 +106,7 @@ export function allItems(running: ReadonlySet<string>, redraw: () => void): HTML
       items.push(el("div", "tab-section", t(SECTIONS[when])));
       section = when;
     }
-    items.push(row(conversation, running.has(conversation.id), stamp(conversation.updated, when)));
+    items.push(row(conversation, live.get(conversation.id), stamp(conversation.updated, when, now)));
   }
   const left = found.length - shown;
   if (left > 0) {
@@ -190,20 +196,24 @@ function dayOf(iso: string, now: Date): Day {
   return "older";
 }
 
-/** "14:02" today and yesterday; "Wed 14:02" this week; "5 Dec" before. */
-function stamp(iso: string, day: Day): string {
-  const at = Date.parse(iso);
-  if (!Number.isFinite(at)) return "";
+/** "14:02" today and yesterday; "Wed 14:02" this week; "5 Dec" before, with its year when another. */
+function stamp(iso: string, day: Day, now: Date): string {
+  const at = new Date(Date.parse(iso));
+  if (!Number.isFinite(at.getTime())) return "";
   const format: Intl.DateTimeFormatOptions =
-    day === "week" ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : day === "older" ? { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" };
-  return new Intl.DateTimeFormat(language() === "pt" ? "pt-BR" : "en-US", format).format(new Date(at));
+    day === "week"
+      ? { weekday: "short", hour: "2-digit", minute: "2-digit" }
+      : day === "older"
+        ? { day: "numeric", month: "short", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }
+        : { hour: "2-digit", minute: "2-digit" };
+  return new Intl.DateTimeFormat(language() === "pt" ? "pt-BR" : "en-US", format).format(at);
 }
 
-function row(conversation: ConversationListed, working: boolean, when: string): HTMLElement {
-  const node = el("div", `rev-row conv-row${working ? " tone-green" : ""}`);
+function row(conversation: ConversationListed, live: Live | undefined, when: string): HTMLElement {
+  const node = el("div", `rev-row conv-row${live ? ` conv-live tone-${live.tone}` : ""}`);
   const title = el("span", "rev-title", conversation.title || t("convs.untitled"));
   title.title = conversation.title;
-  const facts = [t(`convs.origin.${conversation.origin}`), working ? t("convs.working") : t("convs.messages", conversation.messages)];
+  const facts = [t(`convs.origin.${conversation.origin}`), ...(live ? [live.label] : []), t("convs.messages", conversation.messages)];
   if (conversation.helpers > 0) facts.push(t("convs.helpers", conversation.helpers));
   if (conversation.pull) facts.push(t("convs.pull", conversation.pull.number));
   const where = el("span", "rev-where", shortFolder(conversation.folder));

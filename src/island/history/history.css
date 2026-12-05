@@ -25,5 +25,7 @@
 /* Not opened yet (the history comes with #262's next part). */
 .conv-row { cursor: default; }
 .conv-row:hover { background: var(--surface-raised); }
+/* Also in Now: ringed, in Now's color when it has one (tabs.css), else the color of work. */
+.conv-live { box-shadow: var(--shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--brand) 45%, transparent); }
 .conv-facts { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .convs-more { align-self: center; padding: 2px 12px; font-size: var(--text-xs); }

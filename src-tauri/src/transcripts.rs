@@ -3,10 +3,10 @@
 //! list is shown, and then only what was added to each since. Read only:
 //! nothing here writes to them, and nothing read leaves the computer.
 
-use cortex_core::transcripts::{codex_titles, ClaudeScan, CodexScan, Listed, Origin};
+use cortex_core::transcripts::{codex_titles, newest_first, ClaudeScan, CodexScan, Listed};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -17,10 +17,11 @@ use tauri::{AppHandle, Manager};
 const MAX_LINE: usize = 8 << 20;
 /// The files read, at most, per agent: the newest.
 const MAX_FILES: usize = 2_000;
-/// The conversations listed, at most: the newest.
-const MAX_LISTED: usize = 1_000;
 /// The Codex's names, read from the end of their index, at most.
 const MAX_INDEX: u64 = 4 << 20;
+/// The bytes kept from just before where a file was read up to: a file
+/// written anew no longer has them there, and is read from its start.
+const MARK: u64 = 64;
 
 #[derive(Default)]
 pub struct TranscriptsState {
@@ -39,6 +40,8 @@ struct Known<S> {
     modified: Option<SystemTime>,
     /// Where its last whole line ended: the next reading starts there.
     read: u64,
+    /// Its [`MARK`] bytes before `read`.
+    mark: Vec<u8>,
     scan: S,
 }
 
@@ -52,17 +55,22 @@ struct Found {
 }
 
 /// The conversations, the newest first.
-#[tauri::command(async)]
-pub fn conversations_all(app: AppHandle) -> Vec<Listed> {
-    let own = app.state::<crate::requests::RequestsState>().own_sessions();
-    let state = app.state::<TranscriptsState>();
-    let mut files = state.files.lock().expect("transcripts poisoned");
-    all(
-        &mut files,
-        claude_home().as_deref(),
-        crate::extensions::codex_home().as_deref(),
-        &own,
-    )
+#[tauri::command]
+pub async fn conversations_all(app: AppHandle) -> Result<Vec<Listed>, String> {
+    // A first reading takes a second or so: on a thread of its own.
+    tauri::async_runtime::spawn_blocking(move || {
+        let own = app.state::<crate::requests::RequestsState>().own_sessions();
+        let state = app.state::<TranscriptsState>();
+        let mut files = state.files.lock().expect("transcripts poisoned");
+        all(
+            &mut files,
+            claude_home().as_deref(),
+            crate::extensions::codex_home().as_deref(),
+            &own,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 fn all(
@@ -71,23 +79,26 @@ fn all(
     codex: Option<&Path>,
     own: &HashSet<String>,
 ) -> Vec<Listed> {
-    let claude_found = claude
-        .map(|home| claude_files(&home.join("projects")))
-        .unwrap_or_default();
+    let projects = claude.map(|home| home.join("projects"));
+    let claude_found = projects.as_deref().map(claude_files).unwrap_or_default();
     let helpers: HashMap<PathBuf, u32> = claude_found
         .iter()
         .map(|f| (f.path.clone(), f.helpers))
         .collect();
-    files.claude = refreshed(&mut files.claude, claude_found, ClaudeScan::feed);
-    let codex_found = codex
-        .map(|home| codex_files(&home.join("sessions")))
-        .unwrap_or_default();
-    files.codex = refreshed(&mut files.codex, codex_found, CodexScan::feed);
-    let titles: HashMap<String, String> = codex
+    // A folder that cannot be read now (not one gone): its conversations stay as they were.
+    if projects.as_deref().is_none_or(readable) {
+        files.claude = refreshed(&mut files.claude, claude_found, ClaudeScan::feed);
+    }
+    let sessions = codex.map(|home| home.join("sessions"));
+    if sessions.as_deref().is_none_or(readable) {
+        let codex_found = sessions.as_deref().map(codex_files).unwrap_or_default();
+        files.codex = refreshed(&mut files.codex, codex_found, CodexScan::feed);
+    }
+    let titles = codex
         .and_then(|home| tail(&home.join("session_index.jsonl"), MAX_INDEX))
-        .map(|index| codex_titles(&index).into_iter().collect())
+        .map(|index| codex_titles(&index))
         .unwrap_or_default();
-    let mut out: Vec<Listed> = files
+    let listed: Vec<Listed> = files
         .claude
         .iter()
         .filter_map(|(path, known)| {
@@ -100,16 +111,16 @@ fn all(
             let title = known.scan.id().and_then(|id| titles.get(id));
             known.scan.listed(title.map(String::as_str))
         }))
-        .map(|mut listed| {
-            if own.contains(&listed.id) {
-                listed.origin = Origin::Island;
-            }
-            listed
-        })
         .collect();
-    out.sort_by(|a, b| b.updated.cmp(&a.updated));
-    out.truncate(MAX_LISTED);
-    out
+    newest_first(listed, own)
+}
+
+/// It can be read, or it is not there (one gone).
+fn readable(dir: &Path) -> bool {
+    match std::fs::read_dir(dir) {
+        Ok(_) => true,
+        Err(e) => e.kind() == ErrorKind::NotFound,
+    }
 }
 
 /// `CLAUDE_CONFIG_DIR`, else `~/.claude`.
@@ -206,9 +217,10 @@ fn newest(mut found: Vec<Found>) -> Vec<Found> {
 }
 
 /// Each file as it stands, read on from where it was left: one that grew,
-/// from its last whole line; one that shrank, from its start; one
-/// unchanged, not at all. A file gone is let go.
-fn refreshed<S: Default>(
+/// from its last whole line; one written anew, from its start; one
+/// unchanged, not at all. A file gone is let go; one that cannot be read
+/// now stays as it was, and is tried again next time.
+fn refreshed<S: Default + Clone>(
     known: &mut HashMap<PathBuf, Known<S>>,
     found: Vec<Found>,
     feed: fn(&mut S, &[u8]),
@@ -217,26 +229,46 @@ fn refreshed<S: Default>(
         .into_iter()
         .filter_map(|f| {
             let old = known.remove(&f.path);
-            let (from, mut scan) = match old {
-                Some(old) if old.len == f.len && old.modified == f.modified => {
-                    return Some((f.path, old))
+            if old
+                .as_ref()
+                .is_some_and(|o| o.len == f.len && o.modified == f.modified)
+            {
+                return old.map(|o| (f.path, o));
+            }
+            let on = old
+                .as_ref()
+                .filter(|o| f.len >= o.read && mark(&f.path, o.read).as_ref() == Some(&o.mark));
+            let (from, mut scan) = on.map_or((0, S::default()), |o| (o.read, o.scan.clone()));
+            let read = File::open(&f.path)
+                .and_then(|file| read_on(file, from, MAX_LINE, |line| feed(&mut scan, line)));
+            match read {
+                Ok(read) => {
+                    let mark = mark(&f.path, read).unwrap_or_default();
+                    Some((
+                        f.path,
+                        Known {
+                            len: f.len,
+                            modified: f.modified,
+                            read,
+                            mark,
+                            scan,
+                        },
+                    ))
                 }
-                Some(old) if f.len >= old.len => (old.read, old.scan),
-                _ => (0, S::default()),
-            };
-            let file = File::open(&f.path).ok()?;
-            let read = read_on(file, from, MAX_LINE, |line| feed(&mut scan, line)).ok()?;
-            Some((
-                f.path,
-                Known {
-                    len: f.len,
-                    modified: f.modified,
-                    read,
-                    scan,
-                },
-            ))
+                Err(_) => old.map(|o| (f.path, o)),
+            }
         })
         .collect()
+}
+
+/// The [`MARK`] bytes before `at`.
+fn mark(path: &Path, at: u64) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let from = at.saturating_sub(MARK);
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut bytes = vec![0; usize::try_from(at - from).ok()?];
+    file.read_exact(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 /// Gives `feed` each whole line of `file` from `from` on, and answers where
@@ -251,6 +283,14 @@ fn read_on(file: File, from: u64, max: usize, mut feed: impl FnMut(&[u8])) -> st
     loop {
         let buf = reader.fill_buf()?;
         if buf.is_empty() {
+            // The last line, never ended: whole when it reads as JSON (the Codex can leave one so).
+            if !long
+                && !line.is_empty()
+                && serde_json::from_slice::<serde::de::IgnoredAny>(&line).is_ok()
+            {
+                feed(&line);
+                ended = read;
+            }
             return Ok(ended);
         }
         let end = buf.iter().position(|&b| b == b'\n');
@@ -278,27 +318,35 @@ fn read_on(file: File, from: u64, max: usize, mut feed: impl FnMut(&[u8])) -> st
     }
 }
 
-/// The end of a file, at most `max` bytes: its first line, cut, is not
-/// read as one.
+/// The end of a file, at most `max` bytes, from a line's start: one cut is
+/// not read. Only a file (a pipe would never end).
 fn tail(path: &Path, max: u64) -> Option<String> {
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
     let mut file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(len.saturating_sub(max))).ok()?;
+    if len <= max {
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).ok()?;
+        return Some(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    // One byte more: when it is a line's end, the first line read is whole.
+    file.seek(SeekFrom::Start(len - max - 1)).ok()?;
     let mut bytes = Vec::new();
-    file.take(max).read_to_end(&mut bytes).ok()?;
+    file.take(max + 1).read_to_end(&mut bytes).ok()?;
     let text = String::from_utf8_lossy(&bytes);
-    Some(if len > max {
+    Some(
         text.split_once('\n')
             .map_or("", |(_, rest)| rest)
-            .to_owned()
-    } else {
-        text.into_owned()
-    })
+            .to_owned(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cortex_core::transcripts::Origin;
     use std::io::Write;
 
     fn scratch(name: &str) -> PathBuf {
@@ -399,6 +447,21 @@ mod tests {
         let known = &files.claude[&file];
         assert_eq!(known.read, std::fs::metadata(&file).unwrap().len());
 
+        // Written anew, longer: read from its start, not on from where the old one ended.
+        let again = [
+            user("2026-12-05T11:30:00Z", "Recomeço"),
+            user("2026-12-05T11:31:00Z", "e mais"),
+            user("2026-12-05T11:32:00Z", "e mais um"),
+        ]
+        .concat();
+        assert!(again.len() as u64 > files.claude[&file].len);
+        std::fs::write(&file, &again).unwrap();
+        let listed = all(&mut files, Some(&claude), Some(&codex), &own);
+        assert_eq!(
+            (listed[0].title.as_str(), listed[0].messages),
+            ("Recomeço", 3)
+        );
+
         // Written anew, shorter: read from its start. Gone: let go.
         std::fs::write(&file, user("2026-12-05T12:00:00Z", "Outra")).unwrap();
         let listed = all(&mut files, Some(&claude), Some(&codex), &own);
@@ -439,6 +502,68 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[test]
+    fn a_last_line_left_without_its_end_is_read_when_whole() {
+        let home = scratch("unended");
+        let path = home.join("c.jsonl");
+        append(&path, "{\"a\":1}\n{\"b\":2}");
+        let mut lines = Vec::new();
+        let ended = read_on(File::open(&path).unwrap(), 0, MAX_LINE, |line| {
+            lines.push(String::from_utf8_lossy(line).into_owned())
+        })
+        .unwrap();
+        assert_eq!(
+            (lines.as_slice(), ended),
+            (&["{\"a\":1}".to_owned(), "{\"b\":2}".to_owned()][..], 15)
+        );
+        // Its end comes later, with another line: only that one is new.
+        append(&path, "\n{\"c\":3}\n");
+        lines.clear();
+        read_on(File::open(&path).unwrap(), ended, MAX_LINE, |line| {
+            lines.push(String::from_utf8_lossy(line).into_owned())
+        })
+        .unwrap();
+        assert_eq!(lines, ["", "{\"c\":3}"]);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_or_folder_that_cannot_be_read_for_now_stays_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = scratch("locked");
+        let claude = home.join(".claude");
+        let project = claude.join("projects").join("-w");
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join(format!("{ID}.jsonl"));
+        append(&file, &user("2026-12-05T10:00:00Z", "Primeira"));
+        let mut files = Files::default();
+        let none = HashSet::new();
+        assert_eq!(all(&mut files, Some(&claude), None, &none).len(), 1);
+        let lock = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        append(&file, &user("2026-12-05T10:01:00Z", "Segunda"));
+        lock(&file, 0o000);
+        if File::open(&file).is_ok() {
+            // Run with every right (root): nothing to lock out.
+            lock(&file, 0o644);
+            let _ = std::fs::remove_dir_all(&home);
+            return;
+        }
+        let listed = all(&mut files, Some(&claude), None, &none);
+        assert_eq!((listed.len(), listed[0].messages), (1, 1));
+        lock(&file, 0o644);
+        assert_eq!(all(&mut files, Some(&claude), None, &none)[0].messages, 2);
+        lock(&claude.join("projects"), 0o000);
+        assert_eq!(all(&mut files, Some(&claude), None, &none).len(), 1);
+        lock(&claude.join("projects"), 0o755);
+        // Gone for good: let go.
+        std::fs::remove_dir_all(claude.join("projects")).unwrap();
+        assert!(all(&mut files, Some(&claude), None, &none).is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_linked_file_or_folder_is_not_followed() {
@@ -467,11 +592,16 @@ mod tests {
         let path = home.join("session_index.jsonl");
         append(&path, "{\"id\":\"a\",\"thread_name\":\"Primeiro\"}\n{\"id\":\"b\",\"thread_name\":\"Segundo\"}\n");
         assert_eq!(tail(&path, 1024).as_deref(), Some("{\"id\":\"a\",\"thread_name\":\"Primeiro\"}\n{\"id\":\"b\",\"thread_name\":\"Segundo\"}\n"));
-        // Cut: its first line, cut, goes.
-        assert_eq!(
-            tail(&path, 40).as_deref(),
-            Some("{\"id\":\"b\",\"thread_name\":\"Segundo\"}\n")
-        );
+        // Cut: its first line, cut, goes; one whole from its start stays.
+        for max in [40, 35] {
+            assert_eq!(
+                tail(&path, max).as_deref(),
+                Some("{\"id\":\"b\",\"thread_name\":\"Segundo\"}\n"),
+                "{max}"
+            );
+        }
+        // Not a file: not read.
+        assert_eq!(tail(&home, 1024), None);
         let _ = std::fs::remove_dir_all(&home);
     }
 }

@@ -463,21 +463,27 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   `<id>/subagents/`, are counted, not listed); the Codex's
   `sessions/<year>/<month>/<day>/rollout-….jsonl` in `CODEX_HOME` or
   `~/.codex`, with the names it gave them from `session_index.jsonl`. A
-  link is not followed. Read only while All is shown, at most every 15 s,
-  and then only what was added to each file since (a file that shrank is
-  read again; one gone is let go). Ferlo never writes to them, and nothing
-  read leaves the computer.
+  link is not followed, and the index is read only when it is a file. Read
+  only while All is shown, at most every 15 s, on a thread of its own, and
+  then only what was added to each file since: a file written anew (the 64
+  bytes before where it was read no longer there) is read from its start;
+  one gone is let go; one that cannot be read for now, or a folder, stays as
+  it was. A last line never ended counts once it reads as whole JSON. Ferlo
+  never writes to them, and nothing read leaves the computer.
 - A row: the agent, the title (your name for it, else the agent's, else
   its first message; "Untitled" with none), the folder, where it began
   (VS Code, App, Terminal, Island: one the island asked, while its request
-  is in Ferlo's log; Other), when it last moved, how many messages (yours
-  and its answers; not its thinking, its tools or their output), its
-  helpers, the pull request it opened. One in the middle of a turn has the
-  green ring and "working".
+  is in Ferlo's log; Other), when it last moved, how many messages (yours,
+  a picture alone included, and its answers; not its thinking, its tools,
+  their output, or the blocks Claude Code puts in your turn: a command run,
+  the file open in VS Code, a reminder), its helpers, the pull request it
+  opened. One also in Now has its ring and Now's word for what it does.
+  The first message is the first words you wrote, past those blocks
+  (lowercase names joined by "-" or "_"; HTML pasted is yours).
 - **Search** in the title, the folder and the first message, lowercase and
   without accents, never the rest; filters by agent and by where it began
   (only the places some conversation began). Esc empties the search, then
-  lets the keys go.
+  lets the keys go. Before this year, a date says its year.
 - Not listed: one with no message in it (only commands, like `/model`),
   and a Codex helper's own. Limits: the 2,000 newest files per agent, the
   1,000 newest conversations, a line over 8 MB skipped, a title of 120

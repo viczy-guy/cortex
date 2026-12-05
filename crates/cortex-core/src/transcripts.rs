@@ -10,6 +10,7 @@ use crate::github::is_github_url;
 use serde::de::{self, Deserializer, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 /// A title, at most, in characters.
@@ -21,6 +22,10 @@ const MAX_PATH: usize = 1024;
 const MAX_ID: usize = 64;
 /// A time as the agents write it ("2026-12-05T10:00:00.000Z"), at most.
 const MAX_TIME: usize = 40;
+/// The name of an agent's own tag (`local-command-stdout`), at most.
+const MAX_TAG: usize = 64;
+/// The conversations listed, at most: the newest.
+pub const MAX_LISTED: usize = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -126,13 +131,15 @@ struct ClaudeMessage {
     content: Option<Said>,
 }
 
-/// A message's content, as plain text or as parts: its first text, and
-/// whether it answers a tool. Read as it streams, never held whole: a tool's
-/// output can be megabytes.
+/// A message's content, as plain text or as parts: the first words written
+/// in it (Claude Code's own blocks left out), whether it answers a tool, and
+/// whether it holds a picture. Read as it streams, never held whole: a
+/// tool's output can be megabytes.
 #[derive(Default)]
 struct Said {
     text: Option<String>,
     tool: bool,
+    image: bool,
 }
 
 #[derive(Deserialize)]
@@ -153,16 +160,18 @@ impl<'de> Deserialize<'de> for Said {
             }
             fn visit_str<E: de::Error>(self, text: &str) -> Result<Said, E> {
                 Ok(Said {
-                    text: Some(text.to_owned()),
-                    tool: false,
+                    text: own_words(text).map(str::to_owned),
+                    ..Said::default()
                 })
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut parts: A) -> Result<Said, A::Error> {
                 let mut said = Said::default();
                 while let Some(part) = parts.next_element::<Part>()? {
                     said.tool |= part.kind == "tool_result";
+                    said.image |= part.kind == "image";
+                    // In VS Code the file open comes first, as a part of its own.
                     if said.text.is_none() && part.kind.eq_ignore_ascii_case("text") {
-                        said.text = part.text;
+                        said.text = part.text.as_deref().and_then(own_words).map(str::to_owned);
                     }
                 }
                 Ok(said)
@@ -210,20 +219,20 @@ impl ClaudeScan {
                 if user && (line.is_meta || line.is_compact_summary) {
                     return;
                 }
-                let text = line
+                let Some(said) = line
                     .message
                     .and_then(|m| m.content)
                     .filter(|said| !(user && said.tool))
-                    .and_then(|said| said.text);
-                // Claude Code's own words in your turn (a command run, a reminder) start with a tag.
-                let Some(text) =
-                    text.filter(|t| !t.trim().is_empty() && !t.trim_start().starts_with('<'))
                 else {
                     return;
                 };
+                // A picture alone is a message; Claude Code's own blocks alone (a command run) are not.
+                if said.text.is_none() && !said.image {
+                    return;
+                }
                 self.messages = self.messages.saturating_add(1);
                 if user && self.first.is_none() {
-                    self.first = Some(words(&text, MAX_FIRST));
+                    self.first = said.text.map(|text| words(&text, MAX_FIRST));
                 }
             }
             _ => {}
@@ -434,22 +443,56 @@ fn codex_origin(originator: &str) -> Origin {
 
 /// The names the Codex gave its conversations (`session_index.jsonl`): the
 /// last one of each.
-pub fn codex_titles(index: &str) -> Vec<(String, String)> {
+pub fn codex_titles(index: &str) -> HashMap<String, String> {
     #[derive(Deserialize)]
     struct Named {
         id: String,
         thread_name: String,
     }
-    let mut out: Vec<(String, String)> = Vec::new();
-    for named in index
+    index
         .lines()
         .filter_map(|line| serde_json::from_str::<Named>(line).ok())
         .filter(|n| is_id(&n.id))
-    {
-        out.retain(|(id, _)| *id != named.id);
-        out.push((named.id, named.thread_name));
+        .map(|n| (n.id, n.thread_name))
+        .collect()
+}
+
+/// The list: the island's own (`own`, their ids) said to be, the newest
+/// first, at most [`MAX_LISTED`].
+pub fn newest_first(mut all: Vec<Listed>, own: &HashSet<String>) -> Vec<Listed> {
+    for listed in &mut all {
+        if own.contains(&listed.id) {
+            listed.origin = Origin::Island;
+        }
     }
-    out
+    all.sort_by(|a, b| b.updated.cmp(&a.updated));
+    all.truncate(MAX_LISTED);
+    all
+}
+
+/// What was written, without the blocks Claude Code puts in your turn before
+/// it (`<command-name>…</command-name>`, `<ide_opened_file>…`, a
+/// `<system-reminder>`); `None` when nothing is left.
+fn own_words(text: &str) -> Option<&str> {
+    let mut rest = text.trim();
+    while let Some(name) = tag_of(rest) {
+        // Never closed: one of its own, cut short.
+        let at = rest.find(&format!("</{name}>"))?;
+        rest = rest[at + name.len() + 3..].trim_start();
+    }
+    (!rest.is_empty()).then_some(rest)
+}
+
+/// The tag `text` opens with, when it is one of the agents' own: lowercase
+/// words joined by "-" or "_". HTML's (`<div>`, `<template>`) have neither.
+fn tag_of(text: &str) -> Option<&str> {
+    let name = text.strip_prefix('<')?.split_once('>')?.0;
+    let own = name.len() <= MAX_TAG
+        && name.contains(['-', '_'])
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b == b'-' || b == b'_');
+    own.then_some(name)
 }
 
 /// A newer title replaces the last, when it says anything.
@@ -742,7 +785,83 @@ mod tests {
         .join("\n");
         assert_eq!(
             codex_titles(&index),
-            [("019a-1".to_owned(), "Renomeado".to_owned())]
+            HashMap::from([("019a-1".to_owned(), "Renomeado".to_owned())])
         );
+    }
+
+    #[test]
+    fn what_you_wrote_is_found_past_claude_codes_own_blocks_and_html_is_yours() {
+        // VS Code: the file open first, as a part of its own; then your words.
+        let vscode = claude(&[user(
+            "2026-12-05T10:00:00Z",
+            json!([
+                {"type": "text", "text": "<ide_opened_file>The user opened the file /w/cart.ts in the IDE.</ide_opened_file>"},
+                {"type": "text", "text": "  "},
+                {"type": "text", "text": "Por que o total some?"}
+            ]),
+        )]);
+        assert_eq!(vscode.listed(ID, 0).unwrap().first, "Por que o total some?");
+        // Its blocks before your words, in the same text.
+        assert_eq!(
+            own_words(
+                "<system-reminder>x</system-reminder>\n<ide_selection>a</ide_selection> Pergunta"
+            ),
+            Some("Pergunta")
+        );
+        // HTML or a component pasted is yours.
+        for pasted in [
+            "<div>oi</div> some?",
+            "<template>\n</template>",
+            "<Cart total={1} />",
+            "<my element>",
+        ] {
+            assert_eq!(own_words(pasted), Some(pasted), "{pasted}");
+        }
+        // Only its blocks, or one never closed: nothing written.
+        for own in [
+            "<command-name>/model</command-name>\n<command-args></command-args>",
+            "<local-command-stdout>",
+            "   ",
+        ] {
+            assert_eq!(own_words(own), None, "{own}");
+        }
+        // A picture alone is a message; the first words come from the next one.
+        let picture = claude(&[
+            user(
+                "2026-12-05T10:00:00Z",
+                json!([{"type": "image", "source": {"type": "base64", "data": "iVBOR"}}]),
+            ),
+            user("2026-12-05T10:00:01Z", json!("E agora?")),
+        ]);
+        let picture = picture.listed(ID, 0).unwrap();
+        assert_eq!((picture.messages, picture.first.as_str()), (2, "E agora?"));
+    }
+
+    #[test]
+    fn the_list_says_which_the_island_asked_and_puts_the_newest_first() {
+        let at = |id: &str, updated: &str| {
+            let mut listed = claude(&[user(updated, json!("oi"))]).listed(id, 0).unwrap();
+            listed.updated = updated.into();
+            listed
+        };
+        let all = vec![
+            at("a", "2026-12-04T10:00:00.000Z"),
+            at("b", "2026-12-05T09:00:00.000Z"),
+            at("c", "2026-12-05T08:00:00.000Z"),
+        ];
+        let listed = newest_first(all, &HashSet::from(["c".to_owned()]));
+        let got: Vec<(&str, Origin)> = listed.iter().map(|l| (l.id.as_str(), l.origin)).collect();
+        assert_eq!(
+            got,
+            [
+                ("b", Origin::Vscode),
+                ("c", Origin::Island),
+                ("a", Origin::Vscode)
+            ]
+        );
+        let many = (0..MAX_LISTED + 5)
+            .map(|i| at(&format!("x{i}"), "2026-12-05T09:00:00Z"))
+            .collect();
+        assert_eq!(newest_first(many, &HashSet::new()).len(), MAX_LISTED);
     }
 }
