@@ -249,6 +249,8 @@ pub fn run() {
             prefs::island_set_tabs,
             extensions::agents_extensions,
             transcripts::conversations_all,
+            transcripts::conversation_history,
+            transcripts::conversation_folder,
             prefs::language_set,
             gaze::island_gaze_origin,
             windows::splash_done,

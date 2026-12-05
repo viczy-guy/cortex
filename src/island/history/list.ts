@@ -11,6 +11,7 @@ import { api, type ConversationListed, type ConversationOrigin } from "../../sha
 import { shortFolder } from "../box/ask";
 import { agentIcon, agentName, type Tone } from "../notch";
 import { fieldText, textField } from "../notices/field";
+import { keepFocus, openHistory } from "./history";
 
 /** Read again, while shown, at most this often: Rust reads only what the agents added since. */
 const FRESH_MS = 15_000;
@@ -39,6 +40,11 @@ const folded = new WeakMap<ConversationListed, string>();
 
 export const agentsView = (): AgentsView => view;
 
+/** "See it in Now", from a history. */
+export function showNow(): void {
+  view = "now";
+}
+
 /** "Now 3 · All 200": the two views, the one shown pressed. */
 export function viewSwitch(now: number, redraw: () => void): HTMLElement {
   const node = el("div", "convs-views");
@@ -49,10 +55,10 @@ export function viewSwitch(now: number, redraw: () => void): HTMLElement {
     ["all", t("convs.all"), listed?.length ?? null],
   ];
   for (const [which, label, count] of views) {
-    const pick = button(`convs-view${view === which ? " on" : ""}`, label, () => {
+    const pick = keepFocus(button(`convs-view${view === which ? " on" : ""}`, label, () => {
       view = which;
       redraw();
-    });
+    }), `convs ${which}`);
     pick.setAttribute("aria-pressed", String(view === which));
     if (count !== null) pick.append(el("span", "convs-n", String(count)));
     node.append(pick);
@@ -106,14 +112,14 @@ export function allItems(live: ReadonlyMap<string, Live>, redraw: () => void): H
       items.push(el("div", "tab-section", t(SECTIONS[when])));
       section = when;
     }
-    items.push(row(conversation, live.get(conversation.id), stamp(conversation.updated, when, now)));
+    items.push(row(conversation, live.get(conversation.id), stamp(conversation.updated, when, now), redraw));
   }
   const left = found.length - shown;
   if (left > 0) {
-    items.push(button("btn-neutral convs-more", t("convs.more", Math.min(PAGE, left)), () => {
+    items.push(keepFocus(button("btn-neutral convs-more", t("convs.more", Math.min(PAGE, left)), () => {
       shown += PAGE;
       redraw();
-    }));
+    }), "convs more"));
   }
   return items;
 }
@@ -136,12 +142,12 @@ async function read(redraw: () => void): Promise<void> {
 /** "Claude Code · Codex" and "Where: VS Code · Terminal…", each with its "all" first. */
 function filters(redraw: () => void): HTMLElement {
   const node = el("div", "convs-chips");
-  const chip = (label: string, on: boolean, pick: () => void): HTMLButtonElement => {
-    const press = button(`convs-chip${on ? " on" : ""}`, label, () => {
+  const chip = (label: string, on: boolean, pick: () => void, key: string): HTMLButtonElement => {
+    const press = keepFocus(button(`convs-chip${on ? " on" : ""}`, label, () => {
       pick();
       shown = PAGE;
       redraw();
-    });
+    }), `convs chip ${key}`);
     press.setAttribute("aria-pressed", String(on));
     return press;
   };
@@ -150,23 +156,23 @@ function filters(redraw: () => void): HTMLElement {
   agents.setAttribute("aria-label", t("convs.agents"));
   agents.append(chip(t("convs.anyAgent"), agent === null, () => {
     agent = null;
-  }));
+  }, "agent any"));
   for (const which of AGENTS) {
     agents.append(chip(agentName(which === "claude" ? "claude-code" : "codex"), agent === which, () => {
       agent = which;
-    }));
+    }, `agent ${which}`));
   }
   const where = el("span", "convs-group");
   where.setAttribute("role", "group");
   where.setAttribute("aria-label", t("convs.where"));
   where.append(el("span", "convs-label", `${t("convs.where")}:`), chip(t("convs.anywhere"), origin === null, () => {
     origin = null;
-  }));
+  }, "where any"));
   // Only where some conversation began, and the one picked.
   for (const which of ORIGINS.filter((o) => o === origin || listed?.some((c) => c.origin === o))) {
     where.append(chip(t(`convs.origin.${which}`), origin === which, () => {
       origin = which;
-    }));
+    }, `where ${which}`));
   }
   node.append(agents, where);
   return node;
@@ -209,10 +215,21 @@ function stamp(iso: string, day: Day, now: Date): string {
   return new Intl.DateTimeFormat(language() === "pt" ? "pt-BR" : "en-US", format).format(at);
 }
 
-function row(conversation: ConversationListed, live: Live | undefined, when: string): HTMLElement {
+/** A conversation: a click anywhere on it opens its history; the keyboard reaches its title. */
+function row(conversation: ConversationListed, live: Live | undefined, when: string, redraw: () => void): HTMLElement {
   const node = el("div", `rev-row conv-row${live ? ` conv-live tone-${live.tone}` : ""}`);
-  const title = el("span", "rev-title", conversation.title || t("convs.untitled"));
+  const go = (): void => {
+    openHistory(conversation, redraw);
+    redraw();
+  };
+  node.addEventListener("click", go);
+  const title = keepFocus(el("button", "rev-title conv-title", conversation.title || t("convs.untitled")), `conv ${conversation.agent} ${conversation.id}`);
+  title.type = "button";
   title.title = conversation.title;
+  title.addEventListener("click", (event) => {
+    event.stopPropagation();
+    go();
+  });
   const facts = [t(`convs.origin.${conversation.origin}`), ...(live ? [live.label] : []), t("convs.messages", conversation.messages)];
   if (conversation.helpers > 0) facts.push(t("convs.helpers", conversation.helpers));
   if (conversation.pull) facts.push(t("convs.pull", conversation.pull.number));

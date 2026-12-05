@@ -12,10 +12,10 @@
 
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestChat, type RequestMode, type RequestsView, type Reviewer } from "../../shared/ipc";
+import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestChat, type RequestMode, type RequestsView, type Reviewer, type TerminalResume } from "../../shared/ipc";
 import { agentGlyph, agentName } from "../notch";
 import { chatRecords } from "../conversations/conversations";
-import { blurTerminal, endTerminal, startTerminal, terminalDrawn, terminalError, terminalFocused, terminalHost, terminalState } from "./terminal";
+import { blurTerminal, endTerminal, startTerminal, terminalDrawn, terminalError, terminalFocused, terminalHost, terminalResuming, terminalState } from "./terminal";
 
 type Who = RequestAgent | "terminal";
 /** What a click in the fan asks for: one of them, or your own agents' notice. */
@@ -209,6 +209,20 @@ export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?
   const caret = draft === undefined || at < 0 ? state.draft.length : at + draft.length;
   focus = { start: caret, end: caret };
   state.wantKeys = true;
+}
+
+/**
+ * "Continue" in a conversation's history (#262): the box opens on the
+ * terminal, the agent going on with the conversation there. `false` while a
+ * shell runs in it: ending it is yours to say.
+ */
+export function continueInTerminal(resume: TerminalResume): boolean {
+  const now = terminalState();
+  if (now === "on" || now === "starting") return false;
+  // Started first: opening on the terminal starts your shell only when none is.
+  startTerminal(rerender, resume);
+  openAsk(undefined, undefined, "terminal");
+  return true;
 }
 
 /** Closed (Esc, ×, a click elsewhere): what you wrote waits for the next time. */
@@ -543,7 +557,7 @@ function terminalBlock(): HTMLElement {
   const now = terminalState();
   if (now === "off" || now === "failed") {
     node.append(el("p", "ask-soon", t("ask.term.what")));
-    if (now === "failed") node.append(el("div", "ask-error", terminalError() === "closing" ? t("ask.err.closing") : t("ask.term.failed")));
+    if (now === "failed") node.append(el("div", "ask-error", terminalFailure(terminalError())));
     node.append(button("btn-allow ask-term-open", t("ask.term.open"), () => {
       startTerminal(rerender);
       rerender();
@@ -551,7 +565,9 @@ function terminalBlock(): HTMLElement {
     return node;
   }
   const bar = el("div", "ask-term-bar");
-  bar.append(el("span", "ask-term-state", t(now === "ended" ? "ask.term.ended" : "ask.term.shell")));
+  const resumed = terminalResuming();
+  const running = resumed ? t("ask.term.resumed", agentName(resumed.agent === "claude" ? "claude-code" : "codex")) : t("ask.term.shell");
+  bar.append(el("span", "ask-term-state", now === "ended" ? t("ask.term.ended") : running));
   const size = button("btn-icon", state.bigTerminal ? "⤡" : "⤢", () => {
     state.bigTerminal = !state.bigTerminal;
     rerender();
@@ -570,6 +586,22 @@ function terminalBlock(): HTMLElement {
   bar.append(size, next);
   node.append(bar, terminalHost());
   return node;
+}
+
+/** Why the terminal did not start, in words. */
+function terminalFailure(code: string): string {
+  switch (code) {
+    case "closing":
+      return t("ask.err.closing");
+    case "gone":
+      return t("ask.term.gone");
+    case "no-folder":
+      return t("ask.term.noFolder");
+    case "no-agent":
+      return t("ask.term.noAgent");
+    default:
+      return t("ask.term.failed");
+  }
 }
 
 /** A terminal's mark: a window, its bar, and a cursor in the brand's color. */

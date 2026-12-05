@@ -10,7 +10,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { el } from "../../shared/dom";
-import { api, type TerminalOutput } from "../../shared/ipc";
+import { api, type TerminalOutput, type TerminalResume } from "../../shared/ipc";
 
 /** A paste goes to the shell in pieces of at most this many characters (3 bytes each at most: under Rust's 64 KiB). */
 const PIECE = 16_000;
@@ -36,6 +36,8 @@ let session = 0;
 let writes: Promise<unknown> = Promise.resolve();
 /** Typed (or the terminal's replies) while the shell starts: sent once it runs. */
 let early: string[] = [];
+/** The conversation the one started goes on with (#262); none, your shell. */
+let resuming: TerminalResume | null = null;
 let redraw: () => void = () => {
   /* Set by the box. */
 };
@@ -43,15 +45,19 @@ let redraw: () => void = () => {
 export const terminalState = (): Status["state"] => status.state;
 export const terminalError = (): string => (status.state === "failed" ? status.error : "");
 
-/** Your click: the shell starts once the box is drawn. */
-export function startTerminal(onChange: () => void): void {
+/** Your click: the shell starts once the box is drawn; with `resume`, the agent going on with that conversation (#262). */
+export function startTerminal(onChange: () => void, resume: TerminalResume | null = null): void {
   redraw = onChange;
   if (status.state === "starting" || status.state === "on") return;
   dispose();
   session += 1;
   early = [];
+  resuming = resume;
   status = { state: "starting", asked: false };
 }
+
+/** The conversation the terminal goes on with, if that is what it runs. */
+export const terminalResuming = (): TerminalResume | null => resuming;
 
 /** Your "End": the shell is hung up; the next click starts a new one. */
 export function endTerminal(): void {
@@ -85,7 +91,7 @@ export function terminalDrawn(takeFocus: boolean): void {
     const mine = session;
     api.terminalOpen(xterm.cols, xterm.rows, (message) => {
       if (mine === session) take(xterm, message);
-    }).then((id) => {
+    }, resuming).then((id) => {
       if (mine !== session) {
         void api.terminalClose(id).catch(() => { /* It ends with Ferlo. */ });
         return;

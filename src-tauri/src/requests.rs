@@ -661,6 +661,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_windows_would_read_as_another_is_refused() {
+        let dir = std::env::temp_dir().join(format!("cortex-dots-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Only a `\\?\` path names it: plain, Windows drops its dot and finds the file.
+        let dotted = std::fs::canonicalize(&dir).unwrap().join("setup.");
+        std::fs::create_dir(&dotted).unwrap();
+        std::fs::write(dir.join("setup"), "x").unwrap();
+        assert_eq!(folder_of(dotted.to_str().unwrap()), Err(INVALID.into()));
+        let _ = std::fs::remove_dir(&dotted);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn random_ids_differ_and_are_request_ids() {
         let a = core::new_id(random_u128());

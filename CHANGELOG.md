@@ -15,6 +15,12 @@ follows [Semantic Versioning](https://semver.org).
   one at work now is ringed. Search the titles, folders and first messages,
   and filter by agent and by where it began. Ferlo reads them on this
   computer only while the list is shown, and never changes them (#262).
+- **A conversation's history:** a click in All opens it: what you wrote and
+  its answers, each command or file on a line (✓ or ✗, lines added and
+  removed), the helpers it called, what you allowed on Ferlo's card, the
+  pull request it opened and its errors, the last 30 messages first.
+  **Continue** goes on with it in the island's terminal, in its folder;
+  also Open the folder and Copy the command (#262).
 - **The mascot has volume:** its face slides toward the mouse over a
   thicker body, and it floats a point with the mouse near. Clicks make it
   happy, dizzy (blue, spiral eyes) or, going on, angry (red, steam), then

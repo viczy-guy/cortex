@@ -6,6 +6,8 @@
 //! formats change with their versions: a field new or missing is let be, an
 //! odd line is skipped, nothing fails.
 
+pub mod history;
+
 use crate::github::is_github_url;
 use serde::de::{self, Deserializer, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -41,7 +43,7 @@ const OWN_FAMILIES: &[&str] = &["ide_", "local-command-"];
 /// The conversations listed, at most: the newest.
 pub const MAX_LISTED: usize = 1_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Agent {
     Claude,

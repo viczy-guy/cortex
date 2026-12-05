@@ -68,7 +68,8 @@ import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } fro
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
-import { allItems, agentsView, viewSwitch } from "./history/list";
+import { closeHistory, historyDrawn, historyItems, historyOpen } from "./history/history";
+import { allItems, agentsView, showNow, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
 import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
@@ -1253,6 +1254,7 @@ function render(): void {
   askDrawn();
   renameDrawn();
   fieldsDrawn();
+  historyDrawn();
   void fitWindowToContent(before, fade);
 }
 
@@ -1680,6 +1682,11 @@ function agentItems(count: number): HTMLElement[] {
   const top = viewSwitch(count, render);
   if (agentsView() === "all") {
     const live = new Map(snapshot.sessions.map((s) => [s.key.session_id, { tone: toneOf(s), label: stateLabel(s.state) }]));
+    // A conversation opened: its history, in place of the list ("‹ All" goes back).
+    if (historyOpen()) return historyItems(live, mascot, () => {
+      showNow();
+      render();
+    }, render);
     return [top, ...allItems(live, render)];
   }
   if (count === 0) return [top, tabEmpty("agents", mascot)];
@@ -2094,6 +2101,12 @@ async function start(): Promise<void> {
     // A field's Esc is its own (a question's free answer).
     if (!pinned || askOpen() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
     event.preventDefault();
+    // In a conversation's history, Esc goes back to the list first (#262).
+    if (view?.tab === "agents" && agentsView() === "all" && historyOpen()) {
+      closeHistory();
+      render();
+      return;
+    }
     setPinned(false);
     hovered = false;
     render();
@@ -2103,7 +2116,7 @@ async function start(): Promise<void> {
   // something (an answer, a link, the mascot's box) leaves it as it was, and the keyboard where it is.
   root.addEventListener("click", (event) => {
     const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button], .mascot, .brand-dot") : null;
-    const took = !control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier") ? pinByClick() : false;
+    const took = !control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier, .conv-title, .hist-back, .hist-earlier") ? pinByClick() : false;
     // A click that took the keys gives ↵ and esc to the card it went to (#256); any other takes them away.
     armCard(took ? event : null);
   }, { capture: true });

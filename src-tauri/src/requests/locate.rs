@@ -4,7 +4,7 @@
 use super::*;
 
 /// An absolute path to an existing folder, as the system resolves it.
-pub(super) fn folder_of(raw: &str) -> Result<String, String> {
+pub(crate) fn folder_of(raw: &str) -> Result<String, String> {
     let path = Path::new(raw);
     if raw.is_empty() || raw.contains('\0') || !path.is_absolute() {
         return Err(INVALID.into());
@@ -14,11 +14,15 @@ pub(super) fn folder_of(raw: &str) -> Result<String, String> {
         return Err(INVALID.into());
     }
     let text = canonical.to_str().ok_or(INVALID)?;
-    // Windows answers `\\?\C:\…`: the plain form is the same folder.
+    // Windows answers `\\?\C:\…`: the plain form is the same folder, unless
+    // Windows reads it as another (a name ending in a dot or a space).
     let plain = text
         .strip_prefix(r"\\?\")
         .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
         .unwrap_or(text);
+    if plain != text && std::fs::canonicalize(plain).ok().as_ref() != Some(&canonical) {
+        return Err(INVALID.into());
+    }
     Ok(plain.to_owned())
 }
 
@@ -56,7 +60,7 @@ pub(crate) fn kill_tree(pid: u32, hard: bool) {
 
 /// The `PATH` an agent gets: your login shell's, then Ferlo's own, absolute
 /// entries only, so that nothing is ever looked up in the request's folder.
-pub(super) fn agent_path() -> std::ffi::OsString {
+pub(crate) fn agent_path() -> std::ffi::OsString {
     let login = login_path()
         .map(std::env::split_paths)
         .into_iter()
@@ -126,7 +130,7 @@ fn read_login_path() -> Option<String> {
 /// install folders and, for Claude Code, the one your editor's extension
 /// carries. Only a real executable: on Windows an `.exe`, never a script a
 /// shell would have to read.
-pub(super) fn find(agent: Agent) -> Option<PathBuf> {
+pub(crate) fn find(agent: Agent) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     {
         let var = match agent {
