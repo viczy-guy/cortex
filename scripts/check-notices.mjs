@@ -217,4 +217,20 @@ const saying = (state) => state.saying?.entry.id ?? null;
   assert.equal(ends(drawn(s, 1000).saying), 1000 + SAY_MS);
 }
 
+// The line starts again after a phrase that is over: one waiting keeps its
+// place, and three or more calm ones are "4 new notices", as after any phrase.
+{
+  let s = drawn(come(EMPTY, "a", "red", 0).state, 0);
+  s = come(s, "b", "green", 100, "done").state;
+  s = come(s, "c", "green", 200).state;
+  s = come(s, "a", "green", 300, "done").state;
+  assert.deepEqual(members(s, s.saying.entry), ["b", "a"], "the group, where it was, first");
+  assert.deepEqual(s.waiting.map((e) => e.id), ["c"]);
+  let t = drawn(come(EMPTY, "x", "red", 0).state, 0);
+  t = come(t, "r", "blue", 100, "review").state;
+  t = come(t, "p", "atlantis", 200, "plan").state;
+  t = come(t, "x", "green", 300, "done").state;
+  assert.deepEqual(t.saying.entry.many, ["r", "p", "x"]);
+}
+
 console.log("check-notices: ok");

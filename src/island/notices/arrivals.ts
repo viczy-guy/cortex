@@ -129,8 +129,9 @@ function line(state: Arrivals, entry: Entry, now: number): Arrivals {
   const waiting = state.waiting.filter((e) => e.id !== entry.id);
   const said = state.saying?.entry.id === entry.id ? null : state.saying;
   if (!said) {
-    const [first, ...after] = inLine([...waiting, entry]);
-    return { ...state, saying: { entry: first ?? entry, start: null, ms: after.length > 0 ? SAY_SHORT_MS : SAY_MS }, waiting: after };
+    // One waiting already keeps its place.
+    const placed = state.waiting.some((e) => e.id === entry.id) ? state.waiting.map((e) => (e.id === entry.id ? entry : e)) : [...waiting, entry];
+    return pick(state, inLine(placed), (e) => members(state, e));
   }
   if (urgent(entry.tone) && RANK[entry.tone] > RANK[said.entry.tone]) {
     const back = inLine([...(shownFor(said, now) < SAY_SHORT_MS ? [said.entry] : []), ...waiting]);
@@ -161,7 +162,11 @@ export function next(state: Arrivals, now: number, standing: (key: string) => bo
   const left = (entry: Entry): string[] => members(state, entry).filter(standing);
   const said = state.saying;
   if (said && now < ends(said) && left(said.entry).length > 0) return state;
-  const waiting = state.waiting.filter((entry) => left(entry).length > 0);
+  return pick(state, state.waiting.filter((entry) => left(entry).length > 0), left);
+}
+
+/** The first in line speaks, or, for three or more calm ones, "4 new notices"; `left` tells what each still says. */
+function pick(state: Arrivals, waiting: Entry[], left: (entry: Entry) => string[]): Arrivals {
   const [first, ...rest] = waiting;
   if (!first) return { ...state, saying: null, waiting: [] };
   if (!urgent(first.tone) && waiting.length >= MANY) {
