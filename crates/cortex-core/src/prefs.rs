@@ -48,6 +48,9 @@ pub struct Prefs {
     /// The mascot's size on the island (#254), one of [`MASCOT_SIZES`];
     /// `None` is small.
     pub mascot_size: Option<String>,
+    /// The open island's tabs in the order the user dragged them (#255),
+    /// each of [`ISLAND_TABS`] once; `None` is the factory order.
+    pub island_tabs: Option<Vec<String>>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -70,6 +73,21 @@ pub const MASCOT_SIZES: [&str; 3] = ["small", "medium", "large"];
 
 pub fn is_mascot_size(size: &str) -> bool {
     MASCOT_SIZES.contains(&size)
+}
+
+/// The open island's tabs, in the factory order (#255).
+pub const ISLAND_TABS: [&str; 5] = ["notices", "agents", "prs", "chats", "atlantis"];
+
+/// Each of [`ISLAND_TABS`] once: a tab cannot be hidden, nor shown twice.
+pub fn is_tab_order(order: &[&str]) -> bool {
+    order.len() == ISLAND_TABS.len() && ISLAND_TABS.iter().all(|tab| order.contains(tab))
+}
+
+/// The order kept: none for the factory one, so a later factory order
+/// reaches whoever never dragged a tab.
+pub fn kept_tab_order(order: &[&str]) -> Option<Vec<String>> {
+    (is_tab_order(order) && order != ISLAND_TABS)
+        .then(|| order.iter().map(|&tab| tab.to_owned()).collect())
 }
 
 /// English and Portuguese, for now (#154).
@@ -231,6 +249,10 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .as_str()
             .filter(|s| is_mascot_size(s))
             .map(str::to_owned),
+        island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
+            let order: Option<Vec<&str>> = tabs.iter().map(Value::as_str).collect();
+            kept_tab_order(&order?)
+        }),
         // A look too: a broken size is the size as it comes.
         island_size: match v["island_size"].as_array().map(Vec::as_slice) {
             Some([w, h]) => w
@@ -243,7 +265,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs})
         .to_string()
 }
 #[cfg(test)]
@@ -465,6 +487,34 @@ mod tests {
         let unknown = prefs_from_json(r#"{"version":1,"github":true,"mascot_size":"huge"}"#);
         assert_eq!(unknown.mascot_size, None);
         assert!(!is_mascot_size("Small"));
+    }
+
+    #[test]
+    fn a_dragged_tab_order_round_trips_and_a_broken_one_is_the_factory_one() {
+        let dragged = ["prs", "notices", "agents", "chats", "atlantis"];
+        let p = Prefs {
+            github: true,
+            island_tabs: kept_tab_order(&dragged),
+            ..Prefs::default()
+        };
+        assert_eq!(p.island_tabs.as_deref().map(<[String]>::len), Some(5));
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        for broken in [
+            r#"["prs","notices","agents","chats"]"#,
+            r#"["prs","prs","agents","chats","atlantis"]"#,
+            r#"["prs","notices","agents","chats","atlantis","reviews"]"#,
+            r#"["prs","notices","agents","chats",5]"#,
+            r#""prs""#,
+        ] {
+            let json = format!(r#"{{"version":1,"github":true,"island_tabs":{broken}}}"#);
+            assert_eq!(prefs_from_json(&json).island_tabs, None, "{broken}");
+        }
+        // The factory order is no choice: kept as none.
+        assert!(is_tab_order(&ISLAND_TABS));
+        assert_eq!(kept_tab_order(&ISLAND_TABS), None);
+        assert!(!is_tab_order(&[
+            "notices", "agents", "prs", "chats", "Atlantis"
+        ]));
     }
 
     #[test]

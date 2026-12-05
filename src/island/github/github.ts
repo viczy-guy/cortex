@@ -1,6 +1,7 @@
-import { button, el } from "../../shared/dom";
-import { fromRust, t } from "../../shared/i18n";
-import { api, type AccountStatus, type GithubSummary, type PullRequest } from "../../shared/ipc";
+import { el } from "../../shared/dom";
+import { t } from "../../shared/i18n";
+import type { AccountStatus, GithubSummary, PullRequest } from "../../shared/ipc";
+import type { Tone } from "../notch";
 
 type SummarizedAccount = AccountStatus & { summary: GithubSummary };
 
@@ -8,38 +9,39 @@ export function shownAccounts(accounts: AccountStatus[]): SummarizedAccount[] {
   return accounts.filter((account): account is SummarizedAccount => account.shown && account.summary !== null);
 }
 
-export function githubCard(accounts: SummarizedAccount[]): HTMLElement {
-  const card = el("div", "card github-card");
-  const head = el("div", "card-head");
-  head.append(el("span", "title", "GitHub"));
-  const [first, second] = accounts;
-  if (first && !second) head.append(el("span", "meta", first.login));
-  card.append(head);
-  const error = el("div", "note note-error");
-  function section(group: HTMLElement, title: string, pulls: PullRequest[], total: number, own: boolean): void {
-    if (pulls.length === 0 && total === 0) return;
-    group.append(el("div", "github-section", title));
-    for (const pr of pulls) {
-      const row = button("github-row", "", () => {
-        void api.openUrl(pr.url).catch((reason: unknown) => { error.textContent = fromRust(String(reason)); card.append(error); });
-      });
-      row.title = `${pr.repo}#${pr.number} ${pr.title}`;
-      row.append(el("span", `state-dot github-dot-${pr.checks}`), el("span", "github-repo", `${pr.repo}#${pr.number}`), el("span", "github-title", pr.title));
-      if (pr.draft) row.append(el("span", "github-tag", t("github.draft")));
-      if (own && (pr.review === "approved" || pr.review === "changes_requested")) row.append(el("span", "github-tag", pr.review === "approved" ? t("github.approved") : t("github.changes")));
-      group.append(row);
-    }
-    if (total > pulls.length) group.append(el("div", "github-more", t("github.more", total - pulls.length)));
-  }
+/** A pull request of yours in its state's words and color: what asks the most first. */
+function ownState(pr: PullRequest): { tone: Tone; say: string } {
+  if (pr.checks === "failing") return { tone: "red", say: t("prs.failing") };
+  if (pr.review === "changes_requested") return { tone: "amber", say: t("github.changes") };
+  if (pr.review === "approved") return { tone: "blue", say: t("github.approved") };
+  if (pr.draft) return { tone: "gray", say: t("github.draft") };
+  if (pr.checks === "pending") return { tone: "gray", say: t("prs.pending") };
+  return { tone: "gray", say: pr.checks === "passing" ? t("prs.passing") : "" };
+}
+
+export const ownTone = (pr: PullRequest): Tone => ownState(pr).tone;
+
+/** The PRs tab's "Your PRs" (#255): each in its state's color; a click opens it. */
+export function ownRows(accounts: SummarizedAccount[], open: (url: string) => void): HTMLElement {
+  const list = el("div", "rev-rows");
+  const several = accounts.length > 1;
+  let more = 0;
   for (const { login, summary } of accounts) {
-    const group = second ? el("div", "github-group") : card;
-    if (second) {
-      group.append(el("div", "github-account", login));
-      card.append(group);
+    for (const pr of summary.mine) {
+      const { tone, say } = ownState(pr);
+      const row = el("button", `rev-row own-row tone-${tone}`);
+      row.type = "button";
+      row.title = t("rows.open", `${pr.repo}#${pr.number} ${pr.title}`);
+      row.append(el("span", "rev-num", `#${pr.number}`), el("span", "rev-title", pr.title), el("span", say ? `pr-chip tone-${tone}` : "", say), el("span", "rev-sub rev-where", several ? `${pr.repo} · ${login}` : pr.repo));
+      row.addEventListener("click", (event) => {
+        event.stopPropagation();
+        open(pr.url);
+      });
+      list.append(row);
     }
-    section(group, t("github.reviewRequested"), summary.review_requests, summary.review_requests_total, false);
-    section(group, t("github.yours"), summary.mine, summary.mine_total, true);
-    if (summary.mine_total === 0 && summary.review_requests_total === 0 && summary.mine.length === 0 && summary.review_requests.length === 0) group.append(el("div", "github-more", t("github.nothing")));
+    more += Math.max(0, summary.mine_total - summary.mine.length);
   }
-  return card;
+  if (list.childElementCount === 0) list.append(el("p", "tab-none", t("github.nothing")));
+  if (more > 0) list.append(el("div", "github-more", t("github.more", more)));
+  return list;
 }

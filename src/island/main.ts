@@ -1,7 +1,7 @@
 /**
  * The island. Dumb by design: it draws the latest snapshot from Rust and
- * forwards clicks back. The only state kept here is view state (what is
- * expanded, which options are ticked, where the onboarding flow is).
+ * forwards clicks back. The only state kept here is view state (which tab
+ * is open, which options are ticked, where the onboarding flow is).
  */
 
 import { listen } from "@tauri-apps/api/event";
@@ -23,15 +23,18 @@ import {
   ISLAND_PREFS_EVENT,
   type IslandPosition,
   type IslandPrefs,
+  type IslandTab,
   MASCOT_SIZE,
   type MascotSize,
   OPENING_CLOSED_EVENT,
   OUTSIDE_CLICK_EVENT,
   type PendingApproval,
+  type Plan,
   type PullRequest,
   REQUEST_DONE_EVENT,
   REQUEST_REVIEW_EVENT,
   REQUEST_UNANSWERED_EVENT,
+  type RequestChat,
   type RequestMode,
   type RequestRecord,
   REQUESTS_EVENT,
@@ -47,18 +50,19 @@ import type { Mascot } from "../shared/mascots";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
 import { playSound } from "../shared/sounds";
-import { atlantisCard, atlantisSign, atlantisTabs, running, type Tab, tick } from "./atlantis/atlantis";
-import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
-import { approvalCard, pruneSelections, questionCard, sessionCard, stateLabel } from "./cards/cards";
-import { githubCard, shownAccounts } from "./github/github";
+import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
+import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
+import { agentRow, approvalCard, pruneSelections, questionCard, stateLabel } from "./cards/cards";
+import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { agentNotice, awayLine, githubNotice, noticeRows, sayLine, type ViewNotice } from "./notices/notices";
 import { type Onboarding, onboardingCard } from "./onboarding";
-import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows } from "./github/reviews";
+import { isReview, reviewBatch, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
 import { chatOf, chatRows, doneNotice, fixText, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
+import { fullOrder, keyedTab, openingView, placed, TAB_PANEL, tabDragging, tabEmpty, tabId, type TabInfo, tabStrip, type TabView } from "./tabs/tabs";
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
 const OPEN_SIZE: [number, number] = [460, 440];
@@ -80,7 +84,6 @@ const SAY_MS = 5000;
 const root = document.getElementById("island")!;
 
 let snapshot: Snapshot = { sessions: [], approvals: [] };
-let expanded = false;
 let github: GithubStatus | null = null;
 let updates: UpdateStatus | null = null;
 let updatesError: string | null = null;
@@ -92,8 +95,6 @@ let draggable = true;
 let cutout: IslandCutout | null = null;
 let sound = true;
 let soundReady = false;
-/** True when the panel was opened by an approval, not by the user. */
-let autoExpanded = false;
 /** `null` until Rust answers; the "Connect" chip shows only on a definite `false`. */
 let hooksInstalled: boolean | null = null;
 let onboarding: Onboarding = { phase: "closed" };
@@ -158,8 +159,19 @@ let awayDrawn = false;
 let pinned = false;
 /** The island was pinned by the box or the fan: closed (Esc, ×, a pick sent), it unpins. */
 let pinnedByBox = false;
-/** The list's tab, once Atlantis has something to show; `null` until the user picks one. */
-let tab: Tab | null = null;
+/** The open island's tab, and whether its list is open (#255); `null` while folded. */
+let view: TabView | null = null;
+/** Opened by the user (the pointer, a click), not by a card alone: its tab was worked out then. */
+let userOpen = false;
+/** The tab picked last, and when: the island opens on it for ten minutes (#255). */
+let picked: { tab: IslandTab; at: number } | null = null;
+/** The notices whose phrase was on screen as the island opened: lit in Notices, and scrolled to once. */
+let lit = new Set<string>();
+let scrollToLit = false;
+/** The tabs in the user's order (#255): Settings → Island, or a drag on the island. */
+let tabOrder: IslandTab[] = fullOrder([]);
+/** Atlantis was seen on a pull request: its tab stays while Ferlo runs. */
+let atlantisSeen = false;
 /** The Atlantis card open: its pull request's URL; "" once the user closed it. */
 let focus: string | null = null;
 /** The card just picked comes into view once drawn. */
@@ -417,12 +429,20 @@ function openReviews(notice: ViewNotice): void {
   }
   stopSaying();
   setPinned(true);
-  if (snapshot.approvals.length === 0) {
-    expanded = false;
-    autoExpanded = false;
-  }
-  tab = "reviews";
+  showTab("prs");
+}
+
+/** The island open on a tab, its list open: a phrase clicked, a sign, a request sent (#255). */
+function showTab(tab: IslandTab): void {
+  view = { tab, list: true };
+  userOpen = true;
   render();
+}
+
+/** A tab clicked, or reached with ← →: its list opens, and the island opens on it for ten minutes. */
+function pickTab(tab: IslandTab): void {
+  picked = { tab, at: Date.now() };
+  showTab(tab);
 }
 
 /**
@@ -459,6 +479,9 @@ function ringSummary(): void {
 function seeAll(): void {
   awaySummary.clear();
   summaryOwed = false;
+  // What came while away is in Notices (#255).
+  view = { tab: "notices", list: true };
+  userOpen = true;
   if (hovered) render();
   else setHovered(true);
 }
@@ -494,10 +517,13 @@ function clearAll(): void {
 function setPinned(on: boolean): void {
   if (pinned === on) return;
   pinned = on;
+  // A click's keys go with the pin; the box, the fan or a name being edited keep theirs.
+  if (!on) holdKeys("click", false);
   // Unpinned in Rust, an outside click would never come: fold on hover out instead.
   void api.islandPin(on).catch(() => {
     if (!on || !pinned) return;
     pinned = false;
+    holdKeys("click", false);
     if (isHidden()) render();
   });
 }
@@ -505,15 +531,9 @@ function setPinned(on: boolean): void {
 /** The Atlantis tab on a pull request's card, open until a click outside (#173). */
 function openAtlantis(url: string | null): void {
   setPinned(true);
-  // Out of the session cards; a waiting card still comes first.
-  if (snapshot.approvals.length === 0) {
-    expanded = false;
-    autoExpanded = false;
-  }
-  tab = "atlantis";
   focus = url;
   scrollToFocus = true;
-  render();
+  showTab("atlantis");
 }
 
 /** A click on an Atlantis notice: that one goes, and its pull request's card opens (#173); without a card, GitHub. */
@@ -577,11 +597,8 @@ function actOn(notice: ViewNotice): void {
   if (saying?.key === notice.key) stopSaying();
   if (requestNotices.delete(notice.key)) {
     requestOpen = notice.key.replace(/^request(-wait|-review)?:/, "");
-    tab = "requests";
-    expanded = false;
-    autoExpanded = false;
     setPinned(true);
-    render();
+    showTab("chats");
     return;
   }
   if (notice.url) {
@@ -675,8 +692,8 @@ function listenForDrags(): void {
     swallowClick = false;
     press = null;
     // Anywhere but a card and the list's scroll bar: hovered, the island is open by the time it is pressed.
-    // Nor the box, a conversation or an explanation: pressed there, it selects text.
-    const grip = event.target instanceof Element && !event.target.matches(".panel") && !event.target.closest(".card, .ask, .req-body, .explain, textarea, input");
+    // Nor the box, a conversation or an explanation: pressed there, it selects text. A tab holds its own drag (#255).
+    const grip = event.target instanceof Element && !event.target.matches(".panel") && !event.target.closest(".card, .ask, .req-body, .explain, .tabs, textarea, input");
     const busy = cardInView() || onboarding.phase !== "closed" || askingUpdates(updates);
     if (event.button !== 0 || !grip || busy || !draggable) return;
     press = { x: event.screenX, y: event.screenY, id: event.pointerId, dragging: false };
@@ -701,8 +718,6 @@ function listenForDrags(): void {
       window.clearTimeout(hideTimer);
       hideTimer = undefined;
       hovered = false;
-      expanded = false;
-      autoExpanded = false;
       render();
     }
     dragFrame ??= requestAnimationFrame(() => {
@@ -872,6 +887,8 @@ function reveal(): void {
 function render(): void {
   // A character being composed in the box: the island is drawn once it is done.
   if (askComposing()) return;
+  // A tab being dragged: the island is drawn once it is dropped (#255).
+  if (tabDragging()) return;
   if (pinnedByBox && !askOpen() && !fanOpen()) {
     pinnedByBox = false;
     setPinned(false);
@@ -888,10 +905,10 @@ function render(): void {
   atlantisRuns = atlantisNow.filter((w) => running(w.pull.plan)).length;
 
   if (isHidden()) {
-    expanded = false;
-    autoExpanded = false;
-    // A list opened again starts on its notices and its first card (#173).
-    tab = null;
+    // Opened again, the island works its tab out anew (#255), on its first card (#173).
+    view = null;
+    userOpen = false;
+    lit = new Set();
     for (const key of reviewsSeen) arrived.delete(key);
     reviewsSeen.clear();
     focus = null;
@@ -998,6 +1015,7 @@ function render(): void {
       }
       acknowledge();
       setHovered(true);
+      pinByClick();
     });
     folded = key;
     root.replaceChildren(top);
@@ -1013,21 +1031,24 @@ function render(): void {
   folded = null;
   // Open, the island shows who works in its bar: no light round it, no reading.
   setReading(false);
-  // Open over the review phrase, the list shows the Reviews tab, the new ones on top (#179).
-  if (saying && (saying.batch || isReview(saying)) && tab === null) tab = "reviews";
+  const tabs = tabsNow();
+  // Opened by the user (#255): on the phrase's notice, lit; else on a tab with red
+  // or amber; else on the tab picked last. Opened by a card alone, its tabs wait closed.
+  if (hovered || pinned) {
+    if (!userOpen) {
+      userOpen = true;
+      lit = new Set(saying ? (saying.batch ?? [saying.key]) : []);
+      scrollToLit = lit.size > 0;
+      view = openingView(tabs.order, tabs.info, saying !== null, picked, Date.now());
+    }
+  } else {
+    userOpen = false;
+    view = { tab: view?.tab ?? "notices", list: false };
+  }
+  // Its tab gone (GitHub turned off, say): Notices, always there.
+  if (view && !tabs.order.includes(view.tab)) view = { ...view, tab: "notices" };
   // Open, the list shows every notice: no phrase on top of it.
   stopSaying();
-
-  const hasCards = snapshot.approvals.length > 0;
-  // A card demands eyes: open the panel, and fold it back once the card is
-  // gone — unless the user opened it themselves.
-  if (hasCards && !expanded) {
-    expanded = true;
-    autoExpanded = true;
-  } else if (!hasCards && autoExpanded) {
-    expanded = false;
-    autoExpanded = false;
-  }
 
   // A redraw (any agent event) must not scroll the user back to the top.
   const scrolled = new Map<string, number>();
@@ -1038,7 +1059,7 @@ function render(): void {
     closeFan();
     setPinned(false);
   }
-  const panel = panelContent();
+  const panel = panelContent(tabs);
   // Out of the fan, the box opens without easing from the fan's window.
   const before = fanFit ? undefined : sizeBefore();
   setClass(panel.length > 0);
@@ -1060,7 +1081,7 @@ function render(): void {
       if (chips.length > 0) {
         const top = el("div", "chip-row");
         top.append(...chips);
-        body.append(onClick(top, false));
+        body.append(onClick(top));
       }
       if (list) body.append(list);
       row.append(body);
@@ -1076,6 +1097,11 @@ function render(): void {
     const top = scrolled.get(n.dataset.scroll ?? "");
     if (top) n.scrollTop = top;
   });
+  // The notice whose phrase was on screen comes into view (#255).
+  if (scrollToLit) {
+    scrollToLit = false;
+    root.querySelector(".notice-row--lit")?.scrollIntoView({ block: "nearest" });
+  }
   // A card just picked (the sign, a notice) comes into view.
   if (scrollToFocus) {
     scrollToFocus = false;
@@ -1199,10 +1225,11 @@ function setHovered(inside: boolean): void {
   }, HIDE_DELAY_MS);
 }
 
-function toggle(): void {
-  expanded = !expanded;
-  autoExpanded = false;
-  render();
+/** A click on the island keeps it open until a click outside, and takes the keys for ← → (#255); the box or the fan, open, keep the pin theirs. */
+function pinByClick(): void {
+  if (folded !== null || askOpen() || fanOpen()) return;
+  setPinned(true);
+  holdKeys("click", true);
 }
 
 /** The mascot's size on the island (#254); true when it changed. */
@@ -1260,12 +1287,12 @@ function bar(): HTMLElement {
   const firstTags = tags.slice(0, 2);
   if (cutout) splitAtCamera(node, [center, ...firstTags], right);
   else node.append(...firstTags, center, ...right);
-  if (!cutout || chips.length === 0) return onClick(node, sessions.length > 0);
+  if (!cutout || chips.length === 0) return onClick(node);
   const wrap = el("div");
   const below = el("div", "chip-row");
   below.append(...chips);
   wrap.append(node, below);
-  return onClick(wrap, sessions.length > 0);
+  return onClick(wrap);
 }
 
 /**
@@ -1287,7 +1314,7 @@ function spine(): HTMLElement {
   for (const session of sessions.slice(0, MAX_TAGS)) node.append(agentTag(session, toneOf(session), sessionLabel(session)));
   if (sessions.length > MAX_TAGS) node.append(el("span", "more", `+${sessions.length - MAX_TAGS}`));
   node.append(settingsButton());
-  return onClick(node, sessions.length > 0);
+  return onClick(node);
 }
 
 /** The update chip, and "Connect" while no agent can reach the island. */
@@ -1301,7 +1328,7 @@ function barChips(sessions: number): HTMLElement[] {
 
 function prButton(): HTMLElement[] {
   if (!github?.enabled || shownAccounts(github.accounts).length === 0) return [];
-  const pr = button("btn-pr", "", toggle);
+  const pr = button("btn-pr", "", () => pickTab("prs"));
   const count = prCount(prTotals());
   // Its name would be the bare number otherwise.
   pr.setAttribute("aria-label", count.title);
@@ -1311,10 +1338,10 @@ function prButton(): HTMLElement[] {
 
 /**
  * Any click on the bar is a click on the island: it clears the colors, even
- * on a button (seen while capturing, before the button stops it). A click
- * beside the buttons opens or closes the session cards.
+ * on a button (seen while capturing, before the button stops it). It keeps
+ * the island open, as a click anywhere in it does (#255).
  */
-function onClick(top: HTMLElement, toggles: boolean): HTMLElement {
+function onClick(top: HTMLElement): HTMLElement {
   top.addEventListener("click", (event) => {
     // The Atlantis sign opens its tab and clears nothing (#173).
     if (event.target instanceof Element && event.target.closest(".atl-sign")) return;
@@ -1323,7 +1350,6 @@ function onClick(top: HTMLElement, toggles: boolean): HTMLElement {
     // A button stops the click and may not redraw: the cleared colors still must.
     queueMicrotask(render);
   }, { capture: true });
-  top.addEventListener("click", () => (toggles ? toggle() : render()));
   return top;
 }
 
@@ -1366,7 +1392,7 @@ function nextUp(rest: PendingApproval[]): HTMLElement {
   return node;
 }
 
-function panelContent(): HTMLElement[] {
+function panelContent(tabs: Tabs): HTMLElement[] {
   if (onboarding.phase !== "closed") {
     return [
       onboardingCard(onboarding, {
@@ -1384,94 +1410,161 @@ function panelContent(): HTMLElement[] {
     const folders = [...new Set(snapshot.sessions.map((s) => s.cwd).filter((c): c is string => Boolean(c)))];
     return [...question, ...cardsInView(), askBox(requestsView(), folders)];
   }
-  if (!expanded) {
-    // Hovering, or opened by a click (#173), lists what is standing, the most
-    // urgent first (#131); with Atlantis to follow, in two tabs.
-    const listing = (hovered || pinned) && snapshot.approvals.length === 0;
-    const notices = listing ? activeNotices() : [];
-    const cards = listing ? atlantisCards() : [];
-    const reviews = listing ? reviewsNow() : { rows: [], more: 0 };
-    const reviewCount = reviews.rows.length + reviews.more;
-    const chats = listing ? (requestsView()?.chats ?? []) : [];
-    if (notices.length + cards.length + reviewCount + chats.length === 0) return question;
-    const rows = noticeRows(notices, { act: actOn, clearAll, plan: goToCard });
-    if (cards.length + reviewCount + chats.length === 0) return [...question, rows];
-    const has = (id: Tab): boolean =>
-      id === "reviews" ? reviewCount > 0 : id === "atlantis" ? cards.length > 0 : id === "requests" ? chats.length > 0 : true;
-    const shown: Tab = tab && has(tab) ? tab : notices.length > 0 ? "notices" : reviewCount > 0 ? "reviews" : chats.length > 0 ? "requests" : "atlantis";
-    const runs = cards.filter((w) => running(w.pull.plan)).length;
-    const going = chats.filter((c) => c.busy).length;
-    const counts = {
-      notices: notices.length,
-      reviews: reviewCount > 0 ? reviewCount : null,
-      runs: cards.length > 0 ? runs : null,
-      requests: chats.length > 0 ? going : null,
-    };
-    const tabs = atlantisTabs(shown, counts, (picked) => {
-      tab = picked;
-      render();
-    });
-    if (shown === "notices") return [...question, tabs, notices.length > 0 ? rows : el("div", "atl-empty", t("atl.empty"))];
-    if (shown === "reviews") {
-      for (const row of reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
-      return [...question, tabs, reviewRows(reviews.rows, reviews.more, openReview)];
-    }
-    if (shown === "requests") {
-      const open = requestOpen ? (chatOf(requestOpen)?.id ?? null) : null;
-      return [...question, tabs, chatRows(chats, open, chatsAll, {
-        toggle: (id) => {
-          requestOpen = open === id ? null : id;
-          render();
-        },
-        stop: (id) => void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ }),
-        reply: (chat) => {
-          const latest = chat.records.at(-1);
-          const record = latest ? requestById(latest) : undefined;
-          if (record) replyTo(record);
-        },
-        rename: (chat) => {
-          // Typing a name keeps the island open, as the box does, until it ends.
-          const pinnedBefore = pinned;
-          setPinned(true);
-          startRename(chat, () => {
-            if (!pinnedBefore && !askOpen()) setPinned(false);
-          });
-        },
-        earlier: (id) => {
-          chatsAll.add(id);
-          render();
-        },
-        fix: (record) => replyTo(record, fixText(record)),
-        // The plan goes on in the mode that asks before each action (#219).
-        runPlan: (record) => replyTo(record, t("req.runPlan.text"), "manual"),
-        dismiss: (id) => {
-          requestNotices.delete(`request-review:${id}`);
-          void api.requestsDismissReview(id).catch(() => { /* It stays: a later click tries again. */ });
-        },
-      })];
-    }
-    // A pick that left the list falls back to the first card; "" keeps them all closed.
-    const open = focus === "" ? null : cards.some((w) => w.pull.url === focus) ? focus : (cards[0]?.pull.url ?? null);
-    const list = el("div", "atl-cards");
-    const actions = {
-      open: openLink,
-      toggle: (url: string) => {
-        focus = url === open ? "" : url;
-        render();
-      },
-      redraw: render,
-    };
-    for (const watched of cards) list.append(atlantisCard(watched, watched.pull.url === open, actions));
-    return [...question, tabs, list];
-  }
-
-  const accounts = github?.enabled ? shownAccounts(github.accounts) : [];
-  const sessions = snapshot.sessions.map((session) => {
-    const card = sessionCard(session);
-    card.addEventListener("click", () => acknowledgeSession(session));
-    return card;
+  // The tabs (#255), under the cards: on the user's hover or click; a card alone shows them closed.
+  if (!(hovered || pinned) && snapshot.approvals.length === 0) return question;
+  const shown = view ?? { tab: "notices", list: false };
+  const strip = tabStrip({
+    order: tabs.order,
+    info: tabs.info,
+    view: shown,
+    narrow: standing(),
+    pick: pickTab,
+    moved: (order) => {
+      tabOrder = placed(tabOrder, order);
+      void api.islandSetTabs(tabOrder).catch(() => { /* Unsaved: the order shown comes back next launch. */ });
+    },
+    // The drag goes on with the pointer out of the island: it stays open.
+    held: () => setPinned(true),
+    // Drawn again: the strip's order is the new one, and what came meanwhile shows.
+    dropped: render,
   });
-  return [...question, ...cardsInView(), ...sessions, ...(accounts.length > 0 ? [githubCard(accounts)] : [])];
+  return [...question, ...cardsInView(), strip, ...(shown.list && tabs.order.includes(shown.tab) ? [tabList(shown.tab, tabs)] : [])];
+}
+
+/** What each tab holds now, and the tabs there (#255): worked out once per drawing. */
+interface Tabs {
+  order: IslandTab[];
+  info: Map<IslandTab, TabInfo>;
+  notices: ViewNotice[];
+  reviews: { rows: ReviewRow[]; more: number };
+  accounts: ReturnType<typeof shownAccounts>;
+  chats: RequestChat[];
+  cards: Watched[];
+}
+
+/** An Atlantis run's color, as its notices': red when something goes or fails, its turquoise while it plans or applies (#173). */
+function planTone(plan: Plan | null): Tone {
+  if (!plan || plan.stage === "locked") return "gray";
+  if (plan.stage === "plan_failed" || plan.stage === "apply_failed" || (plan.stage === "planned" && plan.destroy > 0)) return "red";
+  return "atlantis";
+}
+
+function tabsNow(): Tabs {
+  const accounts = github?.enabled ? shownAccounts(github.accounts) : [];
+  const notices = activeNotices();
+  const reviews = reviewsNow();
+  const requests = requestsView();
+  const chats = requests?.chats ?? [];
+  const cards = atlantisCards();
+  if (cards.length > 0) atlantisSeen = true;
+  const mine = accounts.flatMap((account) => account.summary.mine);
+  const mineCount = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
+  const fresh = reviews.rows.filter((row) => row.fresh).map((): Tone => "blue");
+  const info = new Map<IslandTab, TabInfo>([
+    ["notices", { count: notices.length, tone: topTone(notices.map((n) => n.tone)) }],
+    ["agents", { count: snapshot.sessions.length, tone: topTone(snapshot.sessions.map(toneOf)) }],
+    ["prs", { count: reviews.rows.length + reviews.more + mineCount, tone: topTone([...fresh, ...mine.map(ownTone)]) }],
+    ["chats", { count: chats.length, tone: "gray" }],
+    ["atlantis", { count: cards.length, tone: topTone(cards.map((w) => planTone(w.pull.plan))) }],
+  ]);
+  // Only the tab of what is not used is left out: no GitHub, no Atlantis, no box.
+  const there: Record<IslandTab, boolean> = {
+    notices: true,
+    agents: true,
+    prs: accounts.length > 0,
+    chats: chats.length > 0 || (requests?.agents.some((agent) => agent.path !== null) ?? false),
+    atlantis: atlantisSeen,
+  };
+  return { order: tabOrder.filter((tab) => there[tab]), info, notices, reviews, accounts, chats, cards };
+}
+
+/** The list of the tab shown (#255); an empty one shows the mascot asleep. */
+function tabList(tab: IslandTab, tabs: Tabs): HTMLElement {
+  const list = el("div", "tab-list");
+  list.id = TAB_PANEL;
+  list.setAttribute("role", "tabpanel");
+  list.setAttribute("aria-labelledby", tabId(tab));
+  list.append(...tabItems(tab, tabs));
+  return list;
+}
+
+function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
+  if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
+  switch (tab) {
+    case "notices":
+      return [noticeRows(tabs.notices, { act: actOn, clearAll, plan: goToCard }, lit)];
+    case "agents":
+      return byUrgency(snapshot.sessions, toneOf).map((session) => {
+        const tone = toneOf(session);
+        const ago = waited(new Date(session.last_event_ms).toISOString());
+        return agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
+      });
+    case "prs":
+      for (const row of tabs.reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
+      return [
+        el("div", "tab-section", t("prs.review")),
+        reviewRows(tabs.reviews.rows, tabs.reviews.more, openReview),
+        el("div", "tab-section", t("prs.mine")),
+        ownRows(tabs.accounts, openLink),
+      ];
+    case "chats":
+      return [chatList(tabs.chats)];
+    case "atlantis":
+      return [atlantisList(tabs.cards)];
+  }
+}
+
+/** The Conversations tab (#225): the open one shows its requests. */
+function chatList(chats: RequestChat[]): HTMLElement {
+  const open = requestOpen ? (chatOf(requestOpen)?.id ?? null) : null;
+  return chatRows(chats, open, chatsAll, {
+    toggle: (id) => {
+      requestOpen = open === id ? null : id;
+      render();
+    },
+    stop: (id) => void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ }),
+    reply: (chat) => {
+      const latest = chat.records.at(-1);
+      const record = latest ? requestById(latest) : undefined;
+      if (record) replyTo(record);
+    },
+    rename: (chat) => {
+      // Typing a name keeps the island open, as the box does, until it ends.
+      const pinnedBefore = pinned;
+      setPinned(true);
+      startRename(chat, () => {
+        if (!pinnedBefore && !askOpen()) setPinned(false);
+      });
+    },
+    earlier: (id) => {
+      chatsAll.add(id);
+      render();
+    },
+    fix: (record) => replyTo(record, fixText(record)),
+    // The plan goes on in the mode that asks before each action (#219).
+    runPlan: (record) => replyTo(record, t("req.runPlan.text"), "manual"),
+    dismiss: (id) => {
+      requestNotices.delete(`request-review:${id}`);
+      void api.requestsDismissReview(id).catch(() => { /* It stays: a later click tries again. */ });
+    },
+  });
+}
+
+/** The Atlantis tab (#173): a card per pull request, one open. */
+function atlantisList(cards: Watched[]): HTMLElement {
+  // A pick that left the list falls back to the first card; "" keeps them all closed.
+  const open = focus === "" ? null : cards.some((w) => w.pull.url === focus) ? focus : (cards[0]?.pull.url ?? null);
+  const list = el("div", "atl-cards");
+  const actions = {
+    open: openLink,
+    toggle: (url: string) => {
+      focus = url === open ? "" : url;
+      render();
+    },
+    redraw: render,
+  };
+  for (const watched of cards) list.append(atlantisCard(watched, watched.pull.url === open, actions));
+  return list;
 }
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1755,7 +1848,9 @@ async function start(): Promise<void> {
       if (saying) saying = saying.again();
     }
     const resized = setMascotSize(payload.mascot_size);
-    if (!relabel && !resized && mascot === payload.mascot && position === payload.position) return;
+    const reordered = payload.tabs.join() !== tabOrder.join();
+    tabOrder = fullOrder(payload.tabs);
+    if (!relabel && !resized && !reordered && mascot === payload.mascot && position === payload.position) return;
     draggable = payload.drags;
     mascot = payload.mascot;
     // The camera is only on top; Rust's word on it comes apart from this one.
@@ -1774,14 +1869,43 @@ async function start(): Promise<void> {
   await listen(OUTSIDE_CLICK_EVENT, foldAway);
   // Windows / Linux: the island only learns of an outside click if it had focus.
   window.addEventListener("blur", foldAway);
-  // Esc puts the fan away (#86).
+  // Esc puts the fan away (#86), and folds an island a click kept open (#255); the box has its own.
+  // In an island a click keeps open, ← → go through its tabs (#255): with the focus on no
+  // control (a click focuses none on macOS), or on a tab, whose strip handles them itself.
   document.addEventListener("keydown", (event) => {
-    if (!fanOpen() || event.key !== "Escape" || event.isComposing) return;
+    if (event.defaultPrevented) return;
+    const loose = event.target === document.body || event.target === document.documentElement;
+    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !askOpen() && !fanOpen()) {
+      const strip = root.querySelector<HTMLElement>(".tabs");
+      const tab = strip ? keyedTab(strip, view.tab, event.key) : null;
+      if (tab) {
+        event.preventDefault();
+        pickTab(tab);
+      }
+      return;
+    }
+    if (event.key !== "Escape" || event.isComposing) return;
+    if (fanOpen()) {
+      event.preventDefault();
+      closeFan();
+      setPinned(false);
+      render();
+      return;
+    }
+    // A field's Esc is its own (a question's free answer).
+    if (!pinned || askOpen() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
     event.preventDefault();
-    closeFan();
     setPinned(false);
+    hovered = false;
     render();
   });
+  // A click that moves about the island (its background, a tab, the PRs button, a conversation
+  // opened, its older messages) keeps it open until a click outside (#255); one that does
+  // something (an answer, a link, the mascot's box) leaves it as it was, and the keyboard where it is.
+  root.addEventListener("click", (event) => {
+    const control = event.target instanceof Element ? event.target.closest("button, a, input, textarea, select, [role=button], .mascot, .brand-dot") : null;
+    if (!control || control.matches(".tab, .btn-pr, .req-head, .chat-earlier")) pinByClick();
+  }, { capture: true });
   // A click beside the fan, in the window it widened (#86): the fan goes.
   document.body.addEventListener("click", (event) => {
     if (!fanOpen() || !(event.target instanceof Element) || !event.target.isConnected) return;
@@ -1799,9 +1923,8 @@ async function start(): Promise<void> {
     // Sent: the island stays open on the request, until a click elsewhere.
     pinnedByBox = false;
     requestOpen = id;
-    tab = "requests";
-    expanded = false;
-    autoExpanded = false;
+    view = { tab: "chats", list: true };
+    userOpen = true;
   });
   await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
     setRequestsView(payload);
@@ -1839,7 +1962,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, sound, position, drags: draggable } = value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

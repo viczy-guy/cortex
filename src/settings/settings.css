@@ -164,6 +164,12 @@ span.m-host { cursor: default; }
 .isl-camera i { width: 7px; height: 7px; border-radius: 50%; background: var(--lens); }
 .isl-strip-note { position: absolute; top: 34px; left: 12px; color: var(--menu-text); font-size: var(--text-xs); }
 .isl-size-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+/* The island's tabs in order (#255): a number, the name, and the arrows. */
+.isl-tabs { margin: 0; padding: 0; list-style: none; }
+.isl-tab { gap: 10px; min-height: 44px; padding-block: 4px; }
+.isl-tab .row-title { flex: 1; }
+.isl-tab-n { width: 16px; flex: none; color: var(--text-3); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: center; }
+.isl-tab-move { justify-content: center; width: 30px; padding: 4px 0; font-size: var(--text-md); }
 .isl-size-value { color: var(--text-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 
 /* ---- Personalization: the gallery, and the closed island in each preview ------- */

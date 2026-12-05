@@ -10,6 +10,7 @@
     "allow-island-fit",
     "allow-island-drag",
     "allow-island-set-size",
+    "allow-island-set-tabs",
     "allow-island-pin",
     "allow-island-gaze-origin",
     "allow-island-cutout",

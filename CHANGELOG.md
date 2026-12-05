@@ -26,6 +26,13 @@ follows [Semantic Versioning](https://semver.org).
   sits, the mascots, how the island shows who works); an Overview with the
   steps left and a tile per subject; **Saved** after each change; and a
   light look when the system is light (#244).
+- **The open island has the same tabs always:** Notices, Agents, PRs,
+  Conversations and Atlantis, each with its count in the color of its most
+  urgent; an empty one is dimmed and shows the mascot asleep. It opens on
+  what needs you, a click keeps it open, and ← → go through the tabs. Drag
+  a tab to move it, on the island or in Settings → Island. **Agents** takes
+  the place of the view a click opened; **PRs** that of Reviews, with your
+  own pull requests under the ones waiting for your review (#255).
 
 ### Fixed
 

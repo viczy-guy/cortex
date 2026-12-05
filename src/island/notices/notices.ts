@@ -133,14 +133,15 @@ export interface RowActions {
  * One row per notice, the most urgent first; a click acts on that one only,
  * or opens its pull request's Atlantis card (#173). With two or more, "Clear
  * all" on top: in sight on a long list, and never sliding under the pointer
- * as rows go.
+ * as rows go. The ones whose phrase was on screen as the island opened are
+ * lit (#255).
  */
-export function noticeRows(notices: ViewNotice[], actions: RowActions): HTMLElement {
+export function noticeRows(notices: ViewNotice[], actions: RowActions, lit: ReadonlySet<string> = new Set()): HTMLElement {
   const list = el("div", "notice-rows");
   if (notices.length > 1) list.append(button("btn-neutral btn-clear", t("rows.clearAll"), actions.clearAll));
   for (const notice of notices) {
     // Ringed in its color, wherever the island is (#179).
-    const row = el("button", `notice-row tone-${notice.tone}`);
+    const row = el("button", `notice-row tone-${notice.tone}${lit.has(notice.key) ? " notice-row--lit" : ""}`);
     row.type = "button";
     row.dataset.key = notice.key;
     const plan = notice.plan;

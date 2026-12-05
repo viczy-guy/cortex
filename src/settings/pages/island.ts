@@ -1,12 +1,12 @@
 /**
  * Settings → Island: the lively mascot (#145), its size on the island
- * (#254), where the island sits (#184) and on which screen. Each choice
- * shows what changes.
+ * (#254), where the island sits (#184), on which screen, and the order of
+ * its tabs (#255). Each choice shows what changes.
  */
 
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
-import { api, type IslandPosition, type IslandScreen, MASCOT_SIZE, MASCOT_SIZES, type MascotSize } from "../../shared/ipc";
+import { api, type IslandPosition, type IslandScreen, ISLAND_TABS, type IslandTab, MASCOT_SIZE, MASCOT_SIZES, type MascotSize } from "../../shared/ipc";
 import { choices, errorLine, group, type Picker, pageTitle, row, section, sectionFoot, segmented, setText, stackRow, switchRow } from "../../shared/ui/kit";
 import { momentMascot, resize } from "../mascot";
 import { apply, changed, S } from "../state";
@@ -85,7 +85,57 @@ export function islandPage(page: HTMLElement): void {
   const screenSection = section(t("island.screen"));
   screenSection.append(group(screenRow.root, screensUnread, screenError));
 
-  content.append(sizeSection, positionSection, screenSection);
+  // The tabs' order (#255): the island's own list, moved with the arrows here or by a drag on the island.
+  const tabsError = errorLine();
+  const tabRows = el("ol", "isl-tabs");
+  tabRows.setAttribute("aria-label", t("island.tabs"));
+  let order: IslandTab[] = [...ISLAND_TABS];
+  const setOrder = (next: IslandTab[]): void => {
+    order = next;
+    drawTabs();
+    void apply(() => api.islandSetTabs(next), tabsError, draw);
+  };
+  const reset = button("btn-ghost", t("island.tabsReset"), () => {
+    // Disabled once done: the keyboard's focus goes on to the list.
+    const had = document.activeElement === reset;
+    setOrder([...ISLAND_TABS]);
+    if (had) tabRows.querySelector<HTMLButtonElement>(".isl-tab-move:not(:disabled)")?.focus();
+  });
+  const move = (tab: IslandTab, by: -1 | 1): void => {
+    const from = order.indexOf(tab);
+    const to = from + by;
+    if (from < 0 || to < 0 || to >= order.length) return;
+    const next = [...order];
+    [next[from], next[to]] = [next[to]!, next[from]!];
+    setOrder(next);
+  };
+  const drawTabs = (): void => {
+    // Moved, a row is drawn anew: the focus goes back to its arrow, or to the other one at an end.
+    const had = document.activeElement instanceof HTMLElement && tabRows.contains(document.activeElement) ? document.activeElement.dataset.focus : undefined;
+    tabRows.replaceChildren(...order.map((tab, i) => {
+      const name = t(`tabs.${tab}`);
+      const up = button("btn-ghost isl-tab-move", "↑", () => move(tab, -1));
+      const down = button("btn-ghost isl-tab-move", "↓", () => move(tab, 1));
+      up.setAttribute("aria-label", t("island.tabUp", name));
+      down.setAttribute("aria-label", t("island.tabDown", name));
+      up.dataset.focus = `${tab}-up`;
+      down.dataset.focus = `${tab}-down`;
+      up.disabled = i === 0;
+      down.disabled = i === order.length - 1;
+      const line = el("li", "row isl-tab");
+      line.append(el("span", "isl-tab-n", String(i + 1)), el("span", "row-title", name), up, down);
+      return line;
+    }));
+    reset.disabled = order.join() === ISLAND_TABS.join();
+    if (!had) return;
+    const again = tabRows.querySelector<HTMLButtonElement>(`[data-focus="${had}"]`);
+    (again && !again.disabled ? again : again?.parentElement?.querySelector<HTMLButtonElement>(".isl-tab-move:not(:disabled)"))?.focus();
+  };
+  drawTabs();
+  const tabsSection = section(t("island.tabs"), reset);
+  tabsSection.append(group(tabRows, tabsError), sectionFoot(t("island.tabsNote")));
+
+  content.append(sizeSection, positionSection, screenSection, tabsSection);
   page.append(pageTitle(t("nav.island"), t("page.island")), loadError, content);
 
   draw = () => {
@@ -97,6 +147,10 @@ export function islandPage(page: HTMLElement): void {
     sizes.set(prefs.mascot_size);
     showSize(prefs.mascot_size);
     positions.set(prefs.position);
+    if (prefs.tabs.join() !== order.join()) {
+      order = [...prefs.tabs];
+      drawTabs();
+    }
     dragged.hidden = !prefs.drags;
     center.disabled = prefs.offset === null;
     const options: [string | null, string][] = [[null, t("island.mainScreen")]];
