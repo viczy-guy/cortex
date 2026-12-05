@@ -8,9 +8,10 @@ use cortex_core::{
         CLI_URL, DEVICE_URL, MAX_ACCOUNTS, POLL_SECS, POLL_SLOW_SECS, QUERY,
     },
     notices::{
-        known_from_json, known_to_json, notices, notifications_path, parse_failed_runs,
-        parse_plans, plan_query, remember, split_poll_interval, watched, FailedRun, Known, LastRun,
-        PlanCache, MAX_KNOWN_BYTES,
+        is_notice_switch, keep_switched_on, known_from_json, known_to_json, notices,
+        notifications_path, parse_failed_runs, parse_marks, parse_plans, parse_quote, plan_query,
+        read_answer, remember, review_path, watched, FailedRun, Known, LastRun, Mark, PlanCache,
+        QuoteCache, MAX_KNOWN_BYTES, MAX_MARKS, MAX_QUOTE_FETCH,
     },
     GithubSummary,
 };
@@ -33,7 +34,19 @@ pub const GITHUB_EVENT: &str = "cortex://github";
 const GH_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_STDOUT: u64 = 2 * 1024 * 1024;
 const MAX_DIAGNOSTICS: u64 = 64 * 1024;
-const AUTH_STATUS: &[&str] = &["auth", "status", "--json", "hosts"];
+// Only the host Ferlo reads: another host's slow answer never holds it up.
+const AUTH_STATUS: &[&str] = &[
+    "auth",
+    "status",
+    "--hostname",
+    "github.com",
+    "--json",
+    "hosts",
+];
+/// How long `gh`'s accounts and each one's token stay in memory (#260): one
+/// `gh` per check instead of three. Never written anywhere, never sent to a
+/// window; a failed check, "Refresh now" and a sign-in forget them.
+const KEEP_AUTH: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Serialize)]
 pub struct AccountStatus {
@@ -66,12 +79,18 @@ pub struct GithubStatus {
     pub accounts: Vec<AccountStatus>,
     pub installer: Option<&'static str>,
     pub task: Task,
+    /// The notices turned off in Settings (#260).
+    pub notices_off: Vec<String>,
 }
 
 struct Inner {
     status: GithubStatus,
     prefs: Prefs,
     revision: u64,
+    /// A notice turned back on (#260): each account's next good answer waits
+    /// for all the words, as its first does, so what came while it was off
+    /// arrives known and never rings later.
+    read_all_words: Vec<String>,
     // Kept until the worker reaps the child and restores the active account.
     running: Option<Arc<AtomicBool>>,
 }
@@ -108,9 +127,11 @@ impl GithubState {
                     accounts: Vec::new(),
                     installer: None,
                     task: Task::Idle,
+                    notices_off: prefs.github_notices_off.clone(),
                 },
                 prefs,
                 revision: 0,
+                read_all_words: Vec::new(),
                 running: None,
             }),
             wake: Notify::new(),
@@ -144,9 +165,10 @@ impl GithubState {
                 .any(|a| a.state == "ok" && a.login.eq_ignore_ascii_case(login))
     }
 
-    /// Poll now rather than at the next turn.
+    /// Poll now rather than at the next turn, asking `gh` its accounts again.
     pub fn refresh(&self) {
         if self.enabled() {
+            forget_auth();
             self.wake.notify_one();
         }
     }
@@ -274,6 +296,41 @@ fn child_command(path: &Path) -> Command {
 }
 
 pub(crate) fn run_gh(gh: &Path, args: &[&str], token: Option<&str>) -> Result<String, GhError> {
+    let (success, output, errors) = gh_output(gh, args, token)?;
+    if !success {
+        // Credential-bearing commands must never surface child diagnostics.
+        let message = if token.is_some() {
+            "GitHub request failed".into()
+        } else if args.starts_with(&["auth", "token"]) {
+            "gh returned no usable token".into()
+        } else {
+            detail(&String::from_utf8_lossy(&errors))
+        };
+        return Err(GhError(message));
+    }
+    String::from_utf8(output).map_err(|_| GhError("unexpected response from gh".into()))
+}
+
+/// A `gh api --include` read asked "changed?" (#260): GitHub's "not
+/// modified" (304) makes `gh` fail, and its output is GitHub's answer all
+/// the same. Its diagnostics are never surfaced either.
+fn run_gh_answer(gh: &Path, args: &[&str], token: &str) -> Result<String, GhError> {
+    let (success, output, _) = gh_output(gh, args, Some(token))?;
+    let text =
+        String::from_utf8(output).map_err(|_| GhError("unexpected response from gh".into()))?;
+    if success || read_answer(&text).is_some_and(|answer| answer.status == 304) {
+        Ok(text)
+    } else {
+        Err(GhError("GitHub request failed".into()))
+    }
+}
+
+/// Whether `gh` exited well, and what it wrote, both bounded.
+fn gh_output(
+    gh: &Path,
+    args: &[&str],
+    token: Option<&str>,
+) -> Result<(bool, Vec<u8>, Vec<u8>), GhError> {
     let fail = |e: std::io::Error| GhError(detail(&e.to_string()));
     let mut command = child_command(gh);
     command.args(args);
@@ -327,20 +384,117 @@ pub(crate) fn run_gh(gh: &Path, args: &[&str], token: Option<&str>) -> Result<St
     if output.len() as u64 > MAX_STDOUT {
         return Err(GhError("gh response too large".into()));
     }
-    if !status.success() {
-        // Credential-bearing commands must never surface child diagnostics.
-        let message = if token.is_some() {
-            "GitHub request failed".into()
-        } else if args.starts_with(&["auth", "token"]) {
-            "gh returned no usable token".into()
-        } else {
-            detail(&String::from_utf8_lossy(&errors))
-        };
-        return Err(GhError(message));
-    }
-    String::from_utf8(output).map_err(|_| GhError("unexpected response from gh".into()))
+    Ok((status.success(), output, errors))
 }
-/// The account's token, for the environment of that one call: never kept.
+/// `gh`'s accounts and each one's token, kept for [`KEEP_AUTH`]; and the
+/// accounts whose check failed, which rest a minute before the next.
+struct Auth {
+    accounts: Option<(Instant, String)>,
+    tokens: BTreeMap<String, (Instant, String)>,
+    failed: BTreeMap<String, (Instant, String)>,
+    /// Each forgetting counts: what a `gh` started before it brings back is
+    /// not kept.
+    generation: u64,
+}
+
+static AUTH: Mutex<Auth> = Mutex::new(Auth {
+    accounts: None,
+    tokens: BTreeMap::new(),
+    failed: BTreeMap::new(),
+    generation: 0,
+});
+
+/// The kept auth, nothing past its time.
+fn auth() -> MutexGuard<'static, Auth> {
+    let mut auth = AUTH.lock().unwrap_or_else(|e| e.into_inner());
+    auth.tokens.retain(|_, (at, _)| at.elapsed() < KEEP_AUTH);
+    auth.failed
+        .retain(|_, (at, _)| at.elapsed() < Duration::from_secs(POLL_SLOW_SECS));
+    if auth
+        .accounts
+        .as_ref()
+        .is_some_and(|(at, _)| at.elapsed() >= KEEP_AUTH)
+    {
+        auth.accounts = None;
+    }
+    auth
+}
+
+/// Forget `gh`'s accounts, tokens and failures: the next check asks `gh`
+/// again, for every account.
+pub(crate) fn forget_auth() {
+    let mut auth = auth();
+    auth.accounts = None;
+    auth.tokens.clear();
+    auth.failed.clear();
+    auth.generation += 1;
+}
+
+/// One account's check failed (a token gone bad, an account signed out
+/// meanwhile): its token goes, `gh` is asked its accounts again, and the
+/// account rests a minute. The others keep theirs. Not when everything was
+/// forgotten since the check began (`generation`): the next one starts afresh.
+fn account_failed(login: &str, message: &str, generation: u64) {
+    let key = login.to_ascii_lowercase();
+    let mut auth = auth();
+    if auth.generation != generation {
+        return;
+    }
+    auth.accounts = None;
+    auth.tokens.remove(&key);
+    auth.failed
+        .insert(key, (Instant::now(), message.to_owned()));
+    auth.generation += 1;
+}
+
+/// Why `login`'s check failed less than a minute ago, if it did.
+fn resting(login: &str) -> Option<String> {
+    auth()
+        .failed
+        .get(&login.to_ascii_lowercase())
+        .map(|(_, message)| message.clone())
+}
+
+/// `gh auth status`, as it was a few minutes ago at most. Kept only when
+/// every account answered: one that could not (offline, say) is asked again.
+fn auth_status(gh: &Path) -> Result<String, GhError> {
+    let generation = {
+        let auth = auth();
+        if let Some((_, text)) = &auth.accounts {
+            return Ok(text.clone());
+        }
+        auth.generation
+    };
+    let text = run_gh(gh, AUTH_STATUS, None)?;
+    let good = parse_accounts(&text).is_some_and(|accounts| accounts.iter().all(|a| a.valid));
+    let mut auth = auth();
+    if good && auth.generation == generation {
+        auth.accounts = Some((Instant::now(), text.clone()));
+    }
+    Ok(text)
+}
+
+/// The account's token for the checks, as it was a few minutes ago at most.
+fn check_token(gh: &Path, login: &str) -> Result<String, GhError> {
+    let key = login.to_ascii_lowercase();
+    let generation = {
+        let auth = auth();
+        if let Some((_, token)) = auth.tokens.get(&key) {
+            return Ok(token.clone());
+        }
+        auth.generation
+    };
+    let token = account_token(gh, login)?;
+    let mut auth = auth();
+    if auth.generation == generation {
+        auth.tokens.insert(key, (Instant::now(), token.clone()));
+    }
+    Ok(token)
+}
+
+/// The account's token from `gh`, for the environment of the calls that
+/// need it: [`check_token`] keeps it a few minutes for the checks; any other
+/// caller uses it once.
 pub(crate) fn account_token(gh: &Path, login: &str) -> Result<String, GhError> {
     if !is_valid_login(login) {
         return Err(GhError("invalid GitHub login".into()));
@@ -358,8 +512,15 @@ pub(crate) fn account_token(gh: &Path, login: &str) -> Result<String, GhError> {
     Ok(token.to_owned())
 }
 
-fn fetch_summary(gh: &Path, login: &str) -> Result<GithubSummary, GhError> {
-    let token = account_token(gh, login)?;
+/// `first`: the island's first answer from this account, which is not
+/// news; every word it waits for is read before it (#260).
+fn fetch_summary(
+    gh: &Path,
+    login: &str,
+    off: &[String],
+    first: bool,
+) -> Result<GithubSummary, GhError> {
+    let token = check_token(gh, login)?;
     let token = token.as_str();
     let response = run_gh(
         gh,
@@ -376,72 +537,158 @@ fn fetch_summary(gh: &Path, login: &str) -> Result<GithubSummary, GhError> {
     let mut summary = parse_summary(&response, crate::state::now_ms())
         .filter(|s| s.login.eq_ignore_ascii_case(login))
         .ok_or_else(|| GhError("unexpected response from gh".into()))?;
-    add_notices(gh, token, &mut summary);
+    // Turned off in Settings (#260): the island never hears of them.
+    summary.off = off.to_vec();
+    add_notices(gh, token, &mut summary, first);
     Ok(summary)
 }
 
 /// What the notices remember between checks (#131).
 struct Memory {
     plans: PlanCache,
-    /// Each account's failed actions, kept between reads and when one fails.
+    /// Each account's failed actions, and what its notifications mark
+    /// (#260), kept between reads and when one fails.
     runs: BTreeMap<String, Vec<FailedRun>>,
+    marks: BTreeMap<String, Vec<Mark>>,
     /// When each account may read its notifications again: GitHub's
     /// `X-Poll-Interval`, which "Refresh now" does not skip either.
     runs_due: BTreeMap<String, u64>,
+    /// Each list's last ETag, and the wait GitHub asked for it: asked
+    /// "changed?" with it, GitHub answers "not modified" at no cost of its
+    /// limit (#260).
+    etags: BTreeMap<String, String>,
+    waits: BTreeMap<String, u64>,
+    /// The words of the comments and reviews behind the notices (#260).
+    quotes: QuoteCache,
 }
 
 static MEMORY: Mutex<Memory> = Mutex::new(Memory {
     plans: PlanCache::new(),
     runs: BTreeMap::new(),
+    marks: BTreeMap::new(),
     runs_due: BTreeMap::new(),
+    etags: BTreeMap::new(),
+    waits: BTreeMap::new(),
+    quotes: QuoteCache::new(),
 });
 
-/// The failed actions and plans behind the island's notices (#131). A request
-/// that fails costs only its own notices, never the summary.
-fn add_notices(gh: &Path, token: &str, summary: &mut GithubSummary) {
+/// The failed actions, marks and plans behind the island's notices (#131,
+/// #260). A request that fails costs only its own notices, never the summary.
+fn add_notices(gh: &Path, token: &str, summary: &mut GithubSummary, first: bool) {
     let now = crate::state::now_ms();
     let login = summary.login.to_ascii_lowercase();
-    let path = notifications_path(now);
-    let due = MEMORY
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .runs_due
-        .get(&login)
-        .is_none_or(|&at| now >= at);
-    let runs = due.then(|| {
-        run_gh(
-            gh,
-            &["api", "--include", "--hostname", "github.com", &path],
-            Some(token),
+    // Two lists, each with its ETag: every unread notice, for the failed
+    // actions; and those the user takes part in, for the marks (#260),
+    // which the rest would push off a busy first page.
+    let lists = [(login.clone(), false), (format!("{login}\nmarks"), true)];
+    let (due, etags) = {
+        let memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+        let due = memory.runs_due.get(&login).is_none_or(|&at| now >= at);
+        (
+            due,
+            lists
+                .clone()
+                .map(|(key, _)| memory.etags.get(&key).cloned()),
         )
+    };
+    let answers = due.then(|| {
+        lists.clone().map(|(_, marks)| {
+            let path = notifications_path(now, marks);
+            let changed = etags[usize::from(marks)]
+                .as_ref()
+                .map(|etag| format!("If-None-Match: {etag}"));
+            let mut args = vec!["api", "--include", "--hostname", "github.com"];
+            if let Some(changed) = &changed {
+                args.extend(["-H", changed.as_str()]);
+            }
+            args.push(&path);
+            run_gh_answer(gh, &args, token)
+        })
     });
     let mut memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
-    let read = match runs {
-        None => None,
-        Some(Ok(text)) => {
-            let answer = split_poll_interval(&text);
-            if answer.is_none() {
-                eprintln!("cortex: failed actions not read: unexpected response from gh");
-            }
-            answer.map(|(secs, body)| (secs, parse_failed_runs(body)))
-        }
-        Some(Err(GhError(err))) => {
-            eprintln!("cortex: failed actions not read: {err}");
-            None
-        }
-    };
-    if let Some((secs, runs)) = read {
-        memory.runs.insert(login.clone(), runs);
-        memory
-            .runs_due
-            .insert(login.clone(), now.saturating_add(secs * 1000));
-    } else if due {
+    if let Some(answers) = &answers {
         // A failed read (a 429, say) waits at least as long as a good one.
+        let mut wait = POLL_SLOW_SECS;
+        for ((key, marks), answer) in lists.iter().zip(answers) {
+            let read = match answer {
+                Ok(text) => {
+                    let answer = read_answer(text).filter(|a| matches!(a.status, 200 | 304));
+                    if answer.is_none() {
+                        eprintln!("cortex: notifications not read: unexpected response from gh");
+                    }
+                    answer
+                }
+                Err(GhError(err)) => {
+                    eprintln!("cortex: notifications not read: {err}");
+                    None
+                }
+            };
+            let Some(answer) = read else {
+                continue;
+            };
+            // Not modified: what was read stands.
+            if answer.status == 200 {
+                if *marks {
+                    memory.marks.insert(login.clone(), parse_marks(answer.body));
+                } else {
+                    memory
+                        .runs
+                        .insert(login.clone(), parse_failed_runs(answer.body));
+                }
+                match &answer.etag {
+                    Some(etag) => memory.etags.insert(key.clone(), etag.clone()),
+                    None => memory.etags.remove(key),
+                };
+            }
+            let secs = answer.wait_secs(memory.waits.get(key).copied());
+            memory.waits.insert(key.clone(), secs);
+            wait = wait.max(secs);
+        }
         memory
             .runs_due
-            .insert(login.clone(), now.saturating_add(POLL_SLOW_SECS * 1000));
+            .insert(login.clone(), now.saturating_add(wait * 1000));
     }
     summary.failed_runs = memory.runs.get(&login).cloned().unwrap_or_default();
+    summary.marks = memory.marks.get(&login).cloned().unwrap_or_default();
+    // The words behind them (#260): a few a check, each once; the marks'
+    // first, and all of them for the island's first answer, whose notices
+    // are no news: one that waited for its words would ring after it.
+    let paths: Vec<String> = summary
+        .marks
+        .iter()
+        .filter_map(|mark| mark.comment.clone())
+        .chain(summary.mine.iter().flat_map(|pull| {
+            pull.changes
+                .iter()
+                .filter_map(|change| review_path(pull, change))
+        }))
+        .collect();
+    let limit = if first {
+        MAX_MARKS + MAX_QUOTE_FETCH
+    } else {
+        MAX_QUOTE_FETCH
+    };
+    let due = memory.quotes.due(&login, &paths, now, limit);
+    if !due.is_empty() {
+        drop(memory);
+        let read: Vec<_> = due
+            .iter()
+            .map(|path| {
+                let args = ["api", "--hostname", "github.com", path.as_str()];
+                run_gh(gh, &args, Some(token))
+                    .ok()
+                    .and_then(|text| parse_quote(&text, &summary.login))
+            })
+            .collect();
+        memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+        for (path, quote) in due.iter().zip(read) {
+            if quote.is_none() {
+                eprintln!("cortex: words of a GitHub notice not read");
+            }
+            memory.quotes.record(&login, path, quote, now);
+        }
+    }
+    summary.quotes = memory.quotes.words(&login, &paths);
     // Only pull requests with an Atlantis run past its plan, changed since
     // their comments were read (#161); merged ones once applied, which an
     // apply merges before Cortex may have read their plan.
@@ -508,16 +755,33 @@ fn add_notices(gh: &Path, token: &str, summary: &mut GithubSummary) {
     summary.atlantis = watched(summary);
 }
 
-fn fetch_account(gh: &Path, account: GhAccount, hidden: &[String]) -> AccountStatus {
+/// `answered`: the accounts the island has an answer from already.
+fn fetch_account(
+    gh: &Path,
+    account: GhAccount,
+    hidden: &[String],
+    off: &[String],
+    answered: &[String],
+) -> AccountStatus {
     let shown = account_is_shown(hidden, &account.login);
     let (state, message, summary) = if !shown {
         ("hidden", None, None)
     } else if !account.valid {
         ("signed_out", Some("sign in again".into()), None)
+    } else if let Some(message) = resting(&account.login) {
+        // Failed less than a minute ago: it keeps its last answer meanwhile.
+        ("error", Some(message), None)
     } else {
-        match fetch_summary(gh, &account.login) {
+        let first = !answered
+            .iter()
+            .any(|login| login.eq_ignore_ascii_case(&account.login));
+        let generation = auth().generation;
+        match fetch_summary(gh, &account.login, off, first) {
             Ok(summary) => ("ok", None, Some(summary)),
-            Err(GhError(message)) => ("error", Some(message), None),
+            Err(GhError(message)) => {
+                account_failed(&account.login, &message, generation);
+                ("error", Some(message), None)
+            }
         }
     };
     AccountStatus {
@@ -536,11 +800,16 @@ enum PollResult {
     Accounts(Vec<AccountStatus>),
 }
 
-fn poll(hidden: &[String], current: impl Fn() -> bool) -> Result<PollResult, GhError> {
+fn poll(
+    hidden: &[String],
+    off: &[String],
+    answered: &[String],
+    current: impl Fn() -> bool,
+) -> Result<PollResult, GhError> {
     let Some(gh) = find_gh() else {
         return Ok(PollResult::Missing(installer().map(|(name, _)| name)));
     };
-    let text = run_gh(&gh, AUTH_STATUS, None)?;
+    let text = auth_status(&gh)?;
     let accounts =
         parse_accounts(&text).ok_or_else(|| GhError("unexpected response from gh".into()))?;
     let mut results = Vec::with_capacity(accounts.len());
@@ -548,7 +817,7 @@ fn poll(hidden: &[String], current: impl Fn() -> bool) -> Result<PollResult, GhE
         if !current() {
             break;
         }
-        results.push(fetch_account(&gh, account, hidden));
+        results.push(fetch_account(&gh, account, hidden, off, answered));
     }
     Ok(PollResult::Accounts(results))
 }
@@ -567,6 +836,7 @@ pub fn github_set_enabled(
     let mut inner = state.lock();
     inner.prefs = prefs::update(|p| p.github = enabled)?;
     inner.revision += 1;
+    forget_auth();
     inner.status.enabled = enabled;
     inner.status.state = if enabled { "checking" } else { "off" };
     inner.status.message = None;
@@ -621,6 +891,55 @@ pub fn github_set_account_shown(
         }
     }
     inner.emit(&app);
+    state.wake.notify_one();
+    Ok(())
+}
+
+/// Settings → GitHub, "Also notify" (#260): one of the notices on or off.
+#[tauri::command]
+pub fn github_set_notice(
+    app: AppHandle,
+    kind: String,
+    enabled: bool,
+    state: State<'_, GithubState>,
+) -> Result<(), String> {
+    if !is_notice_switch(&kind) {
+        return Err("Unknown notice.".into());
+    }
+    let mut inner = state.lock();
+    inner.prefs = prefs::update(|p| {
+        p.github_notices_off.retain(|name| *name != kind);
+        if !enabled {
+            p.github_notices_off.push(kind.clone());
+        }
+    })?;
+    // A check under way read with the old switches: its answer is not taken.
+    inner.revision += 1;
+    let off = inner.prefs.github_notices_off.clone();
+    inner.status.notices_off = off.clone();
+    // Off: gone from the island at once, even while checks fail. On: from
+    // the next check, what stood meanwhile known already (#260).
+    if !enabled {
+        for summary in inner
+            .status
+            .accounts
+            .iter_mut()
+            .filter_map(|a| a.summary.as_mut())
+        {
+            keep_switched_on(&mut summary.notices, &off);
+            summary.off = off.clone();
+        }
+    } else {
+        let logins = inner
+            .status
+            .accounts
+            .iter()
+            .map(|a| a.login.clone())
+            .collect();
+        inner.read_all_words = logins;
+    }
+    inner.emit(&app);
+    // The next check tells the island; no need to ask `gh` its accounts again.
     state.wake.notify_one();
     Ok(())
 }
@@ -913,6 +1232,7 @@ fn start_task(
                 // Wait for the initial task state to be published.
                 drop(state.lock());
                 let result = work(&app_handle, previous, &cancel);
+                forget_auth();
                 let mut inner = state.lock();
                 inner.running = None;
                 if !cancel.load(Ordering::Relaxed) {
@@ -989,8 +1309,9 @@ pub fn github_cancel_task(app: AppHandle, state: State<'_, GithubState>) -> Resu
 /// Where the notice keys of the last check are kept between launches (#157).
 const KNOWN_FILE: &str = "github-notices.json";
 
-/// The notice keys the last run saw; `None` without a readable file.
-fn load_known() -> Option<Known> {
+/// The notice keys the last run saw, and whether it knew #260's kinds;
+/// `None` without a readable file.
+fn load_known() -> Option<(Known, bool)> {
     let path = crate::hooks::data_dir().ok()?.join(KNOWN_FILE);
     match crate::files::read_bounded(&path, MAX_KNOWN_BYTES) {
         Ok(Some(text)) => known_from_json(&text),
@@ -1013,27 +1334,47 @@ pub async fn poller(app: AppHandle) {
     // (turning GitHub on, showing an account), which is no coming back.
     let launch_revision = state.lock().revision;
     let loaded = if state.enabled() { load_known() } else { None };
-    let mut saved = loaded.clone().unwrap_or_default();
+    let mut saved = loaded
+        .as_ref()
+        .map(|(known, _)| known.clone())
+        .unwrap_or_default();
     let mut last_run = LastRun::new(loaded);
     loop {
         let request = {
             let inner = state.lock();
             // No "checking" here: turning on and launching already show it, and
-            // every 15 s the dot and the account count would blink.
+            // every 5 s the dot and the account count would blink.
             if inner.status.enabled && inner.running.is_none() {
-                Some((inner.revision, inner.prefs.github_hidden.clone()))
+                Some((
+                    inner.revision,
+                    inner.prefs.github_hidden.clone(),
+                    inner.prefs.github_notices_off.clone(),
+                    inner
+                        .status
+                        .accounts
+                        .iter()
+                        .filter(|a| {
+                            a.summary.is_some()
+                                && !inner
+                                    .read_all_words
+                                    .iter()
+                                    .any(|login| login.eq_ignore_ascii_case(&a.login))
+                        })
+                        .map(|a| a.login.clone())
+                        .collect::<Vec<_>>(),
+                ))
             } else {
                 None
             }
         };
-        let Some((revision, hidden)) = request else {
+        let Some((revision, hidden, off, answered)) = request else {
             state.wake.notified().await;
             continue;
         };
         let handle = app.clone();
         let asked_ms = crate::state::now_ms();
         let result = tauri::async_runtime::spawn_blocking(move || {
-            poll(&hidden, || {
+            poll(&hidden, &off, &answered, || {
                 handle.state::<GithubState>().lock().revision == revision
             })
         })
@@ -1043,6 +1384,13 @@ pub async fn poller(app: AppHandle) {
         let applied = {
             let mut inner = state.lock();
             if inner.revision == revision {
+                if let Ok(PollResult::Accounts(accounts)) = &result {
+                    inner.read_all_words.retain(|login| {
+                        !accounts
+                            .iter()
+                            .any(|a| a.state == "ok" && a.login.eq_ignore_ascii_case(login))
+                    });
+                }
                 let status = &mut inner.status;
                 status.installer = None;
                 match result {
@@ -1120,7 +1468,8 @@ pub async fn poller(app: AppHandle) {
                 Err(_) => eprintln!("cortex: GitHub notices not kept for the next launch"),
             }
         }
-        // Woken every POLL_SECS to look at the lock: unlocking is seen within 15 s.
+        // Woken every POLL_SECS to look whether anybody is (#157): somebody
+        // coming back is seen within 5 s.
         let failing = state.lock().status.state == "error";
         let mut slept = 0;
         loop {
@@ -1129,7 +1478,7 @@ pub async fn poller(app: AppHandle) {
                 _ = state.wake.notified() => break,
             }
             slept += POLL_SECS;
-            if poll_due(slept, crate::gaze::screen_locked(), failing) {
+            if poll_due(slept, crate::away::away_now(), failing) {
                 break;
             }
         }
@@ -1144,6 +1493,20 @@ mod tests {
         assert_eq!(detail("\n\nfailed\nsecret"), "failed");
         assert_eq!(detail(&"é".repeat(300)).chars().count(), 200);
         assert!(!detail("a\tb").contains('\t'));
+    }
+    #[test]
+    fn a_failed_account_rests_alone_until_everything_is_forgotten() {
+        let before = auth().generation;
+        account_failed("Ana", "boom", before);
+        assert_eq!(resting("ana").as_deref(), Some("boom"));
+        assert_eq!(resting("bo"), None);
+        // What a `gh` started before the failure brings back is not kept.
+        assert!(auth().generation > before);
+        forget_auth();
+        assert_eq!(resting("ana"), None);
+        // A check that began before "Refresh now" fails after it: no rest.
+        account_failed("Ana", "old token", before);
+        assert_eq!(resting("ana"), None);
     }
     #[test]
     fn pipe_reads_are_bounded_even_if_input_is_larger() {

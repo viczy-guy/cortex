@@ -55,6 +55,7 @@ const FROM_RUST: Record<string, string> = {
   "Unknown suggestion.": "Sugestão desconhecida.",
   "Unknown tab order.": "Ordem de abas desconhecida.",
   "too many hidden GitHub accounts": "contas do GitHub ocultas demais",
+  "Unknown notice.": "Aviso desconhecido.",
   "could not restore the previous active GitHub account": "não foi possível voltar à conta do GitHub que estava ativa",
   "unexpected response from gh": "resposta inesperada do gh",
   "gh returned no usable token": "o gh não devolveu um token utilizável",

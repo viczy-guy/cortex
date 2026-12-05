@@ -37,6 +37,7 @@
     "allow-github-status",
     "allow-github-set-enabled",
     "allow-github-refresh",
+    "allow-github-set-notice",
     "allow-github-set-account-shown",
     "allow-github-sign-in",
     "allow-github-install",

@@ -212,6 +212,35 @@
 }
 .box-by { margin-top: 4px; color: var(--text-dim); font-size: var(--text-xs); }
 
+/* A pull request you approved, merged (#260): the merge sign; amber when its plan was never applied. */
+.box-disc--merge .pr-icon { width: 16px; height: 16px; stroke-width: 1.6; }
+.box-cel .plan-result { margin-top: 4px; }
+.box-warn { color: var(--tone-amber); font-size: var(--text-sm); font-weight: 600; }
+
+/* Someone's words (#260): their initial, and a balloon of two lines at most. */
+.box-said { display: flex; align-items: flex-start; gap: 10px; }
+.box-quote {
+  --bubble: color-mix(in srgb, var(--text) 9%, transparent);
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-card);
+  background: var(--bubble);
+}
+/* Two lines at most; the balloon's padding stays out of the clamp. */
+.box-quote q {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+/* The balloon is the quotation: no marks of its own. */
+.box-quote q::before, .box-quote q::after { content: none; }
+.box.tone-amber .box-quote { --bubble: color-mix(in srgb, var(--tone-amber) 14%, transparent); }
+.box-loc { margin-top: -2px; color: var(--text-dim); font-size: var(--text-xs); }
+.box-loc code { color: var(--text); font: 600 var(--text-xs) var(--font-mono); }
+
 /* Your pull request failed: its checks by name. */
 .box-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .box-check {

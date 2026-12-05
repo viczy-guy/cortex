@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "github_status",
     "github_set_enabled",
     "github_refresh",
+    "github_set_notice",
     "github_set_account_shown",
     "github_sign_in",
     "github_install",

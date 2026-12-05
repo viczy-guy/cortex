@@ -251,7 +251,8 @@ are doing.
   `github-notices.json` in the app data directory (not while a shown account
   has no answer yet), and the first good answer of each account after launch
   (not after turning GitHub on or showing an account) names the new ones,
-  which make the summary once the opening screen goes. Dismiss leaves the
+  which make the summary once the opening screen goes; against a file saved
+  before #260, which holds none of its kinds, those are not new. Dismiss leaves the
   island folded until the pointer comes back. On Linux only a sleep and a closed Cortex count.
 - Cards come one at a time; the ones after it wait in view below, and the
   bar says "1 of N".
@@ -689,8 +690,8 @@ island, and it stands still with Reduce motion.
   colors, each with its sound to play; picks when they play ("Play a sound
   for" and the quiet hours); and turns joining notices alike on or off
   (#258, #259).
-- **GitHub** turns the pull request pill on or off and manages its accounts
-  (see [GitHub](#github)).
+- **GitHub** turns the pull request pill on or off, picks what else it tells
+  ("Also notify", #260) and manages its accounts (see [GitHub](#github)).
 - **General** turns launch at login on or off (see below), and the update
   check, with **Update and restart** once a verified update is ready. It
   also picks the language (see [Language](#language)).
@@ -741,10 +742,11 @@ each launch rewrites the entry if the app moved.
 
 Opt-in in Settings, off by default. Cortex reads up to 10 github.com accounts
 from the GitHub CLI (`gh`). Accounts are shown by default and can be hidden in
-Settings. Cortex checks shown accounts about every 15 seconds while on (15
-seconds after the last check ended, or when Refresh now is clicked). Once a
-minute while GitHub keeps failing, and on macOS while the screen is locked;
-unlocking is seen within 15 seconds. Off means no polling or timers.
+Settings. Cortex checks shown accounts about every 5 seconds while on (#260;
+5 seconds after the last check ended, or when Refresh now is clicked). Once a
+minute while GitHub keeps failing and while nobody is looking (#157: the
+screen locked, ten minutes without input, or asleep); coming back is seen
+within 5 seconds. Off means no polling or timers.
 
 The island pill totals requested reviews, failing own PRs, and open PRs across
 shown accounts. Its expanded GitHub card groups requested reviews and own pull
@@ -757,21 +759,47 @@ previous active gh account after adding an account. If gh is missing, Settings
 offers to install it with Homebrew on macOS or winget on Windows when available,
 or links to the GitHub CLI site. Cortex validates each account token and passes
 it only in the environment of that account's `gh api` children, without
-storing or logging it.
+storing or logging it. The accounts gh lists on github.com, the only host
+read (when every one of them answered), and each account's token stay in
+memory for 5 minutes (#260), so a
+request starts gh once; Refresh now, turning GitHub off or on, and the end of
+a sign-in or an install forget them. An account whose check fails loses its
+token, has gh's accounts asked again and rests a minute, keeping its last
+answer; the others go on. A check that began before they were forgotten
+fails without a rest.
 
-Each check of an account runs up to three requests, all reads (#131): the
-summary query above; GitHub's unread notices of the last day, of which only
-"… workflow run failed for …" (an action the user started) is kept, one per
-workflow and branch, read no sooner than GitHub's `X-Poll-Interval` (60 s
-usually, at most an hour honored) after the last read, Refresh now included;
-and, for
-up to 2 pull requests with an Atlantis run past its plan whose `updatedAt`
-changed since their comments were last read (the least recently tried first,
-per account), their last 8 comments (#161).
+Each check of an account runs these requests, all reads (#131): the summary
+query above, kept under 150 nodes so that it costs one point of GitHub's
+5,000 an hour (#260); and GitHub's unread notices of the last day, in two
+lists: all of them, of which "… workflow run failed for …" (an action the
+user started) is kept, one per workflow and branch; and (#260) those the
+user takes part in, which the rest cannot push off a busy first page, of
+which are kept a mention of the user or a team of theirs on a pull request
+or an issue, a comment on an own pull request and an assignment to a pull
+request, one per thread, at most 20. Both are read no sooner than GitHub's
+`X-Poll-Interval` (60 s usually, at most an hour honored; a "not modified"
+that does not say keeps the last) after the last read, Refresh now
+included, each asked with its last answer's `ETag` (`If-None-Match`): an
+unchanged list answers 304, which GitHub does not count, and what was read
+stands. Then, up to 3 a check, the words behind them: the comment a mention
+or a comment points at, and each change request standing on an own pull
+request; each is read once (a failed read is tried again after 5 minutes)
+for who wrote it, its text without the lines it quotes, as one line, up to
+280 characters, a review comment's file and line, and the review it came
+in. An account's first answer, which is no news, waits for all of the marks'
+words (up to 23 reads): a comment held back for them would ring after it. So
+does the first answer after a kind is turned back on.
+And, for up to 2 pull requests with an Atlantis run past its plan whose
+`updatedAt` changed since their comments were last read (the least recently
+tried first, per account), their last 8 comments (#161). Cortex never marks
+a notice read.
 
 Atlantis (#161, `cortex_core::atlantis`): the summary query also reads the
 statuses of each pull request's last commit, with their links, and the
-user's last 5 merged pull requests. `atlantis/plan` and `atlantis/apply`
+user's last 5 merged pull requests, and the last 10 merged ones the user
+reviewed that GitHub counts approved, kept when the user's latest opinion
+approved (#260). Opinions are each reviewer's latest approval or change
+request: a comment after one does not hide it. `atlantis/plan` and `atlantis/apply`
 tell the stage (planning, planned, plan failed, applying, applied, apply
 failed; an apply counts when it came after the latest plan), each
 `atlantis/plan: <project>` its counts ("Plan: 2 to add, 1 to change, 0 to
@@ -819,8 +847,25 @@ destroys or replaces something (own or review), an own plan ready that only
 adds or changes, a failed plan, an own apply done (for an hour, merged or
 not) or failed, a failed action (opening the repository's Actions page, since
 GitHub's notice names no run; one on the branch of an own pull request is left
-to that pull request's notice). An Atlantis notice is new with each run. The
-summary also carries the Atlantis tab's pull requests (#173).
+to that pull request's notice, unless Atlantis's failure speaks for that pull
+request: a workflow that never started fails no check run, #260). An Atlantis notice is new with each run.
+And (#260; each can be turned off in Settings → GitHub → "Also notify", all
+on by default): a mention, once per thread, with its words while they name
+the user (or a team, for a team's mention) and are not the user's own or a
+bot's; a comment on an own pull request, once its words are read, each
+comment once, unless the user, a bot or an account that writes Atlantis's
+statuses wrote it, or it came in a change request told already (not while
+change requests are turned off); an
+assignment, without words; each change request standing on an own pull
+request, one per review, amber, with its words, never a bot's; and a pull
+request the user approved, merged in the last hour, amber when its Atlantis
+plan was not applied (planned with changes, still planning, failed, locked,
+or its apply failed), and not at all when the user merged it and nothing
+was left unapplied. Turned off, a kind leaves the island at once, and a
+check under way is not taken; turned back on, what Cortex had read
+meanwhile is no news (the notifications list comes once a minute, so a
+comment from the minute before can still ring). The summary also carries the Atlantis tab's pull
+requests (#173).
 
 Cortex opens GitHub links from the current summaries (Atlantis's live logs
 included, #173), the fixed GitHub device

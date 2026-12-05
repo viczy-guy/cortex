@@ -207,6 +207,7 @@ pub fn run() {
             github::github_status,
             github::github_set_enabled,
             github::github_refresh,
+            github::github_set_notice,
             github::github_set_account_shown,
             github::github_sign_in,
             github::github_install,
