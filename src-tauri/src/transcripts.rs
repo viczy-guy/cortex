@@ -263,7 +263,10 @@ fn refreshed<S: Default + Clone>(
                         },
                     ))
                 }
-                Err(_) => old.map(|o| (f.path, o)),
+                Err(_) => {
+                    let helpers = f.helpers;
+                    old.map(|o| (f.path, Known { helpers, ..o }))
+                }
             }
         })
         .collect();
@@ -272,6 +275,13 @@ fn refreshed<S: Default + Clone>(
             .drain()
             .filter(|(path, _)| locked.iter().any(|dir| path.starts_with(dir))),
     );
+    // Those kept and those found: still the newest [`MAX_FILES`] at most.
+    if next.len() > MAX_FILES {
+        let mut all: Vec<_> = next.into_iter().collect();
+        all.sort_by_key(|(_, known)| std::cmp::Reverse(known.modified));
+        all.truncate(MAX_FILES);
+        next = all.into_iter().collect();
+    }
     next
 }
 
