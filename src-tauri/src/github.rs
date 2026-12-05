@@ -1006,6 +1006,8 @@ pub fn open_url(url: String, app: AppHandle, state: State<'_, GithubState>) -> R
             .accounts
             .iter()
             .any(|a| a.summary.as_ref().is_some_and(|s| s.has_url(&url)))
+        // A reply's box, kept once GitHub's answer moved its notice on (#261).
+        && !crate::reply::replied_to(&url)
     {
         return Err("URL is not in the current GitHub summary".into());
     }

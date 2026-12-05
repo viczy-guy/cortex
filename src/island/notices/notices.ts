@@ -30,6 +30,8 @@ export interface ViewNotice {
   agent?: string;
   session?: SessionView;
   github?: GithubNotice;
+  /** A reply's box kept once its notice moved on (#261): the account the reply goes as. */
+  replier?: string;
   /** The same notice made again, in the language shown now (#154). */
   again: () => ViewNotice;
 }

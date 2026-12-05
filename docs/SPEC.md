@@ -957,9 +957,12 @@ reply also goes while the island folds, or when a newer comment came in its
 5 s. Once sent, the box stays as it was, where it stood, even when GitHub's
 next answer moves the notice on (a newer comment gets a box of its own):
 its Undo, the words of a send that failed, and "Replied ✓" for a minute;
-Esc there lets it go, with its words. A newer comment while you write
-takes the field and its words with the old one. The island holds
-the keyboard only while the field has it, from your click (ADR 0006).
+**Open on GitHub** there still opens the comment, and Esc lets it go, with
+its words. **Clear all** clears a reply's box too, and the reply still goes,
+as when the island folds; hiding the account takes its boxes away, and a
+reply not yet on its way never goes. A newer comment while you write takes
+the field and its words with the old one. The island holds the keyboard only
+while the field has it, from your click (ADR 0006).
 
 ## Updates
 

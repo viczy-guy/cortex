@@ -164,7 +164,7 @@ function githubBox(notice: ViewNotice, github: GithubNotice, actions: BoxActions
       }
       if (github.quote) parts.push(bubble(github.by, github.quote));
       // Reply… (#261): its field, or what came of it, in place of the buttons.
-      const login = github.reply ? actions.replier(github) : undefined;
+      const login = github.reply ? (notice.replier ?? actions.replier(github)) : undefined;
       const panel = login ? replyPanel(github, login, actions.open, () => actions.act(notice)) : null;
       if (panel) return [...parts, panel];
       return [...parts, buttons(top, open("box.open"), ...(login ? [replyButton(github, login)] : []))];

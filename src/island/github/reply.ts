@@ -79,14 +79,12 @@ export function keepReplies(read: ReadonlyMap<string, ReadonlyMap<string, string
   }
 }
 
-/** The boxes of replies sent whose notice GitHub's answer moved on: drawn as they were sent. */
-export function heldReplies(): GithubNotice[] {
-  return [...steps.values()].flatMap((step) => (step.held && step.open && step.sent ? [step.sent] : []));
-}
-
-/** The account a kept box's reply goes as. */
-export function heldBy(notice: GithubNotice): string | undefined {
-  return [...steps.values()].find((step) => step.held && step.key === notice.key && step.url === notice.url)?.login;
+/** The boxes of replies sent whose notice GitHub's answer moved on, drawn as they were sent, with the account each goes as. */
+export function heldReplies(): { login: string; notice: GithubNotice }[] {
+  const now = Date.now();
+  return [...steps.values()].flatMap((step) =>
+    step.held && step.open && step.sent && (step.phase !== "done" || now - step.doneAt < KEPT_MS) ? [{ login: step.login, notice: step.sent }] : [],
+  );
 }
 
 /** Reply…, as `login`, for the box's buttons. */
@@ -127,7 +125,8 @@ export function replyPanel(notice: GithubNotice, login: string, open: (url: stri
     const left = el("span", "box-left", goesIn(step.until));
     left.dataset.until = String(step.until);
     left.setAttribute("aria-hidden", "true");
-    line.append(named(button("btn-text box-inline", t("reply.undo"), () => void undo(key))), left);
+    line.append(named(button("btn-text box-inline", t("reply.undo"), () => undo(key))), left);
+    tick();
     return line;
   }
   if (step.phase === "sending") return status(t("review.sending"));
@@ -151,6 +150,11 @@ export function replyPanel(notice: GithubNotice, login: string, open: (url: stri
       onSubmit: () => void sendReply(key, notice),
       onEscape: () => {
         step.open = false;
+        // A box kept for it goes, and its words with it.
+        if (step.held) {
+          steps.delete(key);
+          dropField(fieldKey(key));
+        }
         redraw();
       },
     },
@@ -187,8 +191,10 @@ const goesIn = (until: number): string => t("reply.goesIn", Math.max(1, Math.cei
 function tick(): void {
   if (countdown !== undefined) return;
   countdown = window.setInterval(() => {
-    for (const node of document.querySelectorAll<HTMLElement>("[data-until]")) node.textContent = goesIn(Number(node.dataset.until));
-    if (![...steps.values()].some((step) => step.phase === "waiting")) {
+    const left = document.querySelectorAll<HTMLElement>("[data-until]");
+    for (const node of left) node.textContent = goesIn(Number(node.dataset.until));
+    // None in sight (folded, or gone on): drawing one starts it again.
+    if (left.length === 0) {
       window.clearInterval(countdown);
       countdown = undefined;
     }
@@ -203,7 +209,6 @@ async function sendReply(key: string, notice: GithubNotice): Promise<void> {
   if (text.trim() === "") return;
   const ticket = ++nextTicket;
   Object.assign(step, { phase: "waiting", ticket, until: Date.now() + UNDO_MS, error: null, sent: notice });
-  tick();
   // Then it is on its way: Undo is too late.
   window.setTimeout(() => {
     if (step.ticket !== ticket || step.phase !== "waiting") return;
@@ -213,29 +218,22 @@ async function sendReply(key: string, notice: GithubNotice): Promise<void> {
   redraw();
   try {
     await api.githubReply(step.login, step.key, step.url, text, ticket);
-    if (step.ticket !== ticket) return;
     Object.assign(step, { phase: "done", doneAt: Date.now() });
     if (steps.get(key) === step) dropField(fieldKey(key));
   } catch (error) {
-    // Undone, and Undo's own answer came first: back to its words already.
-    if (step.ticket !== ticket) return;
-    // The words stay in their field, to send again or copy; undone, without an error.
-    Object.assign(step, { phase: "edit", error: String(error) === UNDONE ? null : String(error) });
+    // The words stay in their field, to send again or copy. Undone: without
+    // an error, and with the keys, which Undo's click asked for.
+    const undone = String(error) === UNDONE;
+    Object.assign(step, { phase: "edit", error: undone ? null : String(error), focus: undone });
   }
   step.ticket = 0;
   redraw();
+  // That draw only: a later opening of the island never takes the keys (ADR 0006).
+  step.focus = false;
 }
 
-/** Undo, in its 5 s: back to the words, with the keys (your click). Too late, what comes of it shows. */
-async function undo(key: string): Promise<void> {
+/** Undo, in its 5 s: Rust keeps the reply from going, and its own answer brings the words back. Too late, it says what came of it. */
+function undo(key: string): void {
   const step = steps.get(key);
-  if (step?.phase !== "waiting") return;
-  const ticket = step.ticket;
-  const undone = await api.githubReplyUndo(ticket).catch(() => false);
-  if (!undone) return;
-  // Whichever of the two answers came first: the send's own end may have brought the words back.
-  if (step.ticket === ticket) Object.assign(step, { phase: "edit", ticket: 0 });
-  // Read again: the send's end may have changed it while Undo was answered.
-  if ((step.phase as Step["phase"]) === "edit") step.focus = true;
-  redraw();
+  if (step?.phase === "waiting") void api.githubReplyUndo(step.ticket).catch(() => false);
 }
