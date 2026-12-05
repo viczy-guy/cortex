@@ -495,10 +495,11 @@ function ownPull(url: string): PullRequest | undefined {
 
 /**
  * The account a comment to Atlantis goes as (#163): the shown one whose
- * open pull request it is, its own first, else the one asked to review it.
+ * open pull request it is, its own first, else the one asked to review it;
+ * only one GitHub answers for now (Rust sends as no other).
  */
 function atlantisWriter(url: string): string | null {
-  const shown = github?.enabled ? shownAccounts(github.accounts) : [];
+  const shown = github?.enabled ? shownAccounts(github.accounts).filter((a) => a.state === "ok") : [];
   const owner = shown.find(({ summary }) => summary.mine.some((p) => p.url === url)) ?? shown.find(({ summary }) => summary.review_requests.some((p) => p.url === url));
   return owner?.login ?? null;
 }

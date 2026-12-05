@@ -11,7 +11,7 @@
 
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
-import { api, type Plan, type PlanTarget } from "../../shared/ipc";
+import { api, type Plan } from "../../shared/ipc";
 import { atlantisIcon } from "../notch";
 import { explainButton, explanation } from "./explain";
 import { doneWords, kindName, printed, resumo, sentence } from "./plans";
@@ -48,8 +48,8 @@ interface Asked {
 
 /** shortcut: one per pull request asked, gone once its run moves or another is asked; never pruned otherwise. */
 const asked = new Map<string, Asked>();
-/** Apply… open, by pull request: for all of it (null) or one project (Atlantis's id). */
-const confirming = new Map<string, string | null>();
+/** Apply… open, by pull request: for all of it (`project` null) or one project (Atlantis's id), on that plan, as that account. */
+const confirming = new Map<string, { project: string | null; plannedAt: string; login: string }>();
 /** Atlantis says nothing this long after a comment: the box says so. */
 const SILENT_MS = 3 * 60_000;
 
@@ -59,15 +59,15 @@ export const asPlanned = (plan: Plan): Plan => (plan.stage === "apply_failed" &&
 /** A plan past planning, whose Resumo, explanation and comment can be seen. */
 const planned = (plan: Plan): boolean => plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied";
 
-/** What Atlantis can be asked now, as Rust checks it (`cortex_core::atlantis::ask`). */
-const canPlan = (plan: Plan): boolean => plan.stage === "planned" || plan.stage === "plan_failed" || plan.stage === "apply_failed";
-const canApply = (plan: Plan): boolean => plan.stage === "planned" || (plan.stage === "apply_failed" && plan.refused !== null);
-
-/** What was asked on `url`, until Atlantis took it: its run moved (another stage or time, its project applied). */
+/**
+ * What was asked on `url`, until Atlantis took it: a later run (GitHub's
+ * times compare as text), or its project applied. The same pull request,
+ * read earlier by another account, moves nothing.
+ */
 function stepOf(url: string, plan: Plan): Asked | null {
   const step = asked.get(url);
   if (!step || step.phase === "sending") return step ?? null;
-  const moved = plan.stage !== step.stage || plan.at !== step.at || (step.project !== null && plan.targets.some((x) => x.id === step.project && x.applied));
+  const moved = plan.at > step.at || (step.project !== null && plan.targets.some((x) => x.id === step.project && x.applied));
   if (!moved) return step;
   asked.delete(url);
   return null;
@@ -166,24 +166,30 @@ export function atlantisLine(url: string, raw: Plan | null, name: string, action
   return line;
 }
 
-/** Run plan, and Apply… while its plan can take it, as the account shown; none while one was asked. */
+/** Run plan, and Apply… while its plan can take it (Rust says), as the account shown; none while one was asked. */
 function askButtons(url: string, raw: Plan, actions: AtlantisActions, className: string): HTMLElement[] {
   const login = actions.writer(url);
   if (!login || busy(stepOf(url, raw))) return [];
   const out: HTMLElement[] = [];
-  if (canPlan(raw)) {
+  if (raw.can_plan) {
     const again = raw.stage !== "planned" && !raw.refused;
     out.push(button(className, t(again ? "atl.ask.planAgain" : "atl.ask.plan"), () => void send(url, raw, login, "plan", null, "atlantis plan", actions.redraw)));
   }
-  if (canApply(raw)) {
+  if (raw.can_apply) {
     out.push(
       keyButton(className, t("atl.ask.apply"), `apply ${url}`, `cancel ${url}`, () => {
-        confirming.set(url, null);
+        confirm(url, { project: null, plannedAt: raw.planned_at, login });
         actions.redraw();
       }),
     );
   }
   return out;
+}
+
+/** Apply… opens for this plan and account, a failure before it gone. */
+function confirm(url: string, what: { project: string | null; plannedAt: string; login: string }): void {
+  if (asked.get(url)?.phase === "failed") asked.delete(url);
+  confirming.set(url, what);
 }
 
 /** What More holds: the Resumo (in the line), Explain, Full plan. */
@@ -267,39 +273,46 @@ function stepLine(url: string, step: Asked, actions: AtlantisActions): HTMLEleme
  * production", or, in red, "Apply and destroy 2".
  */
 function question(url: string, raw: Plan, name: string, actions: AtlantisActions): HTMLElement | null {
-  const only = confirming.get(url);
-  if (only === undefined) return null;
+  const open = confirming.get(url);
+  if (!open) return null;
+  const only = open.project;
   const login = actions.writer(url);
   const target = only === null ? undefined : raw.targets.find((x) => x.id === only && !x.applied);
-  // Its plan moved on (another run, that project applied), or no account to ask as: the question goes.
-  if (!login || !canApply(raw) || (only !== null && !target)) {
+  // Another plan, another account, that project applied, or nothing to apply: the question asked of that one goes.
+  if (login !== open.login || raw.planned_at !== open.plannedAt || !raw.can_apply || (only !== null && !target)) {
     confirming.delete(url);
     return null;
   }
   const step = asked.get(url);
   const sending = step?.phase === "sending";
-  const failed = step?.phase === "failed" && step.ask === "apply" ? step.error : null;
+  const failed = step?.phase === "failed" && step.ask === "apply" && step.project === only ? step.error : null;
   const command = target?.command ?? "atlantis apply";
   const panel = el("div", "box-confirm atl-confirm");
   const what = el("p", "atl-ask-what");
   what.append(`${t("atl.ask.comments")} `, el("code", undefined, command), ` ${t("atl.ask.on", name, login)}`);
   panel.append(what);
   const left = raw.targets.filter((x) => !x.applied);
+  const rest = !target && left.length < raw.targets.length;
   if (!target && raw.targets.length > 1) {
     const which = left.map((x) => x.label).join(", ");
-    panel.append(el("p", "box-as", left.length === raw.targets.length ? t("atl.ask.all", left.length, which) : t("atl.ask.rest", which)));
+    panel.append(el("p", "box-as", rest ? t("atl.ask.rest", which) : t("atl.ask.all", left.length, which)));
   }
-  const n = target ?? printed(raw);
-  const env = target ? target.env : raw.env;
-  const production = target ? target.production : raw.production;
+  // One project, what is left of them (Rust lists every one or none), or the whole plan.
+  const counted = target ? [target] : rest ? left : null;
+  const sum = (k: "add" | "change" | "destroy"): number => (counted ?? []).reduce((n, x) => n + x[k], 0);
+  const n = counted ? { add: sum("add"), change: sum("change"), destroy: sum("destroy") } : printed(raw);
+  const shown = counted?.find((x) => x.production) ?? counted?.[0];
+  const env = counted ? (shown?.env ?? null) : raw.env;
+  const production = counted ? Boolean(shown?.production) : raw.production;
   const numbers = el("p", "atl-line");
   numbers.append(el("span", undefined, `${t("line.add", n.add)} · ${t("line.change", n.change)} ·`), el("span", n.destroy > 0 ? "atl-line-hot" : undefined, t("line.destroy", n.destroy)));
   if (env) numbers.append(el("span", production ? "plan-env plan-env--prod" : "plan-env", env));
   panel.append(numbers);
-  if (n.destroy > 0) panel.append(el("p", "box-warn box-warn--hot", t("atl.ask.destroys", gone(raw, target ?? null, n.destroy))));
+  if (n.destroy > 0) panel.append(el("p", "box-warn box-warn--hot", t("atl.ask.destroys", gone(raw, counted?.map((x) => x.label) ?? null, n.destroy))));
   if (failed) panel.append(el("p", "box-error", t("review.failed", fromRust(failed))));
   const cancel = keyButton("btn-text", t("common.cancel"), `cancel ${url}`, `apply ${url}`, () => {
     confirming.delete(url);
+    if (asked.get(url)?.phase === "failed") asked.delete(url);
     actions.redraw();
   });
   const label = sending ? t("review.sending") : n.destroy > 0 ? t("atl.ask.goDestroy", n.destroy) : production && env ? t("atl.ask.goIn", env) : t("atl.ask.go");
@@ -315,9 +328,9 @@ function question(url: string, raw: Plan, name: string, actions: AtlantisActions
   return panel;
 }
 
-/** What goes, by name: the destroys and replacements of the plan, or of one project; the rest counted. */
-function gone(plan: Plan, target: PlanTarget | null, total: number): string {
-  const groups = plan.groups.filter((g) => (g.op === "destroy" || g.op === "replace") && (target === null || g.project === target.label)).slice(0, 5);
+/** What goes, by name: the destroys and replacements of the plan, or of the projects named (`labels`); the rest counted. */
+function gone(plan: Plan, labels: string[] | null, total: number): string {
+  const groups = plan.groups.filter((g) => (g.op === "destroy" || g.op === "replace") && (labels === null || (g.project !== null && labels.includes(g.project)))).slice(0, 5);
   if (groups.length === 0) return t("plan.resources", total);
   const names = groups.map((g) => (g.count > 1 ? `${kindName(g.kind, g.count)} ×${g.count}` : g.address)).join(", ");
   const rest = total - groups.reduce((sum, g) => sum + g.count, 0);
@@ -327,11 +340,12 @@ function gone(plan: Plan, target: PlanTarget | null, total: number): string {
 /** By a project's heading in the Resumo: "apply only this one", or that it was; none with one project, or no account to ask as. */
 function onlyOne(url: string, raw: Plan, project: string, name: string, actions: AtlantisActions): HTMLElement | null {
   const target = raw.targets.find((x) => x.label === project);
-  if (!target || !actions.writer(url)) return null;
+  const login = actions.writer(url);
+  if (!target || !login) return null;
   if (target.applied) return el("span", "plan-only-done", t("atl.ask.onlyDone"));
-  if (!canApply(raw) || busy(stepOf(url, raw))) return null;
+  if (!raw.can_apply || busy(stepOf(url, raw))) return null;
   const node = keyButton("btn-text plan-only", t("atl.ask.only"), `only ${url} ${target.id}`, `cancel ${url}`, () => {
-    confirming.set(url, target.id);
+    confirm(url, { project: target.id, plannedAt: raw.planned_at, login });
     actions.redraw();
   });
   node.setAttribute("aria-label", `${t("atl.ask.only")} · ${project} · ${name}`);
@@ -349,6 +363,8 @@ async function send(url: string, plan: Plan, login: string, ask: "plan" | "apply
     await api.githubAtlantis(login, url, plan.planned_at, ask, project);
     Object.assign(step, { phase: "sent", since: Date.now() });
     confirming.delete(url);
+    // Nothing else may redraw by then (the same answer from GitHub): the line says Atlantis is silent on time.
+    setTimeout(redraw, SILENT_MS + 1_000);
   } catch (error) {
     Object.assign(step, { phase: "failed", error: String(error) });
   }

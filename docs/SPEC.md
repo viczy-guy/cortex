@@ -995,13 +995,19 @@ opens on the pull request.
 as the account shown whose pull request it is (its own first, else the one
 asked to review it), on the line, in an Atlantis notice's box and on its
 card (ADR 0007). Run plan (Run plan again after a failure) comments
-`atlantis plan` at once: the plan changes nothing. Apply… first asks in
-the box: "Comments `atlantis apply` on infra-live #812 as @you", the
-projects when several ("Applies the 2 projects: …", or what is left), the
-numbers and where, and "Destroys: …" by name; its button says the weight,
-"Apply", "Apply in prod" or, in red, "Apply and destroy 2". With several
+`atlantis plan` at once: the plan changes nothing. Apply… shows only on a
+plan whose status Atlantis's own account wrote (named for Atlantis), and
+first asks in the box: "Comments `atlantis apply` on infra-live #812 as
+@you", the projects when several ("Applies the 2 projects: …", or what is
+left, with its numbers), the numbers and where, and "Destroys: …" by name;
+its button says the weight, "Apply", "Apply in prod" or, in red, "Apply
+and destroy 2". The question is for that plan and that account: another
+plan since, or another account, closes it; just before the comment goes,
+GitHub is read again, and another plan since sends nothing. With several
 projects changing, the Summary has "apply only this one" by each
-(`atlantis apply -p name`), and "✓ applied" once it was. Once sent, the
+(`atlantis apply -p name`), and "✓ applied" once it was; only when the
+plan's comment was read whole and adds up to its statuses, and every
+project can be named alone. Once sent, the
 line says "applying…" and under it "Applying… · commented `atlantis apply`
 on the PR as @you", until Atlantis's run moves; after three minutes
 without it, "Atlantis has not answered", with the pull request a click

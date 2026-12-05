@@ -683,6 +683,9 @@ export interface Plan {
   targets: PlanTarget[];
   /** An apply Atlantis refused to run: its plan stands, to apply once that is met (#163). */
   refused: "approval" | "mergeable" | "diverged" | "policies" | "locked" | "other" | null;
+  /** What Atlantis may be asked now, as Rust allows it (#163): Apply… only on a plan its own account wrote. */
+  can_plan: boolean;
+  can_apply: boolean;
   /** When this run's stage began, as GitHub writes it: a new run, another time. */
   at: string;
 }

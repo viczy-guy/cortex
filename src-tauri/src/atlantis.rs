@@ -7,7 +7,10 @@ use crate::{
     github::{self, GhError, GithubState},
     review::Writing,
 };
-use cortex_core::{atlantis::ask::Ask, reply};
+use cortex_core::{
+    atlantis::ask::{self, Ask},
+    reply,
+};
 use std::path::Path;
 use tauri::{AppHandle, Manager};
 
@@ -33,19 +36,21 @@ pub async fn github_atlantis(
         let (id, body) = place().ok_or(MOVED)?;
         let _writing = Writing::start()?;
         let gh = github::find_gh().ok_or("GitHub CLI not found")?;
-        post(&gh, &login, &id, &body, place)
+        post(&gh, &login, &id, &body, &planned_at, place)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// The comment, made as `login` on GitHub's own id for the pull request;
-/// `now` is where and what Ferlo reads for it by then.
+/// The comment, made as `login` on GitHub's own id for the pull request,
+/// for the plan of `planned_at`; `now` is where and what Ferlo reads for it
+/// by then.
 fn post(
     gh: &Path,
     login: &str,
     id: &str,
     body: &str,
+    planned_at: &str,
     now: impl Fn() -> Option<(String, String)>,
 ) -> Result<(), String> {
     let token = github::account_token(gh, login).map_err(|GhError(e)| e)?;
@@ -55,8 +60,25 @@ fn post(
         return Err(MOVED.into());
     }
     // `-f` sends each value as a string, as it is: no `@file`, no placeholders.
-    let query = format!("query={}", reply::COMMENT);
     let id_field = format!("id={id}");
+    // Ferlo's read may be seconds old, and Atlantis acts on its latest plan:
+    // GitHub's own word, just now, that it is still the one shown.
+    let latest = format!("query={}", ask::LATEST);
+    let read = [
+        "api",
+        "--hostname",
+        "github.com",
+        "graphql",
+        "-f",
+        &latest,
+        "-f",
+        &id_field,
+    ];
+    let response = github::run_gh(gh, &read, Some(&token)).map_err(|GhError(e)| e)?;
+    if !ask::still_latest(&response, planned_at) {
+        return Err(MOVED.into());
+    }
+    let query = format!("query={}", reply::COMMENT);
     let body_field = format!("body={body}");
     let args = [
         "api",
@@ -84,7 +106,17 @@ mod tests {
     use crate::suggestion::tests::{calls, fake_gh};
 
     const ID: &str = "PR_kwDOA1b2c35Rja3q";
-    const MADE: &str = r#"{"data":{"addComment":{"subject":{"id":"PR_kwDOA1b2c35Rja3q"},"commentEdge":{"node":{"id":"IC_kwDOA1b2c36Xa"}}}}}"#;
+    const AT: &str = "2026-11-25T10:00:00Z";
+
+    /// GitHub's answer to the read and to the comment at once: the fake
+    /// `gh` gives every call the same, each reads its own part.
+    fn made(latest: &str, on: &str) -> String {
+        serde_json::json!({"data": {
+            "node": {"commits": {"nodes": [{"commit": {"status": {"context": {"createdAt": latest}}}}]}},
+            "addComment": {"subject": {"id": on}, "commentEdge": {"node": {"id": "IC_kwDOA1b2c36Xa"}}},
+        }})
+        .to_string()
+    }
 
     fn here(body: &str) -> Option<(String, String)> {
         Some((ID.into(), body.into()))
@@ -92,15 +124,21 @@ mod tests {
 
     #[test]
     fn an_apply_is_one_comment_on_the_pull_requests_own_id_as_the_named_account() {
-        let gh = fake_gh(MADE);
+        let gh = fake_gh(&made(AT, ID));
         let body = "atlantis apply -p prod_iam";
-        assert_eq!(post(&gh, "voce", ID, body, || here(body)), Ok(()));
+        assert_eq!(post(&gh, "voce", ID, body, AT, || here(body)), Ok(()));
         let calls = calls(&gh);
-        assert_eq!(calls.matches("call\n").count(), 2, "{calls}");
-        // The token is read with none in hand, and only the write carries it.
+        assert_eq!(calls.matches("call\n").count(), 3, "{calls}");
+        // The token is read with none in hand; the plan read again and the
+        // comment carry it.
         assert!(calls.contains(
             "[auth]\n[token]\n[--hostname]\n[github.com]\n[--user]\n[voce]\ntoken=none\n"
         ));
+        assert!(calls.contains(&format!(
+            "[api]\n[--hostname]\n[github.com]\n[graphql]\n[-f]\n[query={}]\n\
+             [-f]\n[id={ID}]\ntoken=gho_fake123\n",
+            ask::LATEST
+        )));
         assert!(calls.contains(&format!(
             "[api]\n[--hostname]\n[github.com]\n[graphql]\n[-f]\n[query={}]\n\
              [-f]\n[id={ID}]\n[-f]\n[body={body}]\ntoken=gho_fake123\n",
@@ -111,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_plan_moved_or_a_pull_request_gone_while_the_token_was_read_sends_nothing() {
-        let gh = fake_gh(MADE);
+        let gh = fake_gh(&made(AT, ID));
         let body = "atlantis apply";
         for now in [
             None,
@@ -119,7 +157,7 @@ mod tests {
             here("atlantis plan"),
         ] {
             assert_eq!(
-                post(&gh, "voce", ID, body, || now.clone()),
+                post(&gh, "voce", ID, body, AT, || now.clone()),
                 Err(MOVED.into())
             );
         }
@@ -129,14 +167,30 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_for_another_pull_request_or_a_bad_login_fails() {
-        let gh = fake_gh(&MADE.replace(ID, "PR_kwDOOther"));
+    fn another_plan_on_github_since_ferlos_last_read_sends_nothing() {
+        let gh = fake_gh(&made("2026-11-25T10:03:00Z", ID));
+        let body = "atlantis apply";
         assert_eq!(
-            post(&gh, "voce", ID, "atlantis plan", || here("atlantis plan")),
+            post(&gh, "voce", ID, body, AT, || here(body)),
+            Err(MOVED.into())
+        );
+        let calls = calls(&gh);
+        assert!(calls.contains(ask::LATEST), "{calls}");
+        assert!(!calls.contains(reply::COMMENT), "{calls}");
+        let _ = std::fs::remove_dir_all(gh.parent().unwrap());
+    }
+
+    #[test]
+    fn an_answer_for_another_pull_request_or_a_bad_login_fails() {
+        let gh = fake_gh(&made(AT, "PR_kwDOOther"));
+        assert_eq!(
+            post(&gh, "voce", ID, "atlantis plan", AT, || here(
+                "atlantis plan"
+            )),
             Err("unexpected response from gh".into())
         );
         assert_eq!(
-            post(&gh, "-x", ID, "atlantis plan", || here("atlantis plan")),
+            post(&gh, "-x", ID, "atlantis plan", AT, || here("atlantis plan")),
             Err("invalid GitHub login".into())
         );
         let _ = std::fs::remove_dir_all(gh.parent().unwrap());

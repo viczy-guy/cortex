@@ -3,9 +3,10 @@
 //! Ferlo read, never from the page (ADR 0007). Atlantis decides the rest:
 //! its rules (approval, mergeable, locks) still stand.
 
-use super::{Plan, Project, Stage};
+use super::{named_for_atlantis, Plan, Project, Stage};
 use crate::github::{is_node_id, GithubSummary};
 use serde::Deserialize;
+use serde_json::Value;
 
 /// A name or a folder, at most this long, to go in a comment.
 const MAX_WORD: usize = 200;
@@ -47,27 +48,32 @@ fn word(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
 }
 
-/// A plan Atlantis can apply: planned, or its apply refused (the plan stands).
-fn applies(plan: &Plan) -> bool {
-    plan.stage == Stage::Planned || (plan.stage == Stage::ApplyFailed && plan.refused.is_some())
+/// Atlantis may plan again: a plan stands, or it or its apply failed.
+pub(super) fn can_plan(plan: &Plan) -> bool {
+    matches!(
+        plan.stage,
+        Stage::Planned | Stage::PlanFailed | Stage::ApplyFailed
+    )
+}
+
+/// Atlantis may apply: planned, or its apply refused (the plan stands); and
+/// only a plan whose status Atlantis's own account wrote, its numbers being
+/// the ones the island asks about.
+pub(super) fn can_apply(plan: &Plan) -> bool {
+    let stands = plan.stage == Stage::Planned
+        || (plan.stage == Stage::ApplyFailed && plan.refused.is_some());
+    stands && named_for_atlantis(&plan.author)
 }
 
 /// The comment that asks for `ask` on this plan, for one project of it
 /// (`project`, Atlantis's id for it) or all; `None` when the plan cannot
-/// take it: running, applied, locked by another pull request, or that
-/// project applied already.
+/// take it: running, applied, locked by another pull request, not
+/// Atlantis's own, or that project applied already.
 pub fn comment(plan: &Plan, ask: Ask, project: Option<&str>) -> Option<String> {
     match (ask, project) {
-        (Ask::Plan, None)
-            if matches!(
-                plan.stage,
-                Stage::Planned | Stage::PlanFailed | Stage::ApplyFailed
-            ) =>
-        {
-            Some("atlantis plan".into())
-        }
-        (Ask::Apply, None) if applies(plan) => Some("atlantis apply".into()),
-        (Ask::Apply, Some(id)) if applies(plan) => plan
+        (Ask::Plan, None) if can_plan(plan) => Some("atlantis plan".into()),
+        (Ask::Apply, None) if can_apply(plan) => Some("atlantis apply".into()),
+        (Ask::Apply, Some(id)) if can_apply(plan) => plan
             .targets
             .iter()
             .find(|t| t.id == id && !t.applied)
@@ -96,6 +102,21 @@ pub fn place(
         .as_ref()
         .filter(|plan| !planned_at.is_empty() && plan.planned_at == planned_at)?;
     Some((pull.node_id.clone(), comment(plan, ask, project)?))
+}
+
+/// The pull request's latest plan status, as GitHub has it: read again, as
+/// the account, just before its comment goes (`id`, its own id).
+pub const LATEST: &str = r#"query($id: ID!) { node(id: $id) { ... on PullRequest { commits(last: 1) { nodes { commit { status { context(name: "atlantis/plan") { createdAt } } } } } } } }"#;
+
+/// Whether GitHub's answer to [`LATEST`] still has the plan the island
+/// showed: Ferlo's own read may be seconds old, and `atlantis apply`
+/// applies whichever plan is the latest.
+pub fn still_latest(response: &str, planned_at: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(response) else {
+        return false;
+    };
+    let at = v.pointer("/data/node/commits/nodes/0/commit/status/context/createdAt");
+    !planned_at.is_empty() && at.and_then(Value::as_str) == Some(planned_at)
 }
 
 #[cfg(test)]
@@ -130,6 +151,7 @@ mod tests {
     fn plan(stage: Stage) -> Plan {
         let mut plan = crate::notices::tests::plan(stage, 1, 0);
         plan.targets = vec![target("iam", false), target("rds", true)];
+        plan.author = "atlantis-acme[bot]".into();
         plan
     }
 
@@ -209,6 +231,30 @@ mod tests {
         );
         assert_eq!(comment(&planned, Ask::Apply, Some("nope")), None);
         assert_eq!(comment(&planned, Ask::Plan, Some("iam")), None);
+        // A status anyone who may push wrote: its numbers may lie, never applied.
+        let mut forged = plan(Stage::Planned);
+        forged.author = "someone".into();
+        assert_eq!(comment(&forged, Ask::Apply, None), None);
+        assert_eq!(comment(&forged, Ask::Apply, Some("iam")), None);
+        assert_eq!(
+            comment(&forged, Ask::Plan, None).as_deref(),
+            Some("atlantis plan")
+        );
+    }
+
+    #[test]
+    fn a_comment_goes_only_while_the_plan_shown_is_still_the_latest_on_github() {
+        let answer = |at: &str| {
+            serde_json::json!({"data": {"node": {"commits": {"nodes": [{"commit": {"status": {"context": {"createdAt": at}}}}]}}}})
+                .to_string()
+        };
+        let at = "2026-11-25T10:00:00Z";
+        assert!(still_latest(&answer(at), at));
+        // Another plan since, none, or not an answer at all: nothing goes.
+        assert!(!still_latest(&answer("2026-11-25T10:03:00Z"), at));
+        assert!(!still_latest(&answer(""), ""));
+        assert!(!still_latest(r#"{"data": {"node": null}}"#, at));
+        assert!(!still_latest("not json", at));
     }
 
     #[test]

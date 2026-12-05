@@ -73,9 +73,11 @@ follows [Semantic Versioning](https://semver.org).
 - **Run plan and Apply… from the island:** a pull request's Atlantis line,
   an Atlantis notice's box and its card on the Atlantis tab have **Run plan**
   and **Apply…**, which comment `atlantis plan` or `atlantis apply` on the
-  pull request as your account. Apply… asks first, in the box: the comment,
-  where and as whom, the plan's numbers and environment, and what it
-  destroys, by name, in red. With several projects, each one in the Summary
+  pull request as your account. Apply… (on a plan Atlantis's own account
+  posted) asks first, in the box: the comment, where and as whom, the plan's
+  numbers and environment, and what it destroys, by name, in red; another
+  plan since closes the question, and GitHub is read again before the
+  comment goes. With several projects, each one in the Summary
   has **apply only this one**. Until Atlantis answers, the line says
   "Applying… · commented `atlantis apply` on the PR as @you", and after 3
   minutes that it has not answered; when Atlantis refuses the apply (no

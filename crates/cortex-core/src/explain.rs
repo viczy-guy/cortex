@@ -251,6 +251,8 @@ mod tests {
             applied: None,
             targets: vec![],
             refused: None,
+            can_plan: false,
+            can_apply: false,
             applied_ids: vec![],
             failed: 0,
             checks_failed: false,

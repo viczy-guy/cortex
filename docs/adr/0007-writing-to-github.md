@@ -64,8 +64,11 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    `-w workspace` unless the default one, for a project without a name),
    each name one word of letters, digits and `._/-`, never a flag nor `..`
    (`cortex_core::atlantis::ask`); and only while that plan can take it: an
-   apply once planned, or once Atlantis refused one (its plan stands), never
-   twice for a project applied alone. It counts once GitHub says the comment
+   apply once planned, or once Atlantis refused one (its plan stands, as its
+   comment, read whole, says of every project), never twice for a project
+   applied alone, and only of a plan whose status Atlantis's own account
+   wrote (named for Atlantis, as for the live log): anyone who may push can
+   write a status whose numbers lie. It counts once GitHub says the comment
    is made on that pull request; Atlantis decides the rest, by its own
    rules.
 4. **As the account the page names, through `gh`.** It must be an account
@@ -75,7 +78,10 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    meanwhile, or another pull request is at that address. A comment to
    Atlantis goes as an account whose pull request it is, or asked to review
    it, and nowhere once, its token read, another plan or another pull request
-   is there, or the words would change. A reply checks only
+   is there, or the words would change; then GitHub is read again, as that
+   account, just before: the pull request's latest plan must still be the
+   one shown (Ferlo's read may be seconds old, and Atlantis acts on its
+   latest plan). A reply checks only
    its account, once its token is read and, in a conversation, again just
    before it is written: turned off or hidden by then, nothing goes; its place
    stays the one fixed at the click. Its token goes only into the environment
