@@ -89,7 +89,7 @@
   border: 1.5px solid var(--ring-track);
   border-top-color: var(--ring-head);
   border-radius: 50%;
-  animation: atl-spin 1.2s linear infinite;
+  animation: atl-spin var(--spin) linear infinite;
 }
 .atl-icon { display: block; width: 12px; height: 12px; }
 .atl-icon circle { fill: currentColor; }
@@ -109,7 +109,7 @@
   border-top-color: var(--ring-head);
   border-radius: 50%;
   vertical-align: middle;
-  animation: atl-spin 1.2s linear infinite;
+  animation: atl-spin var(--spin) linear infinite;
 }
 @keyframes atl-spin { to { transform: rotate(360deg); } }
 
@@ -247,7 +247,7 @@
 }
 .atl-done .atl-node { border-color: transparent; background: var(--text); }
 .atl-done .atl-node::after { content: "✓"; }
-.atl-run .atl-node { border-top-color: var(--ring-head); animation: atl-spin 1s linear infinite; }
+.atl-run .atl-node { border-top-color: var(--ring-head); animation: atl-spin var(--spin) linear infinite; }
 .atl-wait .atl-node { border-color: var(--text); }
 .atl-lock .atl-node { border-color: transparent; background: var(--state-idle); color: var(--text); }
 .atl-lock .atl-node::after { content: "‖"; }

@@ -67,6 +67,7 @@ const MAX_OPEN = 1600;
 /** The open island's size, as its grip left it (#221) or as it comes. */
 let openSize: [number, number] = OPEN_SIZE;
 /** How long the island takes to open or fold. */
+/** The `--island` time in tokens.css (#244): open, close, resize. */
 const MORPH_MS = 360;
 /** Agent tags shown side by side; the rest becomes a counter. */
 const MAX_TAGS = 4;

@@ -26,7 +26,7 @@
   font-weight: 600;
   font-family: var(--font);
   cursor: pointer;
-  transition: filter 120ms ease;
+  transition: filter var(--fast) ease;
 }
 
 .btn:hover { filter: brightness(1.25); }
@@ -61,7 +61,7 @@
   max-height: 190px;
   overflow: auto;
   padding: 6px 0;
-  background: rgba(0, 0, 0, 0.3);
+  background: var(--surface-inset);
   border-radius: 7px;
   font-family: var(--font-mono);
   font-size: 11px;

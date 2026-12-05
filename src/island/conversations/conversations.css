@@ -47,7 +47,7 @@
 .msg-run span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-run i { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--ring-track); border-top-color: var(--state-working); border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) {
-  .msg-run i { animation: atl-spin 1.2s linear infinite; }
+  .msg-run i { animation: atl-spin var(--spin) linear infinite; }
 }
 .island--away .msg-run i { animation: none; }
 .chat-rename { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
@@ -71,7 +71,7 @@
   overflow-y: auto;
   padding: 7px 9px;
   border-radius: 7px;
-  background: rgba(0, 0, 0, 0.3);
+  background: var(--surface-inset);
   color: var(--text);
   font-size: 12px;
   line-height: 1.45;

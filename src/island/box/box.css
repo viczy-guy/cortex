@@ -21,29 +21,29 @@
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  border: 1.5px solid var(--line-faint);
   border-radius: 99px;
   background: var(--surface-solid);
   color: var(--c);
   cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+  transition: border-color var(--fast), box-shadow var(--fast), transform var(--fast);
 }
 .ask-puck[data-who="codex"] { --c: var(--agent-codex); }
 .ask-puck[data-who="terminal"] { --c: var(--text); }
 .ask-puck .tag-icon { width: 18px; height: 18px; stroke-width: 1.6; }
-.ask-puck:hover { border-color: rgba(255, 255, 255, 0.3); transform: translateY(-1px); }
+.ask-puck:hover { border-color: var(--line-hover); transform: translateY(-1px); }
 .ask-puck.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent); }
 .ask-puck:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .ask-puck.missing { filter: grayscale(1); opacity: 0.35; }
 .ask-cursor { fill: var(--brand); stroke: none; }
-.ask-sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.14); }
+.ask-sep { width: 1px; height: 22px; background: var(--line); }
 .ask-yours {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 36px;
   padding: 0 12px;
-  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  border: 1.5px dashed var(--line-dashed);
   border-radius: 99px;
   background: transparent;
   color: var(--text-dim);
@@ -51,7 +51,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.ask-yours:hover, .ask-yours.on { border-color: rgba(255, 255, 255, 0.3); color: var(--text); }
+.ask-yours:hover, .ask-yours.on { border-color: var(--line-hover); color: var(--text); }
 .ask-new {
   padding: 0 5px;
   border-radius: 4px;
@@ -77,7 +77,7 @@
 }
 .ask-lead { display: inline-flex; flex: none; padding: 3px; border: none; border-radius: 8px; background: transparent; color: var(--ask-color); }
 button.ask-lead { cursor: pointer; }
-button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08); }
+button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
 .ask-lead .tag-icon { width: 18px; height: 18px; stroke-width: 1.6; }
 .ask-text {
   flex: 1;
@@ -92,7 +92,7 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
   font-size: 13px;
   line-height: 1.45;
 }
-.ask-text::placeholder { color: rgba(235, 238, 245, 0.45); }
+.ask-text::placeholder { color: var(--text-placeholder); }
 .ask-send {
   flex: none;
   min-width: 26px;
@@ -117,13 +117,13 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: rgba(235, 238, 245, 0.55);
+  color: var(--text-dim);
   font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
 }
-.ask-pick b { color: rgba(235, 238, 245, 0.85); font-weight: 600; }
+.ask-pick b { color: var(--text-strong); font-weight: 600; }
 .ask-pick::after { content: " \25BE"; }
 .ask-pick:hover, .ask-pick.on { background: var(--btn-neutral-bg); color: var(--text); }
 .ask-hint { color: var(--text-faint); font-size: 11px; }
@@ -217,7 +217,7 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
   height: 15px;
   border-radius: 8px;
   background: var(--btn-neutral-bg);
-  transition: background 0.15s;
+  transition: background var(--fast);
 }
 .ask-switch::after {
   content: "";
@@ -228,7 +228,7 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
   height: 11px;
   border-radius: 50%;
   background: var(--text-dim);
-  transition: transform 0.15s;
+  transition: transform var(--fast);
 }
 .ask-switch.on { background: var(--brand); }
 .ask-switch.on::after { background: var(--text); transform: translateX(11px); }
@@ -238,7 +238,7 @@ button.ask-lead:hover, button.ask-lead.on { background: rgba(255, 255, 255, 0.08
 .ask-path {
   padding: 4px 7px;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.3);
+  background: var(--surface-inset);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 11.5px;

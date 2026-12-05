@@ -200,7 +200,7 @@ details.news-fixes, details.news-version {
 .opening svg { display: block; }
 .opening .sky { opacity: 0; overflow: hidden; background: linear-gradient(var(--opening-sky), var(--opening-sky-low) 62%); }
 .opening .brand {
-  background: var(--brand) radial-gradient(color-mix(in srgb, var(--brand) 80%, #000) 1.6px, transparent 1.8px) 0 0 / 14px 14px;
+  background: var(--brand) radial-gradient(color-mix(in srgb, var(--brand) 80%, var(--black)) 1.6px, transparent 1.8px) 0 0 / 14px 14px;
   clip-path: circle(0 at 50% 64%);
 }
 .opening:is(.rest, .upd) .brand { clip-path: none; }
@@ -210,7 +210,7 @@ details.news-fixes, details.news-version {
 .opening :is(.obj, .puff, .ufo) svg { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); }
 .opening .dash { position: absolute; left: 50%; top: 190px; width: 10px; height: 26px; margin-left: -5px; border-radius: 3px; background: var(--opening-paper); transform-origin: 50% 0; opacity: 0; }
 .opening :is(.puff, .ufo) { position: absolute; left: 230px; top: 150px; width: 0; height: 0; opacity: 0; }
-.opening .ufo { filter: drop-shadow(4px 4px 0 rgba(0, 0, 0, 0.25)); }
+.opening .ufo { filter: drop-shadow(4px 4px 0 var(--figure-shadow)); }
 .opening .white { background: var(--opening-paper); opacity: 0; }
 .opening:is(.rest, .upd) .fly { display: none; }
 .opening .ring { position: absolute; left: 50%; top: 140px; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 5px solid var(--opening-paper); border-radius: 50%; opacity: 0; }

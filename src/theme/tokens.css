@@ -1,104 +1,173 @@
 /*
- * Theme contract. Every visual decision in the island reads from these tokens.
- * A persona (e.g. a future mascot theme) overrides tokens under its own
- * [data-theme="…"] block — it never forks the components.
+ * Theme contract. Every visual decision reads from these tokens, in three
+ * layers (#244): the palette (raw colors, named by hue), what a color means
+ * (surfaces, text, tones), and the pieces (buttons, plans, tags). Components
+ * read the last two; a theme or a persona swaps the meanings under its own
+ * [data-theme="…"] block — it never forks the components. A color literal
+ * anywhere else in the CSS fails `npm run check` (scripts/check-colors.mjs).
  */
 
 :root,
 [data-theme="sober"] {
+  /* ---- Palette ---------------------------------------------------------- */
+  --black: #000;
+  --white: #fff;
+  --snow: #f5f6fa;
+  --ink-950: #0b0d11;
+  --ink-900: #111318;
+  --ink-850: #1a1c23;
+  --gray-500: #6b7280;
+  --zinc-300: #d4d4d8;
+  --steel-600: #4a5162;
+  --teal-300: #5eead4;
+  --teal-400: #4bdcc4;
+  --teal-700: #178f80;
+  --teal-800: #0f6b60;
+  --emerald-300: #6ee7b7;
+  --emerald-400: #34d399;
+  --green-300: #86efac;
+  --blue-300: #93c5fd;
+  --blue-400: #60a5fa;
+  --blue-450: #5b9dff;
+  --sky-100: #d6efff;
+  --sky-300: #6ebcf2;
+  --cyan-300: #67e8f9;
+  --cyan-450: #3fc1dc;
+  --indigo-300: #a5b4fc;
+  --violet-300: #c4b5fd;
+  --violet-400: #a78bfa;
+  --pink-300: #f9a8d4;
+  --red-300: #fca5a5;
+  --red-400: #f87171;
+  --coral-400: #fb7a59;
+  --orange-300: #f0a679;
+  --peach-300: #fdba74;
+  --amber-300: #fcd34d;
+  --amber-400: #fbbf24;
+  --yellow-300: #fde047;
+  --brown-400: #a07a5e;
+  --brown-600: #6b4d3a;
+
+  /* ---- Scales: four times (#244), eases, sizes --------------------------- */
+  /* rápido: hover, press, a color; base: "Saved ✓", a tab, a menu; ilha: open,
+     close, resize (MORPH_MS in src/island/main.ts); giro: every spinning ring. */
+  --fast: 120ms;
+  --base: 200ms;
+  --island: 360ms;
+  --spin: 1.2s;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-island: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* ---- Meanings ---------------------------------------------------------- */
   /* Surfaces */
-  --surface-solid: #111318;
+  --surface-solid: var(--ink-900);
   --surface: rgba(17, 19, 24, 0.88);
   --surface-raised: rgba(28, 31, 38, 0.92);
   /* The same over the notch's black, opaque: what hides a line behind it. */
-  --surface-raised-solid: #1a1c23;
+  --surface-raised-solid: var(--ink-850);
   --surface-border: rgba(255, 255, 255, 0.09);
+  /* A well cut into a surface: a code block, a terminal, a field. */
+  --surface-inset: rgba(0, 0, 0, 0.3);
+  --surface-inset-soft: rgba(0, 0, 0, 0.25);
+  /* Thin lines and fills on the island's black: a rest, a hover. */
+  --line-faint: rgba(255, 255, 255, 0.1);
+  --line: rgba(255, 255, 255, 0.14);
+  --line-dashed: rgba(255, 255, 255, 0.16);
+  --line-hover: rgba(255, 255, 255, 0.3);
+  --fill-hover: rgba(255, 255, 255, 0.08);
+  /* A shadow cast by a drawn figure. */
+  --figure-shadow: rgba(0, 0, 0, 0.25);
 
   /* The island: the camera notch's black, and the mascot at rest. */
-  --notch: #000;
+  --notch: var(--black);
   --notch-height: 30px;
   --notch-min-width: 64px;
   --mascot: rgba(245, 246, 250, 0.95);
   /* The mascots with a body of their own (#193): the island's color goes to their eyes. */
-  --mascot-ink: #0b0d11;
-  --mascot-white: #f5f6fa;
-  --mascot-bandana: #fb7a59;
+  --mascot-ink: var(--ink-950);
+  --mascot-white: var(--snow);
+  --mascot-bandana: var(--coral-400);
   /* The Sticker's body: the user's pick (#194), set by `applyLook`. */
   --mascot-body: var(--mascot-ink);
-  --mascot-steel: #4a5162;
-  --mascot-fur: #6b4d3a;
-  --mascot-fur-light: #a07a5e;
+  --mascot-steel: var(--steel-600);
+  --mascot-fur: var(--brown-600);
+  --mascot-fur-light: var(--brown-400);
   /* The opening (#192): its sky, and the paper of its bubble, buttons and stamp. */
-  --opening-sky: #6ebcf2;
-  --opening-sky-low: #d6efff;
-  --opening-paper: #fff;
-  --opening-stamp: #fde047;
+  --opening-sky: var(--sky-300);
+  --opening-sky-low: var(--sky-100);
+  --opening-paper: var(--white);
+  --opening-stamp: var(--yellow-300);
   /* The brand's color in shade: the opening's hills, ground and road once the
      mascot lands. `applyLook` mixes them again from a picked main color (#194). */
-  --brand-hill: #4bdcc4;
-  --brand-ground: #178f80;
-  --brand-road: #0f6b60;
+  --brand-hill: var(--teal-400);
+  --brand-ground: var(--teal-700);
+  --brand-road: var(--teal-800);
 
   /* One meaning per color, on the mascot and the border (#78). */
-  --tone-green: #34d399;
-  --tone-blue: #5b9dff;
-  --tone-amber: #fbbf24;
-  --tone-red: #f87171;
+  --tone-green: var(--emerald-400);
+  --tone-blue: var(--blue-450);
+  --tone-amber: var(--amber-400);
+  --tone-red: var(--red-400);
   /* What came while nobody was looking (#157): light, never taken for red. */
-  --tone-pink: #f9a8d4;
+  --tone-pink: var(--pink-300);
   /* Atlantis (#173): its logo's turquoise, for a plan ready or applied. */
-  --tone-atlantis: #3fc1dc;
+  --tone-atlantis: var(--cyan-450);
   /* A ring turning while Atlantis runs: its track and its head. */
   --ring-track: rgba(235, 238, 245, 0.16);
   --ring-head: rgba(235, 238, 245, 0.92);
 
-  /* Atlantis plans (#161): what a plan does, sign by sign. */
-  --plan-add: #6ee7b7;
-  --plan-add-bg: rgba(52, 211, 153, 0.14);
-  --plan-change: #fcd34d;
-  --plan-change-bg: rgba(251, 191, 36, 0.12);
-  --plan-replace: #fdba74;
-  --plan-replace-bg: rgba(251, 146, 60, 0.14);
-  --plan-destroy: #fca5a5;
-  --plan-destroy-bg: rgba(248, 113, 113, 0.16);
-
-  /* Agent tags: dark text on a light color per agent. */
-  --tag-text: #111318;
-  --agent-claude-code: #f0a679;
-  --agent-codex: #d4d4d8;
-  --agent-gemini: #93c5fd;
-  --agent-1: #a5b4fc;
-  --agent-2: #c4b5fd;
-  --agent-3: #86efac;
-  --agent-4: #fcd34d;
-  --agent-5: #f9a8d4;
-  --agent-6: #67e8f9;
-
   /* Text */
   --text: rgba(235, 238, 245, 0.95);
+  --text-strong: rgba(235, 238, 245, 0.85);
   --text-dim: rgba(235, 238, 245, 0.55);
+  --text-placeholder: rgba(235, 238, 245, 0.45);
   --text-faint: rgba(235, 238, 245, 0.32);
 
   /* Brand */
-  --brand: #5eead4;
+  --brand: var(--teal-300);
 
   /* Session states */
-  --state-idle: #6b7280;
-  --state-thinking: #a78bfa;
-  --state-working: #60a5fa;
-  --state-waiting: #fbbf24;
-  --state-finished: #34d399;
-  --state-error: #f87171;
+  --state-idle: var(--gray-500);
+  --state-thinking: var(--violet-400);
+  --state-working: var(--blue-400);
+  --state-waiting: var(--amber-400);
+  --state-finished: var(--emerald-400);
+  --state-error: var(--red-400);
 
   /* Diff */
-  --diff-add: #34d399;
-  --diff-del: #f87171;
+  --diff-add: var(--emerald-400);
+  --diff-del: var(--red-400);
+
+  /* ---- Pieces ------------------------------------------------------------ */
+  /* Atlantis plans (#161): what a plan does, sign by sign. */
+  --plan-add: var(--emerald-300);
+  --plan-add-bg: rgba(52, 211, 153, 0.14);
+  --plan-change: var(--amber-300);
+  --plan-change-bg: rgba(251, 191, 36, 0.12);
+  --plan-replace: var(--peach-300);
+  --plan-replace-bg: rgba(251, 146, 60, 0.14);
+  --plan-destroy: var(--red-300);
+  --plan-destroy-bg: rgba(248, 113, 113, 0.16);
+
+  /* Agent tags: dark text on a light color per agent. */
+  --tag-text: var(--ink-900);
+  --agent-claude-code: var(--orange-300);
+  --agent-codex: var(--zinc-300);
+  --agent-gemini: var(--blue-300);
+  --agent-1: var(--indigo-300);
+  --agent-2: var(--violet-300);
+  --agent-3: var(--green-300);
+  --agent-4: var(--amber-300);
+  --agent-5: var(--pink-300);
+  --agent-6: var(--cyan-300);
+  /* The mini reviewer (#86). */
+  --reviewer-color: var(--violet-400);
 
   /* Buttons */
   --btn-allow-bg: rgba(52, 211, 153, 0.16);
-  --btn-allow-fg: #6ee7b7;
+  --btn-allow-fg: var(--emerald-300);
   --btn-deny-bg: rgba(248, 113, 113, 0.14);
-  --btn-deny-fg: #fca5a5;
+  --btn-deny-fg: var(--red-300);
   --btn-neutral-bg: rgba(255, 255, 255, 0.07);
   --btn-neutral-fg: var(--text-dim);
   --btn-pink-bg: rgba(249, 168, 212, 0.18);

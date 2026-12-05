@@ -115,7 +115,7 @@
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text);
-  background: rgba(0, 0, 0, 0.3);
+  background: var(--surface-inset);
   border-radius: 7px;
   padding: 7px 9px;
   word-break: break-all;
