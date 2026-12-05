@@ -1051,6 +1051,7 @@ mod tests {
             head: format!("feat/{number}"),
             requested_at: None,
             requested_by: None,
+            node_id: String::new(),
             additions: 0,
             deletions: 0,
             files: 0,

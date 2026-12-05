@@ -43,6 +43,15 @@ pub fn is_valid_login(login: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// GitHub's own id for a node, as its GraphQL API writes it: `PR_kwDO…`, or
+/// the older base64.
+pub fn is_node_id(id: &str) -> bool {
+    (1..=100).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'=' | b'+' | b'/'))
+}
+
 pub fn is_valid_token(token: &str) -> bool {
     (1..=255).contains(&token.len())
         && token
@@ -167,7 +176,7 @@ pub const QUERY: &str = r#"query {
   }
   reviews: search(query: "is:open is:pr review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
     issueCount
-    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login } additions deletions changedFiles
+    nodes { ... on PullRequest { id number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login } additions deletions changedFiles
       timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 10) { nodes { ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } } } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
@@ -223,6 +232,10 @@ pub struct PullRequest {
     pub requested_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_by: Option<String>,
+    /// On a review request: GitHub's own id for it, where a review from the
+    /// island goes (#91); a renamed repository never moves it.
+    #[serde(skip)]
+    pub node_id: String,
     /// Its size as GitHub counts it: lines added and removed, files (#255).
     pub additions: u64,
     pub deletions: u64,
@@ -572,6 +585,11 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                     .into(),
                 requested_at,
                 requested_by,
+                node_id: n["id"]
+                    .as_str()
+                    .filter(|id| is_node_id(id))
+                    .unwrap_or_default()
+                    .into(),
                 additions: size("additions"),
                 deletions: size("deletions"),
                 files: size("changedFiles"),
@@ -854,6 +872,46 @@ mod tests {
                 .mine
                 .len(),
             1
+        );
+    }
+    #[test]
+    fn a_review_request_keeps_githubs_own_id_only_when_it_has_its_shape() {
+        let long = "a".repeat(101);
+        let ids = [
+            "PR_kwDOA1b2c35Rja3q",
+            "MDExOlB1bGxSZXF1ZXN0MjE5MzU0NTk=",
+            "PR_x y",
+            "",
+            long.as_str(),
+        ];
+        let nodes: Vec<Value> = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let mut n = node();
+                n["number"] = json!(i + 1);
+                n["url"] = json!(format!("https://github.com/o/r/pull/{}", i + 1));
+                n["id"] = json!(id);
+                n
+            })
+            .collect();
+        let mut v = response(vec![]);
+        v["data"]["reviews"] = json!({"issueCount": nodes.len(), "nodes": nodes});
+        let s = parse_summary(&v.to_string(), 0).unwrap();
+        let read: Vec<&str> = s
+            .review_requests
+            .iter()
+            .map(|p| p.node_id.as_str())
+            .collect();
+        assert_eq!(
+            read,
+            [
+                "PR_kwDOA1b2c35Rja3q",
+                "MDExOlB1bGxSZXF1ZXN0MjE5MzU0NTk=",
+                "",
+                "",
+                ""
+            ]
         );
     }
     #[test]

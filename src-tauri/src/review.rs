@@ -69,31 +69,34 @@ fn send(
     // address the page made up.
     let state = app.state::<GithubState>();
     let pull = state.asking(login, url).ok_or(NOT_ASKING)?;
-    let endpoint = review::endpoint(&pull).ok_or(NOT_ASKING)?;
     let _writing = Writing::start()?;
     let gh = github::find_gh().ok_or("GitHub CLI not found")?;
-    post(&gh, login, &endpoint, verdict, &body, &pull, || {
-        state.asking(login, url).is_some()
+    post(&gh, login, verdict, &body, &pull, || {
+        state.asking(login, url)
     })
 }
 
-/// The review, made as `login`.
+/// The review, made as `login`, on GitHub's own id for `pull`; `now` is
+/// what Ferlo reads at that address by then.
 fn post(
     gh: &Path,
     login: &str,
-    endpoint: &str,
     verdict: Verdict,
     body: &str,
     pull: &PullRequest,
-    still_asking: impl Fn() -> bool,
+    now: impl Fn() -> Option<PullRequest>,
 ) -> Result<(), String> {
+    let id = review::target(pull).ok_or(NOT_ASKING)?;
     let token = github::account_token(gh, login).map_err(|GhError(e)| e)?;
-    // Turned off, hidden or answered elsewhere while the token was read:
-    // nothing goes.
-    if !still_asking() {
+    // Turned off, hidden, answered elsewhere, or another pull request at
+    // that address while the token was read: nothing goes.
+    if now().is_none_or(|again| again.node_id != id) {
         return Err(NOT_ASKING.into());
     }
-    // `-f` sends each value as it is: no `@file`, no placeholders.
+    // `-f` sends each value as a string, as it is: no `@file`, no
+    // placeholders; all but `query` are its variables.
+    let query = format!("query={}", review::MUTATION);
+    let id = format!("id={id}");
     let event = format!("event={}", verdict.event());
     let body = format!("body={body}");
     let response = github::run_gh(
@@ -102,9 +105,11 @@ fn post(
             "api",
             "--hostname",
             "github.com",
-            "--method",
-            "POST",
-            endpoint,
+            "graphql",
+            "-f",
+            &query,
+            "-f",
+            &id,
             "-f",
             &event,
             "-f",
@@ -137,6 +142,7 @@ pub(crate) fn asked() -> PullRequest {
         head: String::new(),
         requested_at: None,
         requested_by: Some("ana".into()),
+        node_id: "PR_kwDOA1b2c35Rja3q".into(),
         additions: 120,
         deletions: 30,
         files: 4,
@@ -156,23 +162,17 @@ mod tests {
     use super::*;
     use crate::suggestion::tests::{calls, fake_gh};
 
-    const MADE: &str = r#"{"id":80,"state":"APPROVED","html_url":"https://github.com/mt/infra-live/pull/412#pullrequestreview-80"}"#;
-    const ENDPOINT: &str = "repos/mt/infra-live/pulls/412/reviews";
+    const MADE: &str = r#"{"data":{"addPullRequestReview":{"pullRequestReview":{"state":"APPROVED","pullRequest":{"id":"PR_kwDOA1b2c35Rja3q"}}}}}"#;
 
     #[test]
-    fn a_review_is_one_post_to_the_pull_requests_reviews_as_the_named_account() {
+    fn a_review_is_one_write_to_the_pull_requests_own_id_as_the_named_account() {
         let gh = fake_gh(MADE);
-        let body = "@file {owner}\n\nEnviado pelo [Ferlo](https://github.com/viczy-guy/cortex).";
+        let body =
+            "@file {owner} $id\n\nEnviado pelo [Ferlo](https://github.com/viczy-guy/cortex).";
         assert_eq!(
-            post(
-                &gh,
-                "voce",
-                ENDPOINT,
-                Verdict::Approve,
-                body,
-                &asked(),
-                || true
-            ),
+            post(&gh, "voce", Verdict::Approve, body, &asked(), || Some(
+                asked()
+            )),
             Ok(())
         );
         let calls = calls(&gh);
@@ -182,9 +182,10 @@ mod tests {
             "[auth]\n[token]\n[--hostname]\n[github.com]\n[--user]\n[voce]\ntoken=none\n"
         ));
         assert!(calls.contains(&format!(
-            "[api]\n[--hostname]\n[github.com]\n[--method]\n[POST]\n\
-             [{ENDPOINT}]\n[-f]\n[event=APPROVE]\n[-f]\n[body={body}]\n\
-             token=gho_fake123\n"
+            "[api]\n[--hostname]\n[github.com]\n[graphql]\n[-f]\n[query={}]\n\
+             [-f]\n[id=PR_kwDOA1b2c35Rja3q]\n[-f]\n[event=APPROVE]\n[-f]\n[body={body}]\n\
+             token=gho_fake123\n",
+            review::MUTATION
         )));
         let _ = std::fs::remove_dir_all(gh.parent().unwrap());
     }
@@ -194,42 +195,41 @@ mod tests {
         let gh = fake_gh(MADE);
         // Asked for changes, GitHub says approved: not what was sent.
         assert_eq!(
-            post(
-                &gh,
-                "voce",
-                ENDPOINT,
-                Verdict::RequestChanges,
-                "b",
-                &asked(),
-                || true
-            ),
+            post(&gh, "voce", Verdict::RequestChanges, "b", &asked(), || {
+                Some(asked())
+            }),
             Err("unexpected response from gh".into())
         );
         assert_eq!(
-            post(&gh, "-x", ENDPOINT, Verdict::Approve, "b", &asked(), || {
-                true
-            }),
+            post(&gh, "-x", Verdict::Approve, "b", &asked(), || Some(asked())),
             Err("invalid GitHub login".into())
         );
         let _ = std::fs::remove_dir_all(gh.parent().unwrap());
     }
 
     #[test]
-    fn a_request_gone_while_the_token_was_read_sends_nothing() {
+    fn a_request_gone_or_moved_while_the_token_was_read_sends_nothing() {
         let gh = fake_gh(MADE);
+        let mut other = asked();
+        other.node_id = "PR_kwDOOther".into();
+        for now in [None, Some(other)] {
+            assert_eq!(
+                post(&gh, "voce", Verdict::Approve, "b", &asked(), || now.clone()),
+                Err(NOT_ASKING.into())
+            );
+        }
+        // Nor without GitHub's id for it: no token read either.
+        let mut unknown = asked();
+        unknown.node_id = String::new();
         assert_eq!(
-            post(
-                &gh,
-                "voce",
-                ENDPOINT,
-                Verdict::Approve,
-                "b",
-                &asked(),
-                || false
-            ),
+            post(&gh, "voce", Verdict::Approve, "b", &unknown, || Some(
+                unknown.clone()
+            )),
             Err(NOT_ASKING.into())
         );
-        assert!(!calls(&gh).contains("[api]"));
+        let calls = calls(&gh);
+        assert!(!calls.contains("[api]"), "{calls}");
+        assert_eq!(calls.matches("[auth]").count(), 2, "{calls}");
         let _ = std::fs::remove_dir_all(gh.parent().unwrap());
     }
 

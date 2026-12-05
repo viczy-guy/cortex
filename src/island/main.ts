@@ -424,21 +424,21 @@ function reviewPulls(): Map<string, PullRequest> {
   return pulls;
 }
 
-/**
- * A pull request of any account shown, by its address: a box's size, checks
- * and approvers (#255). A review's from the reviews asked: another account
- * shown may have it as its own, without who asked.
- */
 /** The first shown account a review request asks: the one to approve as (#91). */
 function reviewerOf(url: string): string | undefined {
   return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.review_requests.some((p) => p.url === url))?.login;
 }
 
-/** The pull requests asking a shown account for its review. */
-function reviewUrls(): Set<string> {
-  return new Set((github?.enabled ? shownAccounts(github.accounts) : []).flatMap(({ summary }) => summary.review_requests.map((p) => p.url)));
+/** The review requests each shown account read, by login in lower case. */
+function reviewsAsked(): Map<string, Set<string>> {
+  return new Map((github?.enabled ? shownAccounts(github.accounts) : []).map(({ login, summary }) => [login.toLowerCase(), new Set(summary.review_requests.map((p) => p.url))]));
 }
 
+/**
+ * A pull request of any account shown, by its address: a box's size, checks
+ * and approvers (#255). A review's from the reviews asked: another account
+ * shown may have it as its own, without who asked.
+ */
 function pullByUrl(url: string, review: boolean): PullRequest | undefined {
   for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
     // One you approved, merged (#260), is in neither open list.
@@ -1904,7 +1904,7 @@ async function start(): Promise<void> {
     const same = githubShown(github) === githubShown(event.payload);
     github = event.payload;
     // A review sent leaves with its request (#91).
-    keepReviews(reviewUrls());
+    keepReviews(reviewsAsked());
     if (!same) render();
   });
   let photosChanged = false;

@@ -25,23 +25,25 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    it is (one of three kinds), the text and the account; never a repository
    or an address. A review goes only to a pull request Rust read, in its
    last answer for that account, as asking it for its review: the page's
-   address only picks one of them, and the call is built from what Rust read,
-   once its repository and page are checked to have GitHub's own shape
-   (`cortex_core::review::endpoint`).
+   address only picks one of them, and the review goes to GitHub's own id
+   for it, from that read (`addPullRequestReview`,
+   `cortex_core::review::MUTATION`): a repository renamed, and its name
+   taken by another, never moves it.
 3. **Checked and capped in `cortex-core`.** The text: not empty, at most
    2,000 characters, line ends made `\n`, no other control character (nor
    the ones that turn text around, which could disguise a title). The title
    is made from it there. GitHub's answer counts only when the issue's
    page is in the same repository, or when the review it made is the one
-   sent, on that pull request's page. A review's words get the same check;
+   sent, on that pull request's id. A review's words get the same check;
    its last line says Ferlo sent it, in the app's language.
 4. **As the account the page names, through `gh`.** It must be an account
    Ferlo reads now (for a review, one the pull request asks), checked again
-   once its token is read (turned off, hidden or answered meanwhile,
-   nothing goes). Its token goes only into the environment
+   once its token is read (turned off, hidden or answered meanwhile, or
+   another pull request at that address, nothing goes). Its token goes only into the environment
    of that one `gh api` call, as for reads (ADR 0005); Ferlo stores none.
    The values go as `-f` fields: `gh` reads no file and fills in no
-   placeholder from them.
+   placeholder from them; a review's are GraphQL variables, never part of
+   the query.
 5. **One at a time.** A second click while one is on its way is refused:
    one suggestion, and one write from the island.
 6. **Without an account,** the browser opens GitHub's own form, filled in,

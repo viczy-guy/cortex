@@ -487,7 +487,7 @@ export const pt: Messages = {
 
   "rows.clearAll": "Limpar tudo",
   "rows.open": (say: string) => `${say} · abrir no GitHub`,
-  "rows.showSteps": (say: string) => `${say} · ver na aba Atlantis`,
+  "rows.openHere": (say: string) => `${say} · abrir aqui`,
 
   "box.finished": (who: string) => `${who} terminou`,
   "box.waits": (who: string) => `${who} espera você`,

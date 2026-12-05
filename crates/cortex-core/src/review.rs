@@ -1,16 +1,21 @@
 //! Approving a pull request, or asking for changes, from its box in the
 //! island (#91): only one that asks the account for its review, as Ferlo
-//! last read it, with words checked here (ADR 0007).
+//! last read it, sent to GitHub's own id for it, with words checked here
+//! (ADR 0007).
 
 use serde::Deserialize;
+use serde_json::Value;
 
-use crate::github::{is_valid_login, GithubSummary, PullRequest};
+use crate::github::{is_node_id, GithubSummary, PullRequest};
 use crate::suggestion::{clean_text, TextError};
 
 /// Ferlo's page, which the review's last line links to.
 pub const FERLO_URL: &str = "https://github.com/viczy-guy/cortex";
-/// GitHub's longest repository name.
-const MAX_NAME: usize = 100;
+
+/// The one write a review is, sent through `gh api graphql` with `id`,
+/// `event` and `body` as its variables: to the pull request's own id, which
+/// a renamed repository, its name taken by another, never moves.
+pub const MUTATION: &str = "mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String!) { addPullRequestReview(input: {pullRequestId: $id, event: $event, body: $body}) { pullRequestReview { state pullRequest { id } } } }";
 
 /// What the box sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -44,23 +49,10 @@ pub fn asking<'a>(summary: &'a GithubSummary, url: &str) -> Option<&'a PullReque
     summary.review_requests.iter().find(|pull| pull.url == url)
 }
 
-/// The address a review of `pull` goes to, `repos/owner/name/pulls/412/reviews`,
-/// when its repository and page have GitHub's own shape: nothing in them
-/// can lead the call anywhere else.
-pub fn endpoint(pull: &PullRequest) -> Option<String> {
-    let (owner, name) = pull.repo.split_once('/')?;
-    let name_ok = !name.is_empty()
-        && name.len() <= MAX_NAME
-        && name != "."
-        && name != ".."
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
-    (is_valid_login(owner)
-        && name_ok
-        && pull.number > 0
-        && pull.url == format!("https://github.com/{}/pull/{}", pull.repo, pull.number))
-    .then(|| format!("repos/{}/pulls/{}/reviews", pull.repo, pull.number))
+/// Where a review of `pull` goes: GitHub's own id for it, from Ferlo's read,
+/// when it has GitHub's shape.
+pub fn target(pull: &PullRequest) -> Option<&str> {
+    is_node_id(&pull.node_id).then_some(pull.node_id.as_str())
 }
 
 /// The review's words: for changes, yours first (GitHub asks for some),
@@ -72,21 +64,14 @@ pub fn body(verdict: Verdict, text: &str, mark: &str) -> Result<String, TextErro
     }
 }
 
-/// Whether GitHub's answer is that review, on that pull request.
+/// Whether GitHub's answer is that review, made on that pull request.
 pub fn reviewed(response: &str, verdict: Verdict, pull: &PullRequest) -> bool {
-    #[derive(Deserialize)]
-    struct Made {
-        state: String,
-        html_url: String,
-    }
-    serde_json::from_str::<Made>(response).is_ok_and(|made| {
-        made.state == verdict.state()
-            && made
-                .html_url
-                .strip_prefix(pull.url.as_str())
-                .and_then(|rest| rest.strip_prefix("#pullrequestreview-"))
-                .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
-    })
+    let Ok(answer) = serde_json::from_str::<Value>(response) else {
+        return false;
+    };
+    let made = &answer["data"]["addPullRequestReview"]["pullRequestReview"];
+    made["state"] == verdict.state()
+        && target(pull).is_some_and(|id| made["pullRequest"]["id"] == id)
 }
 
 #[cfg(test)]
@@ -109,6 +94,7 @@ mod tests {
             head: String::new(),
             requested_at: None,
             requested_by: Some("ana".into()),
+            node_id: "PR_kwDOA1b2c35Rja3q".into(),
             additions: 1,
             deletions: 0,
             files: 1,
@@ -124,40 +110,18 @@ mod tests {
     }
 
     #[test]
-    fn a_review_goes_only_to_a_pull_request_of_githubs_own_shape() {
-        let good = pull(
-            "mt-org/infra.live_2",
-            412,
-            "https://github.com/mt-org/infra.live_2/pull/412",
-        );
-        assert_eq!(
-            endpoint(&good).as_deref(),
-            Some("repos/mt-org/infra.live_2/pulls/412/reviews")
-        );
-        for bad in [
-            pull("mt/../x", 1, "https://github.com/mt/../x/pull/1"),
-            pull("mt/..", 1, "https://github.com/mt/../pull/1"),
-            pull("-mt/x", 1, "https://github.com/-mt/x/pull/1"),
-            pull("mt/x?y", 1, "https://github.com/mt/x?y/pull/1"),
-            pull("mt/x y", 1, "https://github.com/mt/x y/pull/1"),
-            pull("mt", 1, "https://github.com/mt/pull/1"),
-            pull("mt/x/y", 1, "https://github.com/mt/x/y/pull/1"),
-            pull("mt/x", 0, "https://github.com/mt/x/pull/0"),
-            // The page and the repository must say the same.
-            pull("mt/x", 1, "https://github.com/other/x/pull/1"),
-            pull("mt/x", 1, "https://github.com/mt/x/pull/2"),
-            pull("mt/x", 1, "https://github.com/mt/x/issues/1"),
-        ] {
-            assert_eq!(endpoint(&bad), None, "{}", bad.repo);
+    fn a_review_goes_to_githubs_own_id_for_the_pull_request_only() {
+        let mut asked = pull("mt/x", 412, "https://github.com/mt/x/pull/412");
+        assert_eq!(target(&asked), Some("PR_kwDOA1b2c35Rja3q"));
+        for bad in ["", "PR_x y", "PR_x\n", "PR_\"x\""] {
+            asked.node_id = bad.into();
+            assert_eq!(target(&asked), None, "{bad:?}");
         }
-        assert_eq!(
-            endpoint(&pull(
-                &format!("mt/{}", "x".repeat(101)),
-                1,
-                &format!("https://github.com/mt/{}/pull/1", "x".repeat(101))
-            )),
-            None
-        );
+        asked.node_id = "a".repeat(101);
+        assert_eq!(target(&asked), None);
+        // Its words go as variables, never into the mutation itself.
+        assert!(MUTATION
+            .starts_with("mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String!)"));
     }
 
     #[test]
@@ -207,16 +171,19 @@ mod tests {
     #[test]
     fn only_githubs_answer_for_that_review_counts() {
         let asked = pull("mt/x", 412, "https://github.com/mt/x/pull/412");
-        let made =
-            |state: &str, url: &str| format!(r#"{{"id":80,"state":"{state}","html_url":"{url}"}}"#);
-        let here = "https://github.com/mt/x/pull/412#pullrequestreview-80";
+        let made = |state: &str, id: &str| {
+            format!(
+                r#"{{"data":{{"addPullRequestReview":{{"pullRequestReview":{{"state":"{state}","pullRequest":{{"id":"{id}"}}}}}}}}}}"#
+            )
+        };
+        let here = "PR_kwDOA1b2c35Rja3q";
         assert!(reviewed(&made("APPROVED", here), Verdict::Approve, &asked));
         assert!(reviewed(
             &made("CHANGES_REQUESTED", here),
             Verdict::RequestChanges,
             &asked
         ));
-        // Another state, another pull request, another kind of page, or none.
+        // Another state, another pull request, or no review at all.
         assert!(!reviewed(
             &made("COMMENTED", here),
             Verdict::Approve,
@@ -228,30 +195,20 @@ mod tests {
             &asked
         ));
         assert!(!reviewed(
-            &made(
-                "APPROVED",
-                "https://github.com/mt/x/pull/4120#pullrequestreview-80"
-            ),
+            &made("APPROVED", "PR_kwDOOther"),
             Verdict::Approve,
             &asked
         ));
         assert!(!reviewed(
-            &made(
-                "APPROVED",
-                "https://github.com/mt/x/pull/412#issuecomment-80"
-            ),
-            Verdict::Approve,
-            &asked
-        ));
-        assert!(!reviewed(
-            &made(
-                "APPROVED",
-                "https://github.com/mt/x/pull/412#pullrequestreview-"
-            ),
+            r#"{"data":{"addPullRequestReview":null},"errors":[{"message":"no"}]}"#,
             Verdict::Approve,
             &asked
         ));
         assert!(!reviewed("not json", Verdict::Approve, &asked));
+        // A pull request without GitHub's id for it is never taken as reviewed.
+        let mut unknown = asked.clone();
+        unknown.node_id = String::new();
+        assert!(!reviewed(&made("APPROVED", ""), Verdict::Approve, &unknown));
     }
 
     #[test]

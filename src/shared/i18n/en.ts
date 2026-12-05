@@ -491,7 +491,7 @@ export const en = {
 
   "rows.clearAll": "Clear all",
   "rows.open": (say: string) => `${say} · open on GitHub`,
-  "rows.showSteps": (say: string) => `${say} · see it in the Atlantis tab`,
+  "rows.openHere": (say: string) => `${say} · open here`,
 
   // A box per kind of notice (#255).
   "box.finished": (who: string) => `${who} finished`,

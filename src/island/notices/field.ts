@@ -30,6 +30,12 @@ const fields = new Map<string, Field>();
 let composing = false;
 let redraw = (): void => undefined;
 
+// Another app took the keyboard: the field lets it go, and only a click in it takes it again.
+window.addEventListener("blur", () => {
+  for (const field of fields.values()) field.caret = null;
+  holdKeys("field", false);
+});
+
 export function setFieldHooks(rerender: () => void): void {
   redraw = rerender;
 }
@@ -61,10 +67,13 @@ export function textField(key: string, options: FieldOptions, focus = false): HT
       holdKeys("field", true);
     });
     node.addEventListener("blur", () => {
-      // A redraw blurs it too: only a blur with the field still drawn is yours.
-      if (!node.isConnected || document.activeElement === node) return;
-      made.caret = null;
-      holdKeys("field", false);
+      // A redraw moves it, which blurs it in Chromium (WebView2) while still drawn: judged once
+      // the island drew and gave the keys back. Only a blur with the field drawn, without them, is yours.
+      queueMicrotask(() => {
+        if (!node.isConnected || document.activeElement === node) return;
+        made.caret = null;
+        holdKeys("field", false);
+      });
     });
     node.addEventListener("compositionstart", () => {
       composing = true;
@@ -104,16 +113,29 @@ export function dropField(key: string): void {
   if (field.caret) holdKeys("field", false);
 }
 
-/** Called once the island drew: the field that had the keys gets them back, at its caret; with none drawn, the keys go back. */
+/**
+ * Called once the island drew: the field that had the keys, drawn again,
+ * gets them back at its caret. One gone from sight (the island folded, its
+ * box went) lets them go: only a click in it takes them again (ADR 0006).
+ */
 export function fieldsDrawn(): void {
+  let held = false;
   for (const field of fields.values()) {
-    if (!field.caret || !field.node.isConnected) continue;
+    if (!field.caret) continue;
+    if (held || !field.node.isConnected) {
+      field.caret = null;
+      continue;
+    }
     // Read first: the focus event itself notes the caret it finds.
     const { start, end } = field.caret;
     if (document.activeElement !== field.node) field.node.focus({ preventScroll: true });
+    if (document.activeElement !== field.node) {
+      field.caret = null;
+      continue;
+    }
     field.node.setSelectionRange(start, end);
     field.caret = { start, end };
-    return;
+    held = true;
   }
-  holdKeys("field", false);
+  if (!held) holdKeys("field", false);
 }

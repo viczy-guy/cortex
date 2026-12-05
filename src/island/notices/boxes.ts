@@ -205,7 +205,7 @@ function reviewBody(notice: ViewNotice, github: GithubNotice, pull: PullRequest 
   // Its Atlantis plan has its card (#173), as the chips on its line had.
   const plan = notice.plan ? [button("btn-neutral", t("box.seePlan"), () => actions.plan(notice))] : [];
   const open = button("btn-neutral", t("box.open"), () => actions.act(notice));
-  return [ticket(github, pull, notice), buttons(top, ...plan, open, ...(pull && login ? verdictButtons(pull) : []))];
+  return [ticket(github, pull, notice), buttons(top, ...plan, open, ...(pull && login ? verdictButtons(pull, login) : []))];
 }
 
 /** A review request: who asks, the title, its checks and its size, as a ticket. */
@@ -292,7 +292,7 @@ function deck(reviews: ViewNotice[], actions: BoxActions, lit: ReadonlySet<strin
     const row = el("button", `box-deck-row${lit.has(notice.key) ? " box-deck-row--lit" : ""}`);
     row.type = "button";
     const opened = notice.github !== undefined && rowOpen(notice.github.url);
-    row.title = named(notice);
+    row.title = t("rows.openHere", named(notice));
     row.setAttribute("aria-expanded", String(opened));
     const title = el("span", "box-deck-title");
     title.append(el("span", "box-deck-text", pull?.title ?? notice.github?.title ?? ""));

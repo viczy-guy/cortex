@@ -928,7 +928,8 @@ resources in production"). **Request changes…** asks the same, with a field
 for the words GitHub requires (up to 2,000 characters; ⌘↩ sends, Esc closes
 the question and keeps them). Only on the click on **Approve** or **Request
 changes**, Rust checks that the pull request is one it read as asking that
-account for its review and posts the review as that account through `gh`;
+account for its review and sends the review to GitHub's own id for it, as
+that account, through `gh`;
 the review ends with a line saying Ferlo sent it, linking to Ferlo's page,
 in the app's language. Then the box says "✓ Approved · #412" until GitHub's
 next answer takes the request away. A send that fails says so (without
