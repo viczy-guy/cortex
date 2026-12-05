@@ -56,6 +56,7 @@ import { hears, playSound, setSoundPrefs } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, renameDrawn, setAskHooks, setAskLayout, startRename } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
+import { keepReviews, setReviewHooks } from "./github/approve";
 import { photoKey, setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
@@ -63,6 +64,7 @@ import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } fro
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
+import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
 import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
 import { type Onboarding, onboardingCard } from "./onboarding";
@@ -420,6 +422,16 @@ function reviewPulls(): Map<string, PullRequest> {
     for (const pull of summary.review_requests) if (!pulls.has(pull.url)) pulls.set(pull.url, pull);
   }
   return pulls;
+}
+
+/** The first shown account a review request asks: the one to approve as (#91). */
+function reviewerOf(url: string): string | undefined {
+  return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.review_requests.some((p) => p.url === url))?.login;
+}
+
+/** The review requests each shown account read, by login in lower case: GitHub's id for each, by address. */
+function reviewsAsked(): Map<string, Map<string, string>> {
+  return new Map((github?.enabled ? shownAccounts(github.accounts) : []).map(({ login, summary }) => [login.toLowerCase(), new Map(summary.review_requests.map((p) => [p.url, p.node_id ?? ""]))]));
 }
 
 /**
@@ -911,8 +923,8 @@ function reveal(): void {
 }
 
 function render(): void {
-  // A character being composed in the box: the island is drawn once it is done.
-  if (askComposing()) return;
+  // A character being composed in the box or a notice's field: the island is drawn once it is done.
+  if (askComposing() || fieldComposing()) return;
   // A tab being dragged: the island is drawn once it is dropped (#255).
   if (tabDragging()) return;
   if (pinnedByBox && !askOpen() && !fanOpen()) {
@@ -1067,6 +1079,7 @@ function render(): void {
     folded = key;
     root.replaceChildren(top);
     renameDrawn();
+    fieldsDrawn();
     root.classList.toggle("island--fan", fanOpen());
     if (fanOpen()) root.append(fanNode(requestsView(), (picked) => openBox(picked)));
     // Hovered, the bar is at least as tall as the pill: the pointer that came in stays in (#183).
@@ -1167,6 +1180,7 @@ function render(): void {
   setClock(!away && root.querySelector("[data-since]") !== null);
   askDrawn();
   renameDrawn();
+  fieldsDrawn();
   void fitWindowToContent(before, fade);
 }
 
@@ -1572,7 +1586,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
     case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl }, lit)];
+      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, reviewer: reviewerOf }, lit)];
     case "agents":
       return byUrgency(snapshot.sessions, toneOf).map((session) => {
         const tone = toneOf(session);
@@ -1889,6 +1903,8 @@ async function start(): Promise<void> {
     // A redraw under the pointer can lose a click: only for a change.
     const same = githubShown(github) === githubShown(event.payload);
     github = event.payload;
+    // A review sent leaves with its request (#91).
+    keepReviews(reviewsAsked());
     if (!same) render();
   });
   let photosChanged = false;
@@ -2021,6 +2037,9 @@ async function start(): Promise<void> {
   let snapshotChanged = false;
   // A terminal from before a reload has no box to show it: it ends (ADR 0006, 13).
   void api.terminalReset().catch(() => { /* It ends with Ferlo. */ });
+  setFieldHooks(render);
+  // Approve… or Request changes… clicked: the island stays open on it until a click outside (#91).
+  setReviewHooks(render, () => setPinned(true));
   setAskHooks(render, (id) => {
     // Sent: the island stays open on the request, until a click elsewhere.
     pinnedByBox = false;

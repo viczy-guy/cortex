@@ -38,8 +38,8 @@ pub enum TextError {
 impl fmt::Display for TextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Empty => "Write the suggestion first.",
-            Self::TooLong => "The suggestion is too long.",
+            Self::Empty => "Write the text first.",
+            Self::TooLong => "The text is too long.",
         })
     }
 }

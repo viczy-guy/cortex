@@ -188,13 +188,13 @@ pub fn suggestion_open(number: u64) -> Result<(), String> {
 }
 
 #[cfg(all(test, unix))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::atomic::AtomicUsize};
 
     /// A `gh` that writes down each call (its arguments, and the token it
     /// was handed) and answers the write with `answer`.
-    fn fake_gh(answer: &str) -> PathBuf {
+    pub(crate) fn fake_gh(answer: &str) -> PathBuf {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "ferlo-suggestion-{}-{}",
@@ -203,9 +203,9 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("answer.json"), answer).unwrap();
-        let gh = dir.join("gh");
+        let script = dir.join("gh.txt");
         std::fs::write(
-            &gh,
+            &script,
             "#!/bin/sh\n\
              here=$(dirname \"$0\")\n\
              { echo call; for a in \"$@\"; do printf '[%s]\\n' \"$a\"; done; \
@@ -213,11 +213,21 @@ mod tests {
              case \"$1\" in auth) echo gho_fake123 ;; api) cat \"$here/answer.json\" ;; esac\n",
         )
         .unwrap();
+        // Written by `cp`, never by this process: a test starting a process
+        // meanwhile would hold it open for writing, and Linux would refuse
+        // to run it ("Text file busy").
+        let gh = dir.join("gh");
+        let copied = std::process::Command::new("cp")
+            .arg(&script)
+            .arg(&gh)
+            .status()
+            .unwrap();
+        assert!(copied.success());
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700)).unwrap();
         gh
     }
 
-    fn calls(gh: &Path) -> String {
+    pub(crate) fn calls(gh: &Path) -> String {
         std::fs::read_to_string(gh.with_file_name("calls.txt")).unwrap()
     }
 

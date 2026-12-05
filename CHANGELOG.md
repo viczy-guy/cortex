@@ -46,6 +46,14 @@ follows [Semantic Versioning](https://semver.org).
   GitHub photo, in the folded island and in the boxes; without one, their
   initial. A folded approval now names who gave it: "ana approved your PR
   #252". Ferlo downloads each small photo once and keeps it (#90).
+- **Approve from the island:** a review request's box has **Approve…** and
+  **Request changes…**. Each asks first, naming the pull request, its
+  repository and your account, and says when the checks are still running or
+  failing, or when its Atlantis plan destroys something. Requesting changes
+  takes your words in the box; they stay if the island closes or the send
+  fails. The review goes as your account through `gh` and says it came from
+  Ferlo. In a deck of review requests, a line now opens its box in place
+  (#91).
 
 ### Changed
 

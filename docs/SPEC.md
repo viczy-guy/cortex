@@ -916,6 +916,27 @@ the maintainer's token for it is saved. A send that fails says so (GitHub's
 own words stay out: a call with a token never shows what `gh` printed), and
 the text stays.
 
+### Approving from the island
+
+A review request's box (#91, ADR 0007) has **Approve…** and **Request
+changes…** beside **Open**, as the first shown account the request asks; in
+a deck of review requests, a line opens its box in place. **Approve…** asks
+first, in the box ("Approve #412 in infra-live, as @you?"), with what
+deserves care when it is true: the checks still running or failing, and
+what its Atlantis plan destroys or replaces ("⚠ This PR destroys 2
+resources in production"). **Request changes…** asks the same, with a field
+for the words GitHub requires (up to 2,000 characters; ⌘↩ sends, Esc closes
+the question and keeps them). Only on the click on **Approve** or **Request
+changes**, Rust checks that the pull request is one it read as asking that
+account for its review, still the one the box showed, and sends the review
+to GitHub's own id for it, as that account, through `gh`;
+the review ends with a line saying Ferlo sent it, linking to Ferlo's page,
+in the app's language. Then the box says "✓ Approved · #412" until GitHub's
+next answer takes the request away. A send that fails says so (without
+GitHub's words), and the question and its words stay; they stay too while
+the island folds and opens again. The island holds the keyboard only while
+the field has it, from your click (ADR 0006).
+
 ## Updates
 
 Opt-in (ADR 0004). On first launch the island asks once, "Check for updates

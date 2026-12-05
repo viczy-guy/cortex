@@ -130,10 +130,11 @@ export const fanOpen = (): boolean => state.fan;
 /**
  * Who holds the keyboard (ADR 0006: the island never takes it by itself):
  * the box or the fan, a name being edited, a click that keeps the island
- * open (#255). The island holds it while one does, and gives it back once
+ * open (#255), a notice's field you clicked (#91). The island holds it
+ * while one does, and gives it back once
  * none does: one giving it back never takes it from another.
  */
-export type KeyHolder = "box" | "rename" | "click";
+export type KeyHolder = "box" | "rename" | "click" | "field";
 const keyHolders = new Set<KeyHolder>();
 
 export function holdKeys(who: KeyHolder, on: boolean): void {

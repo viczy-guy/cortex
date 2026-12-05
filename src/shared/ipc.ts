@@ -462,6 +462,9 @@ export const api = {
   githubStatus: () => invoke<GithubStatus>("github_status"),
   /** The people's photos as `data:` URLs, by login in lower case (#90). */
   githubPhotos: () => invoke<Record<string, string>>("github_photos"),
+  /** Approves the pull request asking `login` for its review, or asks for changes with `text` (#91): only on a click (ADR 0007). */
+  githubReview: (login: string, url: string, id: string, verdict: "approve" | "request_changes", text: string) =>
+    invoke<void>("github_review", { login, url, id, verdict, text }),
   githubSetEnabled: (enabled: boolean) => invoke<void>("github_set_enabled", { enabled }),
   githubSetAccountShown: (login: string, shown: boolean) => invoke<void>("github_set_account_shown", { login, shown }),
   githubSignIn: () => invoke<void>("github_sign_in"),
@@ -670,6 +673,8 @@ export interface PullRequest {
   requested_at?: string;
   /** And who asked for it. */
   requested_by?: string;
+  /** On a review request: GitHub's own id for it, which a review from the island names (#91). */
+  node_id?: string;
   /** Its size (#255): lines added and removed, and files changed. */
   additions: number;
   deletions: number;

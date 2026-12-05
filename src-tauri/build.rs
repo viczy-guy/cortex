@@ -54,6 +54,7 @@ const COMMANDS: &[&str] = &[
     "suggestion_send",
     "suggestion_browser",
     "suggestion_open",
+    "github_review",
     "quit",
     "rules_list",
     "rule_remove",

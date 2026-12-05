@@ -174,6 +174,29 @@ impl GithubState {
         }
     }
 
+    /// The pull request at `url` asking `login` for its review, as last
+    /// read, while Ferlo reads that account, and still the one the box
+    /// showed (`id`): the only one it reviews (#91).
+    pub fn asking(
+        &self,
+        login: &str,
+        url: &str,
+        id: &str,
+    ) -> Option<cortex_core::github::PullRequest> {
+        let inner = self.lock();
+        if !inner.status.enabled {
+            return None;
+        }
+        inner
+            .status
+            .accounts
+            .iter()
+            .filter(|a| a.state == "ok" && a.login.eq_ignore_ascii_case(login))
+            .filter_map(|a| a.summary.as_ref())
+            .find_map(|summary| cortex_core::review::asking(summary, url, id))
+            .cloned()
+    }
+
     /// The pull request at this address, as last read, with its plan:
     /// "Explain" (#162) reads the plan Ferlo holds, never one it is handed.
     pub fn pull(&self, url: &str) -> Option<cortex_core::github::PullRequest> {
@@ -1545,6 +1568,58 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(output.1, "failed");
+    }
+
+    #[test]
+    fn a_review_goes_only_as_an_account_read_now_that_it_asks() {
+        let asked = crate::review::asked();
+        let summary = GithubSummary {
+            login: "voce".into(),
+            mine: vec![],
+            mine_total: 0,
+            review_requests: vec![asked.clone()],
+            review_requests_total: 1,
+            fetched_at_ms: 0,
+            merged: vec![],
+            approved_merged: vec![],
+            marks: vec![],
+            quotes: std::collections::BTreeMap::new(),
+            failed_runs: vec![],
+            notices: vec![],
+            atlantis: vec![],
+            off: vec![],
+        };
+        let account = |login: &str, state: &'static str| AccountStatus {
+            login: login.into(),
+            active: true,
+            shown: state != "hidden",
+            state,
+            message: None,
+            summary: Some(summary.clone()),
+            new_since_last_run: vec![],
+        };
+        let s = GithubState::new(Prefs {
+            github: true,
+            ..Prefs::default()
+        });
+        s.lock().status.enabled = true;
+        s.lock().status.accounts = vec![account("Voce", "ok"), account("outra", "hidden")];
+        let id = asked.node_id.as_str();
+        assert_eq!(s.asking("voce", &asked.url, id), Some(asked.clone()));
+        // Another pull request, another account, one hidden or resting, or GitHub off.
+        assert_eq!(
+            s.asking("voce", "https://github.com/mt/infra-live/pull/9", id),
+            None
+        );
+        // Another pull request now at its address than the one the box showed.
+        assert_eq!(s.asking("voce", &asked.url, "PR_kwDOOther"), None);
+        assert_eq!(s.asking("ninguem", &asked.url, id), None);
+        assert_eq!(s.asking("outra", &asked.url, id), None);
+        s.lock().status.accounts[0].state = "resting";
+        assert_eq!(s.asking("voce", &asked.url, id), None);
+        s.lock().status.accounts[0].state = "ok";
+        s.lock().status.enabled = false;
+        assert_eq!(s.asking("voce", &asked.url, id), None);
     }
 
     #[test]
