@@ -2053,6 +2053,8 @@ async function start(): Promise<void> {
   await listen<boolean>(AWAY_EVENT, ({ payload }) => {
     awayChanged = true;
     away = payload;
+    // Back to what came meanwhile: a napping mascot wakes for it (#145).
+    if (!away && (cardWhileAway || kept.size > 0)) stir();
     if (away) {
       // The notch is drawn once more without the phrase, then waits. An
       // island left open by a click folds: open, every event redraws it (#51).
