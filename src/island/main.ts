@@ -1,7 +1,7 @@
 /**
  * The island. Dumb by design: it draws the latest snapshot from Rust and
  * forwards clicks back. The only state kept here is view state (which tab
- * is open, which options are ticked, where the onboarding flow is).
+ * is open, which options are ticked, where the first steps are).
  */
 
 import { listen } from "@tauri-apps/api/event";
@@ -33,6 +33,7 @@ import {
   NOTICE_SWITCH,
   type NoticeSwitch,
   OPENING_CLOSED_EVENT,
+  type OpeningClosed,
   OUTSIDE_CLICK_EVENT,
   type PendingApproval,
   type Plan,
@@ -72,10 +73,10 @@ import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, sho
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
 import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
-import { type Onboarding, onboardingCard } from "./onboarding";
+import { type Onboarding, stepsBox, stepsDone } from "./steps/steps";
 import { isReview, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
 import { chatOf, doneNotice, failureText, pendingRecords, pendingRow, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
-import { askingUpdates, updateChip, updatesQuestion } from "./updates";
+import { updateChip } from "./updates";
 import { fullOrder, keyedTab, openingView, placed, TAB_PANEL, tabDragging, tabEmpty, tabId, type TabInfo, tabStrip, type TabView } from "./tabs/tabs";
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
@@ -106,8 +107,14 @@ let position: IslandPosition = "top";
 let draggable = true;
 let cutout: IslandCutout | null = null;
 let soundReady = false;
-/** `null` until Rust answers; the "Connect" chip shows only on a definite `false`. */
+/** `null` until Rust answers. */
 let hooksInstalled: boolean | null = null;
+/** A new install's first steps (#264): in the Notices tab until "Later", or all done. */
+let steps = false;
+/** All done: the box goes a moment after "All set". */
+let stepsTimer: number | undefined;
+const STEPS_DONE_MS = 2200;
+/** The first steps' Claude Code row: its review, done or failed. */
 let onboarding: Onboarding = { phase: "closed" };
 /** The pointer is over the island (or left it less than `HIDE_DELAY_MS` ago). */
 let hovered = false;
@@ -221,8 +228,7 @@ const DRAG_POINTS = 6;
 /**
  * No card demanding eyes and nobody looking: the island folds into the
  * notch, even with live sessions (hover shows them) or with cards the user
- * folded away. It stays up while the hooks are missing, so "Connect Claude
- * Code" is seen.
+ * folded away.
  */
 function isHidden(): boolean {
   return (
@@ -235,9 +241,9 @@ function isHidden(): boolean {
   );
 }
 
-/** No card, no first steps, no question about updates: the island may stay folded. */
+/** No card: the island may stay folded. The first steps open it once, and then wait in Notices (#264). */
 function nothingWaits(): boolean {
-  return snapshot.approvals.every((a) => dismissed.has(a.request_id)) && onboarding.phase === "closed" && hooksInstalled !== false && !askingUpdates(updates);
+  return snapshot.approvals.every((a) => dismissed.has(a.request_id));
 }
 
 const toneOf = (session: SessionView): Tone =>
@@ -807,10 +813,9 @@ function listenForDrags(): void {
     swallowClick = false;
     press = null;
     // Anywhere but a card and the list's scroll bar: hovered, the island is open by the time it is pressed.
-    // Nor the box, a conversation or an explanation: pressed there, it selects text. A tab holds its own drag (#255).
-    const grip = event.target instanceof Element && !event.target.matches(".panel, .hist-log") && !event.target.closest(".card, .ask, .hist-foot, .hist-command, .explain, .tabs, textarea, input");
-    const busy = cardInView() || onboarding.phase !== "closed" || askingUpdates(updates);
-    if (event.button !== 0 || !grip || busy || !draggable) return;
+    // Nor the box, a conversation, an explanation or the first steps: pressed there, it selects text. A tab holds its own drag (#255).
+    const grip = event.target instanceof Element && !event.target.matches(".panel, .hist-log") && !event.target.closest(".card, .ask, .hist-foot, .hist-command, .explain, .steps, .tabs, textarea, input");
+    if (event.button !== 0 || !grip || cardInView() || !draggable) return;
     press = { x: event.screenX, y: event.screenY, id: event.pointerId, dragging: false };
     dragTo = { dx: 0, dy: 0 };
   });
@@ -1232,7 +1237,7 @@ function render(): void {
     // it and out of its scroll; chips alone keep the island narrow, as on top.
     const row = el("div", "side-open");
     row.append(spine());
-    const chips = barChips(snapshot.sessions.length);
+    const chips = updateChips();
     if (chips.length > 0 || list) {
       const body = el("div", "side-body");
       if (chips.length > 0) {
@@ -1441,7 +1446,7 @@ function splitAtCamera(node: HTMLElement, left: Element[], right: Element[]): vo
 function bar(): HTMLElement {
   const node = el("div", "bar");
   const sessions = byUrgency(snapshot.sessions, toneOf);
-  const chips = barChips(sessions.length);
+  const chips = updateChips();
   // An update chip takes the room of two tags: the bar never outgrows the window.
   // Beside the camera the right side only has room for the counter, the PR
   // count and the gear: tags stay on the left, one when "1 of N" is there too.
@@ -1495,15 +1500,6 @@ function spine(): HTMLElement {
   if (sessions.length > MAX_TAGS) node.append(el("span", "more", `+${sessions.length - MAX_TAGS}`));
   node.append(settingsButton());
   return onClick(node);
-}
-
-/** The update chip, and "Connect" while no agent can reach the island. */
-function barChips(sessions: number): HTMLElement[] {
-  const chips: HTMLElement[] = updateChips();
-  if (hooksInstalled === false && onboarding.phase === "closed" && sessions === 0) {
-    chips.unshift(button("btn-chip", t("island.connect"), () => void openOnboarding()));
-  }
-  return chips;
 }
 
 function prButton(): HTMLElement[] {
@@ -1575,20 +1571,8 @@ function nextUp(rest: PendingApproval[]): HTMLElement {
 }
 
 function panelContent(tabs: Tabs): HTMLElement[] {
-  if (onboarding.phase !== "closed") {
-    return [
-      onboardingCard(onboarding, {
-        install: (token) => void installHooks(token),
-        close: () => {
-          onboarding = { phase: "closed" };
-          render();
-        },
-      }, mascot),
-    ];
-  }
-  const question = askingUpdates(updates) ? [updatesQuestion((enabled) => void answerUpdates(enabled), updatesError)] : [];
   // The tabs (#255), under the cards: on the user's hover or click; a card alone shows them closed.
-  if (!(hovered || pinned) && snapshot.approvals.length === 0) return question;
+  if (!(hovered || pinned) && snapshot.approvals.length === 0) return [];
   const shown = view ?? { tab: "notices", list: false };
   const strip = tabStrip({
     order: tabs.order,
@@ -1605,7 +1589,7 @@ function panelContent(tabs: Tabs): HTMLElement[] {
     // Drawn again: the strip's order is the new one, and what came meanwhile shows.
     dropped: render,
   });
-  return [...question, ...cardsInView(), strip, ...(shown.list && tabs.order.includes(shown.tab) ? [tabList(shown.tab, tabs)] : [])];
+  return [...cardsInView(), strip, ...(shown.list && tabs.order.includes(shown.tab) ? [tabList(shown.tab, tabs)] : [])];
 }
 
 /** What each tab holds now, and the tabs there (#255): worked out once per drawing. */
@@ -1635,7 +1619,7 @@ function tabsNow(): Tabs {
   const mineCount = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
   const fresh = reviews.rows.filter((row) => row.fresh).map((): Tone => "blue");
   const info = new Map<IslandTab, TabInfo>([
-    ["notices", { count: notices.length, tone: topTone(notices.map((n) => n.tone)) }],
+    ["notices", { count: notices.length + Number(steps), tone: topTone(notices.map((n) => n.tone)) }],
     ["agents", { count: snapshot.sessions.length, tone: topTone(snapshot.sessions.map(toneOf)) }],
     ["prs", { count: reviews.rows.length + reviews.more + mineCount, tone: topTone([...fresh, ...mine.map(ownTone)]) }],
     ["atlantis", { count: cards.length, tone: topTone(cards.map((w) => planTone(w.pull.plan))) }],
@@ -1664,8 +1648,10 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   if (tab === "agents") return agentItems(tabs.info.get(tab)?.count ?? 0);
   if ((tabs.info.get(tab)?.count ?? 0) === 0) return [tabEmpty(tab, mascot)];
   switch (tab) {
-    case "notices":
-      return [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render, writer: atlantisWriter }, lit)];
+    case "notices": {
+      const boxes = tabs.notices.length > 0 ? [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render, writer: atlantisWriter }, lit)] : [];
+      return steps ? [firstSteps(), ...boxes] : boxes;
+    }
     case "prs":
       for (const row of tabs.reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
       return [
@@ -1876,7 +1862,36 @@ async function fitWindowToContent(before: Size | undefined, fade: boolean): Prom
 }
 
 // ---------------------------------------------------------------------------
-// Onboarding flow
+// First steps (#264)
+
+/** The box, drawn with what is done now; all done, it goes a moment later and the mascot is glad. */
+function firstSteps(): HTMLElement {
+  const now = { mascot, hooks: hooksInstalled, claude: onboarding, updates, updatesError, github };
+  const [done, of] = stepsDone(now);
+  if (done === of && stepsTimer === undefined) {
+    stepsTimer = window.setTimeout(closeSteps, STEPS_DONE_MS);
+    greet();
+  }
+  return stepsBox(now, {
+    review: () => void openOnboarding(),
+    install: (token) => void installHooks(token),
+    cancel: () => {
+      onboarding = { phase: "closed" };
+      render();
+    },
+    answer: (enabled) => void answerUpdates(enabled),
+    settings: (at) => void api.openSettings(at).catch(() => { /* The step stays; Settings → Overview has it too. */ }),
+    later: closeSteps,
+  });
+}
+
+function closeSteps(): void {
+  window.clearTimeout(stepsTimer);
+  stepsTimer = undefined;
+  steps = false;
+  onboarding = { phase: "closed" };
+  render();
+}
 
 async function refreshHooksStatus(): Promise<void> {
   try {
@@ -1971,13 +1986,19 @@ async function start(): Promise<void> {
   // within 100 s of opening it (`splash_waits` in main.rs) if its page does
   // not: never hidden past that, whatever it does.
   let openingDone = false;
-  await listen<boolean>(OPENING_CLOSED_EVENT, ({ payload: landed }) => {
+  await listen<OpeningClosed>(OPENING_CLOSED_EVENT, ({ payload: { landed, first } }) => {
     openingDone = true;
     // The opening's scene shrank toward the island: it lands here (#192), and its mascot smiles (#264).
     if (landed && !revealed) {
       document.body.classList.add("arrive");
       window.setTimeout(() => document.body.classList.remove("arrive"), 800);
       window.setTimeout(greet, 350);
+    }
+    // A new install: the island opens by itself, once, on Notices with the first steps (#264).
+    if (first) {
+      steps = true;
+      setPinned(true);
+      showTab("notices");
     }
     reveal();
   });
@@ -2201,7 +2222,7 @@ async function start(): Promise<void> {
     snapshot = event.payload;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the question waits for the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the first steps leave updates out until the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); tabOrder = fullOrder(value.tabs); ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   soundReady = true;

@@ -1,0 +1,35 @@
+/* ---- First steps (#264): a new install's box in Notices, a row per step */
+
+.steps { min-width: 360px; }
+.steps-later { margin-left: auto; }
+
+.step {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.step-check {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  color: transparent;
+  font-size: 9px;
+  font-weight: 800;
+}
+.step.done .step-check { border-color: var(--ok); background: var(--ok); color: var(--surface-solid); }
+.step > b { font-weight: 600; white-space: nowrap; }
+.step-note { min-width: 0; color: var(--text-dim); font-size: var(--text-xs); }
+.step-acts { display: flex; gap: 6px; }
+.step-acts .btn:not(.btn-text) { padding: 3px 10px; border-radius: var(--radius-sm); }
+.btn.btn-text.step-link { padding: 2px 0; color: var(--brand); font-weight: 600; white-space: nowrap; }
+.btn.btn-text.step-link:hover { text-decoration: underline; }
+/* Under its row: the change to review, a backup's path, an error. */
+.step-more { display: flex; grid-column: 2 / -1; flex-direction: column; gap: 8px; }
+.step-more .actions { justify-content: flex-end; }
+.steps-done { color: var(--ok); font-weight: 600; }

@@ -19,7 +19,7 @@ import { drawNotices, noticesPage } from "./pages/notices";
 import { drawOverview, overviewPage } from "./pages/overview";
 import { extensionsWaiting, loadExtensions, skillsPage } from "./pages/skills";
 import { focusSuggestion } from "./pages/suggestion";
-import { changed, onChange, type PageId, S, setGo } from "./state";
+import { changed, go, onChange, type PageId, S, setGo } from "./state";
 
 // The language first: every text below is drawn in it (#154).
 const shownLanguage: Language = (await api.islandPrefs().catch(() => null))?.language ?? "en";
@@ -208,6 +208,8 @@ function showSuggestion(): void {
 const at = new URLSearchParams(window.location.search).get("at");
 if (at === "reviewer") showReviewer();
 if (at === "suggestion") showSuggestion();
+// The island's first steps (#264): GitHub's "Sign in ›" and the mascot's "Change".
+if (at === "github" || at === "look") go(at);
 // Opened again (another language), it goes back to the page it was on, not here.
 if (at) history.replaceState(null, "", window.location.pathname + window.location.hash);
 
@@ -262,6 +264,7 @@ async function start(): Promise<void> {
   await listen<string>(SETTINGS_AT_EVENT, ({ payload }) => {
     if (payload === "reviewer") showReviewer();
     if (payload === "suggestion") showSuggestion();
+    if (payload === "github" || payload === "look") go(payload);
   });
   // Only macOS reports a screen change; elsewhere the list is read again
   // whenever Settings comes forward. A settings file that could not be

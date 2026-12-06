@@ -123,6 +123,14 @@ follows [Semantic Versioning](https://semver.org).
   toward the island, and the island's mascot arrives with a heart. The
   mascots behind it went, and so did the setting to swap them there: the
   mascot is changed in Settings → Personalization (#264).
+- **First steps, on a new install:** after the opening, the island opens
+  once on Notices with one box: your mascot (**Change**), Claude Code
+  (**Review the change ›**, the installer's diff in place), whether to
+  check for updates (**No** / **Yes**) and GitHub (**Sign in ›**), with how
+  many are done. **Later** closes it, and what is left stays on Settings →
+  Overview. It takes the place of the "Connect Claude Code" button, the
+  updates card and Settings opening by itself; the island no longer stays
+  open while Claude Code is not connected (#264).
 - **A new conversation starts at the top of Agents:** the box no longer
   covers the island. Closed, it is one line atop Now and All
   ("+ New conversation", or your draft); open, Claude Code, the Codex and

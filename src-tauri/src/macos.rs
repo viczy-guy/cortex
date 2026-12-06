@@ -170,7 +170,7 @@ pub fn add_menu_bar_item(app: &AppHandle, lang: &str) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         // Menu events are app-wide: the ids say which menu they came from.
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "menu-bar-settings" => crate::windows::spawn_open_settings(app.clone(), false),
+            "menu-bar-settings" => crate::windows::spawn_open_settings(app.clone()),
             // About, the cursor in the box (#250).
             "menu-bar-suggestion" => {
                 crate::windows::spawn_open_settings_at(app.clone(), "suggestion")
