@@ -84,6 +84,9 @@ struct Shell {
     child: Box<dyn Child + Send + Sync>,
     /// When "End" hung it up: killed if it is still there after [`GRACE`].
     ending: Option<Instant>,
+    /// "End" hung it up: it goes anyway, so an update does not ask about it,
+    /// or refuse over it (#265). Kept once its kill is sent.
+    ended: bool,
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -161,6 +164,7 @@ fn open(
         Shell {
             child,
             ending: None,
+            ended: false,
         },
     );
     let (dead, died) = mpsc::channel::<()>();
@@ -337,7 +341,7 @@ pub fn shells(app: &AppHandle) -> HashSet<u64> {
     let shells = lock(&state.shells);
     shells
         .iter()
-        .filter(|(_, shell)| shell.ending.is_none())
+        .filter(|(_, shell)| !shell.ended)
         .map(|(id, _)| *id)
         .collect()
 }
@@ -396,6 +400,10 @@ fn hang_up(pid: u32) {
 /// starts `/bin/kill`, and closing a ConPTY may wait.
 fn end(app: &AppHandle, term: Term) {
     term.stop_writing.store(true, Ordering::Relaxed);
+    // Before the hang-up's thread: the island shows it gone at once.
+    if let Some(shell) = lock(&app.state::<TerminalState>().shells).get_mut(&term.id) {
+        shell.ended = true;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         if let Some(shell) = lock(&app.state::<TerminalState>().shells).get_mut(&term.id) {

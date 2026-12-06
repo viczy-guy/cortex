@@ -150,6 +150,10 @@ pub(crate) fn check_island(app: AppHandle, delay: std::time::Duration) {
         eprintln!("cortex: WebKit stopped drawing the island; restarting");
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
+            // An install may have started since the look above.
+            if handle.state::<updates::UpdateState>().installing() {
+                return;
+            }
             let mut env = handle.env();
             let prefix = cortex_core::recovery::RECOVERED_ARG_PREFIX;
             env.args_os
@@ -263,8 +267,6 @@ pub(crate) async fn news_open(app: AppHandle) -> Result<(), String> {
 /// An always-on-top window in the middle of the screen must go even when
 /// its page is stuck: close, and destroy if closing fails.
 pub(crate) fn close_splash(app: &AppHandle) {
-    // However it closes (its fallback too): installing needs a new click.
-    app.state::<updates::UpdateState>().disarm();
     if let Some(window) = app.get_webview_window("splash") {
         if let Err(err) = window.close() {
             eprintln!("cortex: opening screen did not close: {err}");
@@ -355,20 +357,28 @@ pub(crate) fn show_splash(app: &AppHandle, query: Option<&str>) -> Result<(), St
             Some(query) => format!("splash.html?{query}"),
             None => "splash.html".into(),
         };
-        tauri::WebviewWindowBuilder::new(app, "splash", tauri::WebviewUrl::App(page.into()))
-            .title("Ferlo")
-            .inner_size(SPLASH_WIDTH, SPLASH_HEIGHT)
-            .resizable(false)
-            .decorations(false)
-            .transparent(true)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .center()
-            .focused(false)
-            .shadow(false)
-            .accept_first_mouse(true)
-            .build()
-            .map_err(|e| e.to_string())?;
+        let window =
+            tauri::WebviewWindowBuilder::new(app, "splash", tauri::WebviewUrl::App(page.into()))
+                .title("Ferlo")
+                .inner_size(SPLASH_WIDTH, SPLASH_HEIGHT)
+                .resizable(false)
+                .decorations(false)
+                .transparent(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .center()
+                .focused(false)
+                .shadow(false)
+                .accept_first_mouse(true)
+                .build()
+                .map_err(|e| e.to_string())?;
+        // However it goes (a native close too), installing needs a new click.
+        let handle = app.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                handle.state::<updates::UpdateState>().disarm();
+            }
+        });
     }
     Ok(())
 }

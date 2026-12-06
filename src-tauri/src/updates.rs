@@ -135,7 +135,8 @@ impl UpdateState {
         self.inner.lock().expect("updates mutex poisoned")
     }
 
-    /// The update screen closed: installing needs a new click.
+    /// The update screen closed, however (its window destroyed): installing
+    /// needs a new click.
     pub fn disarm(&self) {
         self.lock().armed = None;
     }
@@ -247,7 +248,8 @@ fn start(
             inner.emit(app);
         }
     }
-    crate::windows::open_splash(app, Some("mode=updating"))
+    // No screen, no consent: what it accepted lives as long as its window.
+    crate::windows::open_splash(app, Some("mode=updating")).inspect_err(|_| state.disarm())
 }
 
 /// "When they finish" (`on`), or its × (#265). The wait ends with the
@@ -359,15 +361,19 @@ pub async fn updates_install(
         || !crate::terminal::shells(&app).is_subset(&accepted.shells);
     let (update, path, revision) = {
         let mut inner = state.lock();
-        if started {
+        let ready = if started { None } else { inner.ready.take() };
+        let Some((update, path)) = ready else {
             inner.installing = false;
-            return Err("Something started on the island meanwhile: update once it ends.".into());
-        }
-        let Some((update, path)) = inner.ready.take() else {
             // Turned off meanwhile, which left the package to this install.
-            inner.installing = false;
-            forget_package();
-            return Err("No update is ready.".into());
+            if inner.ready.is_none() {
+                forget_package();
+            }
+            return Err(if started {
+                "Something started on the island meanwhile: update once it ends."
+            } else {
+                "No update is ready."
+            }
+            .into());
         };
         (update, path, inner.revision)
     };
