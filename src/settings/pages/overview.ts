@@ -1,16 +1,18 @@
 /**
  * Settings → Overview (#151, #244): how Ferlo is now and what is left for it
- * to be complete. The steps (Claude Code, the mascot, GitHub) with the
- * mascot beside a progress bar; then a tile per subject, each opening its
- * page. A new install opens Settings here (#152).
+ * to be complete. The steps (Claude Code, the mascot, the updates question,
+ * GitHub) with the mascot beside a progress bar; then a tile per subject,
+ * each opening its page. What a new install's first steps on the island
+ * leave stays here (#264).
  */
 
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
+import { api } from "../../shared/ipc";
 import { mascotName } from "../../shared/mascots";
-import { badge, group, pageTitle, row, section, setBadge, setText, type Tone } from "../../shared/ui/kit";
+import { badge, errorLine, group, pageTitle, row, section, setBadge, setText, type Tone } from "../../shared/ui/kit";
 import { momentMascot, setHappy } from "../../shared/mascot-moments";
-import { go, type PageId, S } from "../state";
+import { apply, go, type PageId, S } from "../state";
 import { previewHooks } from "./agents";
 import { updatesBadge, updatesLabel } from "./general";
 import { githubLabel, turnOnGithub } from "./github";
@@ -25,9 +27,13 @@ function check(): HTMLElement {
   return node;
 }
 
-/** The steps left: Claude Code connected, GitHub signed in (the mascot is always picked). */
+/** The updates question is a step where the app updates itself, once its status is read (ADR 0004). */
+const asksUpdates = (): boolean => S.updates !== null && S.updates.state !== "unsupported";
+const updatesLeft = (): boolean => asksUpdates() && S.updates?.enabled === null;
+
+/** The steps left: Claude Code connected, the updates answered, GitHub signed in (the mascot is always picked). */
 export function stepsLeft(): number {
-  return (S.hooks?.installed ? 0 : 1) + (S.github?.state === "ok" ? 0 : 1);
+  return (S.hooks?.installed ? 0 : 1) + (updatesLeft() ? 1 : 0) + (S.github?.state === "ok" ? 0 : 1);
 }
 
 export function overviewPage(page: HTMLElement): void {
@@ -40,7 +46,6 @@ export function overviewPage(page: HTMLElement): void {
   progress.setAttribute("role", "progressbar");
   progress.setAttribute("aria-label", t("overview.progress"));
   progress.setAttribute("aria-valuemin", "0");
-  progress.setAttribute("aria-valuemax", "3");
   const bar = el("i");
   progress.append(bar);
   words.append(heroTitle, heroText, progress);
@@ -62,6 +67,17 @@ export function overviewPage(page: HTMLElement): void {
   mascotCheck.classList.add("done");
   mascot.root.prepend(mascotCheck);
   mascot.root.append(button("btn-ghost", t("overview.change"), () => go("look")));
+
+  // Unanswered, no update request is made (ADR 0004): asked here as on the island's first steps.
+  const updates = row(t("updates.switch"), t("updates.note"));
+  const updatesCheck = check();
+  updates.root.prepend(updatesCheck);
+  const updatesState = badge("");
+  const updatesError = errorLine();
+  const answer = (on: boolean): void => void apply(() => api.updatesSetEnabled(on), updatesError, draw);
+  const updatesNo = button("btn-ghost", t("common.no"), () => answer(false));
+  const updatesYes = button("btn-primary", t("common.yes"), () => answer(true));
+  updates.root.append(updatesState, updatesNo, updatesYes);
 
   const github = row(t("github.signIn"), t("overview.githubNote"));
   const githubCheck = check();
@@ -95,16 +111,18 @@ export function overviewPage(page: HTMLElement): void {
   const now = section(t("overview.now"));
   now.append(tiles);
 
-  page.append(pageTitle(t("nav.overview"), t("page.overview")), hero, group(claude.root, mascot.root, github.root), now);
+  page.append(pageTitle(t("nav.overview"), t("page.overview")), hero, group(claude.root, mascot.root, updates.root, updatesError, github.root), now);
 
   draw = () => {
     const known = S.hooks !== null && S.github !== null;
     const left = stepsLeft();
-    const done = 3 - left;
+    const all = asksUpdates() ? 4 : 3;
+    const done = all - left;
     const unread = S.hooksFailed || S.githubError !== null;
     heroTitle.textContent = !known ? (unread ? t("common.couldntLoad") : "…") : left === 0 ? t("overview.allDone") : t("overview.left", left);
-    heroText.textContent = !known ? "" : left === 0 ? t("overview.allDoneText") : !S.hooks?.installed ? t("overview.needClaude") : t("overview.needGithub");
-    bar.style.width = `${Math.round((done / 3) * 100)}%`;
+    heroText.textContent = !known ? "" : left === 0 ? t("overview.allDoneText") : !S.hooks?.installed ? t("overview.needClaude") : updatesLeft() ? t("overview.needUpdates") : t("overview.needGithub");
+    bar.style.width = `${Math.round((done / all) * 100)}%`;
+    progress.setAttribute("aria-valuemax", String(all));
     progress.setAttribute("aria-valuenow", String(done));
     setHappy(figure, known && left === 0);
 
@@ -114,6 +132,12 @@ export function overviewPage(page: HTMLElement): void {
     setBadge(claudeState, hooks?.installed ? t("hooks.connected") : "", "ok");
     const prefs = S.island;
     setText(mascot.desc, prefs ? t("overview.mascotNote", mascotName(prefs.mascot)) : "");
+    const answered = S.updates?.enabled ?? null;
+    updates.root.hidden = !asksUpdates();
+    updatesCheck.classList.toggle("done", answered !== null);
+    updatesNo.hidden = answered !== null;
+    updatesYes.hidden = answered !== null;
+    setBadge(updatesState, answered === null ? "" : answered ? t("common.on") : t("common.off"), answered ? "ok" : "plain");
     const gh = S.github;
     const signedIn = gh?.state === "ok";
     githubCheck.classList.toggle("done", signedIn);

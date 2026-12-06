@@ -8,9 +8,10 @@ use crate::{language, prefs, state, updates};
 use crate::{macos, server};
 
 /// The places Settings can be opened at, besides where it was left: the mini
-/// reviewer's block (#86), from the box's "Adjust…", and the suggestion box
-/// in About (#250), from the menu-bar item.
-pub(crate) const SETTINGS_PLACES: [&str; 2] = ["reviewer", "suggestion"];
+/// reviewer's block (#86), from the box's "Adjust…", the suggestion box in
+/// About (#250), from the menu-bar item, and the Overview and Personalization,
+/// from the island's first steps (#264).
+pub(crate) const SETTINGS_PLACES: [&str; 4] = ["reviewer", "suggestion", "overview", "look"];
 /// An open Settings window hears where to go.
 pub(crate) const SETTINGS_AT_EVENT: &str = "cortex://settings-at";
 
@@ -23,7 +24,7 @@ pub(crate) async fn open_settings(app: AppHandle, at: Option<String>) -> Result<
         return Err("Unknown place.".into());
     }
     let open = app.get_webview_window("settings").is_some();
-    show_settings(app.clone(), false, at.as_deref()).await?;
+    show_settings(app.clone(), at.as_deref()).await?;
     if let Some(at) = at.filter(|_| open) {
         let _ = app.emit_to("settings", SETTINGS_AT_EVENT, at);
     }
@@ -40,23 +41,10 @@ pub fn show_language(app: &AppHandle, lang: &str) {
     macos::set_menu_bar_language(app, lang);
 }
 
-/// Open (or bring forward) the Settings window; with `start`, a new install's,
-/// which shows what to connect first (#152). Async on purpose: creating a
+/// Open (or bring forward) the Settings window. Async on purpose: creating a
 /// window from a sync command deadlocks on Windows.
-pub(crate) async fn show_settings(
-    app: AppHandle,
-    start: bool,
-    at: Option<&str>,
-) -> Result<(), String> {
+pub(crate) async fn show_settings(app: AppHandle, at: Option<&str>) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("settings") {
-        // Opened by hand during the first opening screen: the steps too.
-        if start {
-            let mut url = window.url().map_err(|e| e.to_string())?;
-            url.set_query(Some("start"));
-            // The steps are on the Overview, whatever page it was left on.
-            url.set_fragment(None);
-            window.navigate(url).map_err(|e| e.to_string())?;
-        }
         window.unminimize().map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
         return window.set_focus().map_err(|e| e.to_string());
@@ -71,10 +59,9 @@ pub(crate) async fn show_settings(
         &app,
         "settings",
         tauri::WebviewUrl::App(
-            match (start, at) {
-                (true, _) => "settings.html?start".to_owned(),
-                (false, Some(at)) => format!("settings.html?at={at}"),
-                (false, None) => "settings.html".to_owned(),
+            match at {
+                Some(at) => format!("settings.html?at={at}"),
+                None => "settings.html".to_owned(),
             }
             .into(),
         ),
@@ -189,9 +176,10 @@ pub(crate) fn spawn_open_settings_at(app: AppHandle, at: &str) {
 }
 
 /// Open Settings from Rust, outside a command.
-pub(crate) fn spawn_open_settings(app: AppHandle, start: bool) {
+#[cfg(any(target_os = "macos", debug_assertions))]
+pub(crate) fn spawn_open_settings(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if let Err(err) = show_settings(app, start, None).await {
+        if let Err(err) = show_settings(app, None).await {
             eprintln!("cortex: settings window failed: {err}");
         }
     });
@@ -225,7 +213,6 @@ pub(crate) fn splash_news(app: AppHandle, height: f64) -> Result<(), String> {
         .get_webview_window("splash")
         .ok_or("opening screen not found")?;
     // Before what can fail: nobody else closes this screen from here on.
-    // Settings for a new install waits for the screen to go (#192).
     reveal_island(&app);
     let mut height = if height.is_finite() {
         height.clamp(NEWS_MIN_HEIGHT, NEWS_HEIGHT)
@@ -283,29 +270,45 @@ pub(crate) fn close_splash(app: &AppHandle) {
             let _ = window.destroy();
         }
     }
-    opening_closed(app);
+    reveal_island(app);
 }
 
 /// This launch's opening screen is up: the island waits for it (#152).
 pub(crate) static OPENING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-/// A new install: Settings opens once the opening screen goes (#152).
+/// A new install: the island opens with its first steps once its opening
+/// screen, if it has one, goes (#264).
 pub(crate) static FIRST_LAUNCH: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 pub(crate) const OPENING_CLOSED_EVENT: &str = "cortex://opening-closed";
 
-/// Asked by the island before its first drawing.
+/// What the island asks before its first drawing.
+#[derive(serde::Serialize)]
+pub(crate) struct OpeningShown {
+    /// This launch's opening screen is up: the island waits for it (#152).
+    shown: bool,
+    /// A new install (#264): asked, not sent, since an event can come before
+    /// the island listens (a screen that failed to open). Not used up: an
+    /// island page that reloads before its box opened still opens it.
+    first: bool,
+}
+
 #[tauri::command]
-pub(crate) fn opening_shown() -> bool {
-    OPENING.load(std::sync::atomic::Ordering::Acquire)
+pub(crate) fn opening_shown() -> OpeningShown {
+    use std::sync::atomic::Ordering::Acquire;
+    OpeningShown {
+        shown: OPENING.load(Acquire),
+        first: FIRST_LAUNCH.load(Acquire),
+    }
 }
 
 /// The opening's own way out ran (`splash_done`): the island lands (#192).
 pub(crate) static LANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The island appears, told whether the opening landed on it. On macOS its
-/// drawing is checked again from here: hidden behind the opening, the check
-/// made at launch had nothing to look at (#115).
+/// The opening screen went, grew into What's new, or never came: the island
+/// appears, told whether the opening landed on it. On macOS its drawing is
+/// checked again from here: hidden behind the opening, the check made at
+/// launch had nothing to look at (#115).
 pub(crate) fn reveal_island(app: &AppHandle) {
     use std::sync::atomic::Ordering::AcqRel;
     let landed = LANDED.swap(false, AcqRel);
@@ -313,15 +316,6 @@ pub(crate) fn reveal_island(app: &AppHandle) {
         let _ = app.emit_to("island", OPENING_CLOSED_EVENT, landed);
         #[cfg(target_os = "macos")]
         check_island(app.clone(), std::time::Duration::from_secs(30));
-    }
-}
-
-/// The opening screen went, or never came: the island appears, and a new
-/// install gets Settings with what to connect first.
-pub(crate) fn opening_closed(app: &AppHandle) {
-    reveal_island(app);
-    if FIRST_LAUNCH.swap(false, std::sync::atomic::Ordering::AcqRel) {
-        spawn_open_settings(app.clone(), true);
     }
 }
 

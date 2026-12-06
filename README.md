@@ -88,10 +88,11 @@ scripts/demo.sh            # simulates a session, then a permission request
 scripts/demo.sh question   # … then a question
 ```
 
-**Connect Claude Code.** Click **Connect Claude Code** in the idle island: it
-shows the exact change to `~/.claude/settings.json`, saves a dated backup and
-writes only after you confirm. Removing the hooks works the same way, from
-Settings (the gear in the island).
+**Connect Claude Code.** On a new install, the island's **First steps** show
+**Review the change ›** (later, Settings → Claude Code): the exact change to
+`~/.claude/settings.json`, a dated backup saved first, and nothing written until
+you confirm. Removing the hooks works the same way, from Settings (the gear in
+the island).
 
 ## Install
 

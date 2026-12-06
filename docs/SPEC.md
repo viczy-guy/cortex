@@ -39,14 +39,14 @@ are doing.
   the counts under it, a phrase in a balloon beside it (#183); open, it grows
   along the edge into a column with the bar's mascot, counts, agent tags and
   gear, and the panel comes out of it beside, in one piece, with the update
-  and "Connect" chips on top of the panel (#189).
+  chip on top of the panel (#189).
   If the chosen screen disconnects, the island moves to the main screen and
   returns when the chosen screen reconnects.
 - At top center on a MacBook display with a camera cutout, the top row matches
   the cutout height and leaves its center, the camera's width, empty: the
   mascot and at most two agent tags on the left; the counter of the others,
-  the pull request count and the gear on the right; the "Connect" and update
-  chips on a row under the camera; cards below.
+  the pull request count and the gear on the right; the update chip on a row
+  under the camera; cards below.
 - States: `folded` (no card waiting — **0% CPU**, no timers, no animation
   frames) → `bar` (on hover) → `expanded` (session detail, approval/question
   cards) on click, or by itself when a card needs the user.
@@ -63,8 +63,7 @@ are doing.
   sign and their count.
   It stays folded while sessions run. Hovering the notch (or clicking it)
   brings the bar back; it folds again shortly after the pointer leaves, and
-  once the last card is answered. The island never folds while the hooks are
-  missing — that is when "Connect Claude Code" must be seen.
+  once the last card is answered.
 - The bar shows one tag per session (the agent's glyph on its own color,
   and a dot in the session's color), at most four, the most urgent first.
   The glyphs are Cortex's own (#195), drawn to recall each maker's mark
@@ -346,13 +345,39 @@ The island waits for this screen and appears when it closes, or when it
 grows into What's new (below); a card never waits for it, and it never
 stays hidden more than 110 seconds (#152). It lands with the squash only
 when the opening's own way out ran. On macOS the check that the island is
-really drawn (#115) runs again 30 seconds after it appears. On a new install (no saved version and
-no "open at login" answer), Settings then opens on the Overview, whose
-steps say what is left: **Connect Claude Code** (the reviewed installer, on
-Agents), the mascot (always done: one is picked from the start) and **Sign
-in to GitHub** (optional). A step done gets its check; later launches do
-not open Settings. It waits for the window to close, What's
-new included when the opening grew into it.
+really drawn (#115) runs again 30 seconds after it appears.
+
+On a new install (no saved version and no "open at login" answer), the
+island then opens by itself (at once, with no opening screen), once, on its
+Notices tab with **First steps**
+(#264): one box, counted in the tab, with a row per step and how many are
+done ("1 of 4"):
+
+- **Mascot**, always done (one is picked from the start); **Change** opens
+  Settings → Personalization.
+- **Claude Code**: **Review the change ›** shows, in the row, the file and
+  the lines the installer would add (see "Hook installer"), and keeps the
+  island open; nothing is written before **Install hooks**. A failure says
+  why under the row; a file that already has the hooks makes the step done.
+- **Updates**, where the app updates itself: "Check by itself?" **No** or
+  **Yes** (see "Updates").
+- **GitHub**, optional: **Sign in ›** opens Settings → Overview, whose step
+  turns GitHub on and signs in (the island cannot change GitHub's
+  settings).
+
+A step done gets its check. **Later** closes the box; what is left stays on
+Settings → Overview, with the same steps. All done, the box says "All set
+✓", the island's mascot is glad (when it is lively), and the box goes two
+seconds later, unless a step came undone meanwhile. Opened by itself, the
+island is held open as one opened by a click: on macOS a click elsewhere
+folds it; on Windows and Linux, where it does not take the keyboard by
+itself (ADR 0006), it stays until a click in it. Closing the box lets it
+fold. Folded, the box waits in Notices like a notice. Nobody looking (the
+screen locked, #157), it waits for them to be back. It opens once the
+island has landed (a window measured mid-squash would cut it). Rust tells
+the island when it asks at its start, so a screen that failed to open loses
+nothing, and an island page that reloads in that run opens it again; later
+launches do not show it, and Settings does not open by itself.
 
 The same window shows the updates (#127):
 
@@ -671,8 +696,8 @@ invalid question among them. Anything else is left to the terminal.
   field** (only the field; a click on its icon, or Tab, shows the row) and
   **Fan** (round icons come out of the closed island in an arc, a column at
   the sides; a click on one opens the box with it, a click elsewhere puts
-  them away). With a card, the first steps or the updates question waiting,
-  the fan opens the box directly.
+  them away). With a card or the first steps waiting, the fan opens the box
+  directly.
 - **Mode** (#219, ADR 0006), a menu with what each one does, as in the
   agents' own menus. Claude Code: **Manual** (the default: every action a
   card), **Edit automatically** (it edits the folder's files without asking;
@@ -759,14 +784,14 @@ invalid question among them. Anything else is left to the terminal.
 
 ## Hook installer
 
-When the hooks are missing, the idle island offers **Connect Claude Code**. It
-reads `~/.claude/settings.json`, shows the exact line diff of the merge (Cortex
-entries only — existing entries and key order are untouched) and writes only
-after the user clicks Install: dated backup first
-(`settings.json.cortex-backup-YYYYMMDD-HHMMSS`), then an atomic write. If the
-file changed between review and install, the install is refused. Invalid JSON
-is reported, never "repaired". Hooks point at a stable copy of the relay in the
-app's data directory, refreshed on every launch.
+On a new install, the island's First steps offer it (**Review the change ›**),
+and Settings → Claude Code at any time. It reads `~/.claude/settings.json`,
+shows the exact line diff of the merge (Cortex entries only — existing entries
+and key order are untouched) and writes only after the user clicks Install:
+dated backup first (`settings.json.cortex-backup-YYYYMMDD-HHMMSS`), then an
+atomic write. If the file changed between review and install, the install is
+refused. Invalid JSON is reported, never "repaired". Hooks point at a stable
+copy of the relay in the app's data directory, refreshed on every launch.
 
 ## Settings
 
@@ -785,7 +810,9 @@ About, an empty list, GitHub signed in); a click makes it react as on the
 island, and it stands still with Reduce motion.
 
 - **Overview** has the steps to a complete Ferlo (Claude Code connected,
-  the mascot picked, GitHub signed in) with the mascot and a progress bar,
+  the mascot picked, the updates question answered with **No** or **Yes**
+  where the app updates itself, GitHub signed in) with the mascot and a
+  progress bar,
   then a tile per subject (Claude Code, Always rules, GitHub, Island,
   Sounds, Updates) with its state; a click opens its page.
 - **Agents**: **Claude Code** shows hook status and offers reviewed
@@ -1155,9 +1182,10 @@ refused the apply". Merging and unlocking stay on GitHub.
 
 ## Updates
 
-Opt-in (ADR 0004). On first launch the island asks once, "Check for updates
-automatically?"; until the answer is Yes, Cortex makes no update request. The
-answer can be changed in Settings → General.
+Opt-in (ADR 0004). On a new install the island's First steps ask once,
+"Check by itself?"; until the answer is Yes, Cortex makes no update request.
+Unanswered, it stays a step on Settings → Overview (and a count on General,
+whose switch changes the answer).
 
 While on, Cortex fetches the release manifest (`latest.json` of the latest
 published GitHub release) at launch and every minute while Cortex is being

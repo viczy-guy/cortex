@@ -357,7 +357,7 @@ pub fn run() {
                 opening,
             );
             use std::sync::atomic::Ordering::Release;
-            FIRST_LAUNCH.store(first_launch && screen == OpeningScreen::Welcome, Release);
+            FIRST_LAUNCH.store(first_launch, Release);
             OPENING.store(screen != OpeningScreen::Nothing, Release);
             let opened = match screen {
                 // A new install sees only "Time to work!" (#264): to it, everything is new.
@@ -372,7 +372,7 @@ pub fn run() {
             };
             if let Err(err) = opened {
                 eprintln!("cortex: opening screen failed: {err}");
-                opening_closed(&handle);
+                reveal_island(&handle);
             }
             // A GPU process that hangs while the system is busy (just after an
             // update or a login) leaves the island empty for good (#115).
@@ -406,7 +406,7 @@ pub fn run() {
                     .filter(|at| windows::SETTINGS_PLACES.contains(at))
                 {
                     Some(at) => windows::spawn_open_settings_at(handle.clone(), at),
-                    None => spawn_open_settings(handle.clone(), false),
+                    None => spawn_open_settings(handle.clone()),
                 }
             }
             // The CLIs found off the main thread, so the box opens at once.
@@ -438,7 +438,7 @@ pub fn run() {
             // island is really drawn (#115).
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
-                spawn_open_settings(app.clone(), false);
+                spawn_open_settings(app.clone());
                 check_island(app.clone(), std::time::Duration::ZERO);
             }
         });
