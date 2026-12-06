@@ -65,7 +65,7 @@ import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./git
 import { photoKey, setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
-import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
+import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading, stir } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
@@ -419,6 +419,8 @@ function updateTone(): void {
       kept.clear();
       summaryOwed = true;
     }
+    // A nap ends for what is new, not for what stands (#145).
+    if (came.length > 0 || newCard) stir();
     let review = false;
     let tic = false;
     if (soundReady) {
@@ -1056,7 +1058,7 @@ function render(): void {
   pruneSelections(pending);
   updateTone();
   refreshSummary();
-  setBusy(tone !== "gray" || awaySummary.size > 0 || snapshot.sessions.some((s) => s.state === "working" || s.state === "thinking"));
+  setBusy(snapshot.sessions.some((s) => s.state === "working" || s.state === "thinking"));
   atlantisNow = watchedNow();
   atlantisRuns = atlantisNow.filter((w) => running(w.pull.plan)).length;
 

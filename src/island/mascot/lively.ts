@@ -15,7 +15,7 @@ import { aim as aimAt, endReaction, type Layered, layeredMascot, type Move, play
 import type { Mascot } from "../../shared/mascots";
 import { playSound } from "../../shared/sounds";
 
-/** No agent busy, no notice standing and no mouse for this long: a nap. */
+/** No agent at work, nothing new and no mouse for this long: a nap, even under a notice left standing. */
 const NAP_MS = 10 * 60_000;
 const NAP_CHECK_MS = 30_000;
 const BLINK_MS = 120;
@@ -42,7 +42,7 @@ const target = (): [number, number] => (reading && !near ? read : aim);
 let near = false;
 let lastMove = Date.now();
 let lastBusy = Date.now();
-/** Agents at work or a notice standing, as of the last render. */
+/** An agent at work, as of the last render. */
 let busyNow = false;
 let clicks: number[] = [];
 let origin = "";
@@ -145,10 +145,14 @@ function settle(): void {
   schedule();
 }
 
-/** Agents at work or a notice standing: no nap, and a napping mascot wakes. */
+/** An agent at work: no nap, and a napping mascot wakes. */
 export function setBusy(on: boolean): void {
   busyNow = on;
-  if (!on) return;
+  if (on) stir();
+}
+
+/** Something new, a notice or a card: a napping mascot wakes, and the ten minutes start again. */
+export function stir(): void {
   lastBusy = Date.now();
   if (napping && live()) wakeUp();
 }
@@ -196,7 +200,7 @@ export function greet(): void {
  */
 export function react(tone: "green" | "atlantis" | "blue" | "amber" | "red" | "pink", good = tone === "green" || tone === "atlantis"): void {
   if (!node || (lively && !awake)) return;
-  setBusy(true);
+  stir();
   if (!live()) {
     jump();
     return;

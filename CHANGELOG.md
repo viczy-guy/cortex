@@ -205,6 +205,10 @@ follows [Semantic Versioning](https://semver.org).
 - **What's new follows the system, dark or light,** with your mascot smiling
   by the title, and a card can end in **See where it is ›**, which opens the
   Settings page or the island's tab where that novelty lives (#265).
+- **The lively mascot naps even under a notice left standing:** after 10
+  minutes without the mouse, an agent at work or anything new; a new notice
+  or card wakes it. Awake, its blinks and glances use a little CPU all the
+  time (#145).
 
 ### Fixed
 
