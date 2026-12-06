@@ -277,10 +277,9 @@ export interface IslandPrefs {
   main_picked: boolean;
   /** The app's own colors: the first of each row in Personalization. */
   own_colors: Record<LookColor, string>;
-  /** The opening's animation, its sound and its mascot swap. */
+  /** The opening's animation and its sound. */
   opening: boolean;
   opening_sound: boolean;
-  opening_swap: boolean;
   /** How the box appears (#86). */
   box_layout: BoxLayout;
   /** The open island's size dragged by its grip (#221); `null` is as it comes. */
@@ -360,7 +359,7 @@ export const MASCOT_SIZE: Record<MascotSize, { width: number; notch: number }> =
   large: { width: 50, notch: 44 },
 };
 export type LookColor = "main" | "body" | "bandana";
-export type OpeningSwitch = "animation" | "sound" | "swap";
+export type OpeningSwitch = "animation" | "sound";
 /** The row of icons over the box, one field alone, or a fan out of the island. */
 export type BoxLayout = "row" | "field" | "fan";
 export const ISLAND_PREFS_EVENT = "cortex://island-prefs";

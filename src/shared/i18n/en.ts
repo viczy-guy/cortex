@@ -137,8 +137,6 @@ export const en = {
   "look.opening.animationNote": "When you open Ferlo.",
   "look.opening.sound": "The opening's sound",
   "look.opening.soundNote": "",
-  "look.opening.swap": "Swap mascots in the opening",
-  "look.opening.swapNote": "A click on another mascot in the opening makes it yours.",
   "notices.soundsNote": "A short sound for each kind of notice. Off, the opening is silent too.",
   "notices.join": "Join similar notices until you look",
   "notices.joinNote": "Of one kind, while you have not looked: one notice that grows, one sound, and a quiet tic for each that joins. Red and amber never join.",
@@ -918,11 +916,10 @@ export const en = {
   "atl.now.merged": "Applied and merged",
 
   // The opening and update screens.
+  "opening.name": "Ferlo",
   "opening.today": "What are we doing today?",
   "opening.news": "What's new?",
   "opening.work": "Time to work!",
-  "opening.hint": "click one of them to change your mascot",
-  "opening.choose": (name: string) => `Choose ${name}`,
   "opening.updated": "We got an update! Want to see what's new?",
   "opening.later": "Not now",
   "opening.see": "See what's new",

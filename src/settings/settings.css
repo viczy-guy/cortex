@@ -67,11 +67,7 @@ body {
 .btn-inline { padding: 0 4px; }
 .group > .row-desc { padding: 12px 16px; }
 
-/* ---- The mascot at its moments (mascot.ts) ----------------------------------- */
-.m-host { all: unset; display: inline-block; flex: none; line-height: 0; border-radius: 10px; cursor: pointer; }
-span.m-host { cursor: default; }
-.m-host:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
-.m-none { display: inline-block; width: 9px; height: 9px; margin: 7px; border-radius: 50%; background: var(--brand); }
+/* ---- The mascot at its moments (src/shared/mascot-moments.ts) ---------------- */
 /* A mascot that rests in white rests in the text's color on a window. */
 .mascot-plain :is(.m-host-brand, .m-host-hero, .m-host-about, .m-host-done) .m3d { color: var(--text); }
 .won { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; }

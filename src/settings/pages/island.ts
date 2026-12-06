@@ -8,7 +8,7 @@ import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { api, type IslandPosition, type IslandScreen, ISLAND_TABS, type IslandTab, MASCOT_SIZE, MASCOT_SIZES, type MascotSize } from "../../shared/ipc";
 import { choices, errorLine, group, type Picker, pageTitle, row, section, sectionFoot, segmented, setText, stackRow, switchRow } from "../../shared/ui/kit";
-import { momentMascot, resize } from "../mascot";
+import { momentMascot, resize } from "../../shared/mascot-moments";
 import { apply, changed, S } from "../state";
 
 export const POSITIONS: readonly IslandPosition[] = ["top", "left", "right", "bottom-left", "bottom-right"];

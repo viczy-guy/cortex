@@ -179,6 +179,13 @@ export function poke(): void {
   feel(reaction === "startle" ? "wide" : reaction, REACTION_MS[reaction]);
 }
 
+/** The opening landed here (#264): a heart, with no sound of its own (the opening's just played). */
+export function greet(): void {
+  if (!live() || !mascotNow || napping) return;
+  showReaction(mascotNow, "happy", calm());
+  feel("happy", REACTION_MS.happy);
+}
+
 /**
  * The island's color rose, or a phrase came (#258). Lively (#254): it turns
  * its face to the phrase and back, hops once only for what went well (green,

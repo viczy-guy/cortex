@@ -9,7 +9,7 @@ import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import { mascotName } from "../../shared/mascots";
 import { badge, group, pageTitle, row, section, setBadge, setText, type Tone } from "../../shared/ui/kit";
-import { momentMascot, setHappy } from "../mascot";
+import { momentMascot, setHappy } from "../../shared/mascot-moments";
 import { go, type PageId, S } from "../state";
 import { previewHooks } from "./agents";
 import { updatesBadge, updatesLabel } from "./general";

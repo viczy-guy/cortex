@@ -9,7 +9,7 @@ import { button, copy, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { api, type SuggestionKind } from "../../shared/ipc";
 import { errorLine, group, row, section, sectionFoot, segmented, setText, stackRow, textArea } from "../../shared/ui/kit";
-import { momentMascot } from "../mascot";
+import { momentMascot } from "../../shared/mascot-moments";
 import { onChange, S } from "../state";
 
 /** As `cortex_core::suggestion::MAX_TEXT`. */

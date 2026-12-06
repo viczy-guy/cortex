@@ -31,14 +31,15 @@ else if (root) {
   // After an update, what came since the version used last; else what the running one brought.
   const updated = mode === "updated";
   const releases = shown(RELEASES, current, updated ? params.get("from") : null);
+  // A new install gets only "Time to work!" (#264): to it, everything is new.
+  const fresh = params.has("new");
   opening(root, {
     updated,
     mascot: prefs?.mascot ?? null,
     position: prefs?.position ?? "top",
     sound: Boolean(prefs?.sound && prefs.opening_sound),
-    swap: prefs?.opening_swap ?? true,
     still: !(prefs?.opening ?? true),
-    news: releases.length > 0 ? () => void news(root, releases) : null,
+    news: releases.length > 0 && !fresh ? () => void news(root, releases) : null,
   });
 }
 

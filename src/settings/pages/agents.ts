@@ -10,7 +10,7 @@ import { fromRust, t } from "../../shared/i18n";
 import { type AlwaysRule, api, type HooksPreview, type HooksStatus, type RequestsView } from "../../shared/ipc";
 import { alwaysScope } from "../../shared/rules";
 import { badge, emptyState, errorLine, group, item, pageTitle, row, saved, section, sectionFoot, setBadge, setText, stackRow } from "../../shared/ui/kit";
-import { momentMascot } from "../mascot";
+import { momentMascot } from "../../shared/mascot-moments";
 import { changed, S } from "../state";
 import { reviewerSection, showReviewer } from "./reviewer";
 

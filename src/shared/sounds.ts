@@ -4,7 +4,7 @@ import type { IslandPrefs, SoundFamily } from "./ipc";
 type Tone = "green" | "atlantis" | "blue" | "amber" | "red" | "pink" | "join";
 /** The mascot's reactions to a click (#254). */
 type Effect = "happy" | "dizzy" | "angry" | "startle";
-type SoundKind = Tone | Effect | "opening" | "arrival" | "done" | "swap";
+type SoundKind = Tone | Effect | "opening" | "arrival" | "done";
 /**
  * Frequency (Hz), start and duration (s), waveform, peak volume (> 0: an exponential ramp cannot reach 0),
  * for a note that swells, how long it takes to get there (s), and its shape (#259).
@@ -28,17 +28,17 @@ const repeat = (notes: Note[], times: number, every: number): Note[] =>
 /** The same note twice, a hair apart: it widens a long one. */
 const twin = ([frequency, at, duration, waveform, volume, attack]: Note): Note[] =>
   [[frequency, at, duration, waveform, volume, attack], [frequency * 1.004, at, duration, waveform, volume * 0.7, attack]];
-// The opening's marks (src/splash/splash.css): the zoom, the mascot's arrival, the bubble.
-const ZOOM = 1.4;
+// The opening's marks (src/splash/timeline.ts): the tools coming in, the mascot's arrival, the bubble.
+const RING = 1.4;
 const ARRIVAL = 4.9;
 const BUBBLE = 6.5;
 /** When the mascot springs out of the parcel, after an update. */
 const PARCEL = 1.35;
-/** "Aurora" (#192): a low, warm bed that swells along the flight, and one long open chord when the mascot arrives. */
+/** "Aurora" (#192): a low, warm bed that swells as the tools turn (#264), and one long open chord when the mascot arrives. */
 const AURORA: Note[] = [
-  [73.42, ZOOM, ARRIVAL - ZOOM + 0.4, "triangle", 0.2, 2.2],
-  [110, ZOOM, ARRIVAL - ZOOM + 0.4, "triangle", 0.14, 2.5],
-  ...twin([146.83, ZOOM + 0.3, ARRIVAL - ZOOM, "sine", 0.1, 2.2]),
+  [73.42, RING, ARRIVAL - RING + 0.4, "triangle", 0.2, 2.2],
+  [110, RING, ARRIVAL - RING + 0.4, "triangle", 0.14, 2.5],
+  ...twin([146.83, RING + 0.3, ARRIVAL - RING, "sine", 0.1, 2.2]),
   [73.42, ARRIVAL, 2.8, "triangle", 0.34],
   ...twin([146.83, ARRIVAL, 3, "sine", 0.16]),
   [220, ARRIVAL, 3, "sine", 0.13],
@@ -57,12 +57,10 @@ interface Figure {
 const SCREENS: Record<Exclude<SoundKind, Tone | Effect>, Figure> = {
   // The opening screen (#192), in its own window: nothing else plays there.
   opening: { rank: 0, cutoff: 2400, notes: AURORA },
-  // After an update there is no flight: only the chord, when the mascot springs out.
+  // After an update there is no assembly: only the chord, when the mascot springs out.
   arrival: { rank: 0, cutoff: 2400, notes: AURORA.filter(([, at]) => at >= ARRIVAL).map(([f, at, ...rest]): Note => [f, at - ARRIVAL + PARCEL, ...rest]) },
   // "Time to work!": the screen goes.
   done: { rank: 0, notes: [[146.83, 0, 0.5, "triangle", 0.3], [220, 0, 0.7, "sine", 0.14]] },
-  // Another mascot comes forward.
-  swap: { rank: 0, notes: [[196, 0, 0.28, "triangle", 0.22]] },
 };
 
 // The notices' notes before #259, each played once in "C": "Alerta", three

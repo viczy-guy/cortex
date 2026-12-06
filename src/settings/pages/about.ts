@@ -7,7 +7,7 @@ import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { api } from "../../shared/ipc";
 import { errorLine, setText } from "../../shared/ui/kit";
-import { momentMascot } from "../mascot";
+import { momentMascot } from "../../shared/mascot-moments";
 import { S } from "../state";
 import { suggestionSection } from "./suggestion";
 

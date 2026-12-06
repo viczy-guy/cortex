@@ -112,6 +112,17 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- **A new opening, an assembly in 3D:** in the dark your mascot's eyes come
+  up and grow; the tools Ferlo follows (GitHub, CI/CD, the deploy,
+  Atlantis, the checks and the agents, drawn by us) come in turning around
+  them, whirl into the middle as the deploy's rocket hits it, and become
+  your mascot with its volume, any of the 21, with "Ferlo" under it. Same
+  Aurora sound, the chord when it comes; it looks at the mouse and reacts
+  to a click. The window follows the system, dark or light; a new install
+  sees only **Time to work!**. On the way out it hops, the scene shrinks
+  toward the island, and the island's mascot arrives with a heart. The
+  mascots behind it went, and so did the setting to swap them there: the
+  mascot is changed in Settings → Personalization (#264).
 - **A new conversation starts at the top of Agents:** the box no longer
   covers the island. Closed, it is one line atop Now and All
   ("+ New conversation", or your draft); open, Claude Code, the Codex and

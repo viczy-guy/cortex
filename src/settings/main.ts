@@ -8,7 +8,7 @@ import {
   type IslandPrefs, REQUESTS_EVENT, type RequestsView, RULES_EVENT, SETTINGS_AT_EVENT, UPDATES_EVENT, type UpdateStatus,
 } from "../shared/ipc";
 import { badge, fold, icon, searchField, setBadge } from "../shared/ui/kit";
-import { lookAgain, momentMascot } from "./mascot";
+import { lookAgain, momentMascot } from "../shared/mascot-moments";
 import { aboutPage, drawAbout, versionFailed } from "./pages/about";
 import { agentsPage, hooksEvent, loadHooksStatus, retryHooks, rulesFailed, scrollToReviewer, showRequests, showRules } from "./pages/agents";
 import { drawGeneral, generalPage } from "./pages/general";

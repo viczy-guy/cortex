@@ -1,20 +1,21 @@
 /**
- * The mascot in Settings (#244, with the volume of #254), at its moments:
- * small beside the name, floating on the Overview and in About, asleep on an
- * empty list, smiling at a success; never by an error. It turns its face
+ * The mascot in a window (#244, with the volume of #254), at its moments:
+ * in Settings small beside the name, floating on the Overview and in About,
+ * asleep on an empty list, smiling at a success, never by an error; big in
+ * the opening (#264). It turns its face
  * toward the mouse only while the mouse is in the window, blinks, and a
  * click makes it happy, dizzy or angry, as on the island; asleep, a click
  * startles it. Floating stops with the window hidden or the mascot out of
  * sight (mascot.css); with Reduce motion it stands still and looks ahead.
  */
 
-import { t } from "../shared/i18n";
-import { onClick } from "../shared/mascot-ladder";
-import { aim, endReaction, type LayerOptions, type Layered, layeredMascot, REACTION_MS, showReaction, sulking } from "../shared/mascot-layers";
-import type { Mascot } from "../shared/mascots";
-import { playSound } from "../shared/sounds";
+import { t } from "./i18n";
+import { onClick } from "./mascot-ladder";
+import { aim, endReaction, type LayerOptions, type Layered, layeredMascot, play, REACTION_MS, showReaction, sulking } from "./mascot-layers";
+import type { Mascot } from "./mascots";
+import { playSound } from "./sounds";
 
-export type Moment = "brand" | "hero" | "about" | "empty" | "done" | "gallery" | "pill" | "island";
+export type Moment = "brand" | "hero" | "about" | "empty" | "done" | "gallery" | "pill" | "island" | "opening";
 type Mood = "happy" | "wide" | "dizzy" | "angry" | "asleep";
 
 interface Look extends LayerOptions {
@@ -34,6 +35,7 @@ const LOOK: Record<Moment, Look> = {
   gallery: { w: 40, poke: false, follow: false },
   pill: { w: 26, island: true, turn: 0.8, poke: false, follow: false },
   island: { w: 30, island: true, float: "near", floatPx: 1, turn: 0.8, poke: true, follow: true },
+  opening: { w: 168, float: "always", floatPx: 6, floatS: 3.6, shine: true, shadow: true, poke: true, follow: true },
 };
 
 interface Live {
@@ -150,6 +152,7 @@ export function momentMascot(moment: Moment, own: Mascot | null = null, gaze: [n
     });
   }
   all.push(live);
+  if (!blinking) blinkSoon();
   draw(live);
   return host;
 }
@@ -167,6 +170,20 @@ export function setHappy(host: HTMLElement, happy: boolean): void {
   if (!live || (live.base === "happy") === happy) return;
   live.base = happy ? "happy" : null;
   if (!live.l?.reaction) feel(live, live.base);
+}
+
+/** A smile with its heart that no click asked for: no sound (the opening's arrival, under its chord). */
+export function smile(host: HTMLElement): void {
+  const live = all.find((l) => l.host === host);
+  if (!live?.l) return;
+  showReaction(live.l, "happy", calm());
+  feel(live, "happy", REACTION_MS.happy);
+}
+
+/** A hop of the whole mascot: the opening's way out. */
+export function hop(host: HTMLElement): void {
+  const live = all.find((l) => l.host === host);
+  if (live?.l && !calm()) play(live.l, "hop");
 }
 
 /** Another width (the island's preview of each size). */
@@ -220,8 +237,16 @@ document.addEventListener("scroll", queue, { capture: true, passive: true });
 export const lookAgain = queue;
 
 // ---- Blinks, only while the window is seen --------------------------------
+// They run while a mascot is on the page: none yet, or none left (What's new
+// took the opening's place), means no timer until the next one is drawn.
+let blinking = false;
 function blinkSoon(): void {
+  blinking = true;
   window.setTimeout(() => {
+    if (!all.some((live) => live.host.isConnected)) {
+      blinking = false;
+      return;
+    }
     if (!document.hidden) {
       for (const live of all) {
         const root = live.l?.root;
@@ -233,6 +258,5 @@ function blinkSoon(): void {
     blinkSoon();
   }, 2500 + Math.random() * 3500);
 }
-blinkSoon();
 
 document.addEventListener("visibilitychange", () => document.body.classList.toggle("hidden-page", document.hidden));

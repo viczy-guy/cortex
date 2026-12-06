@@ -36,11 +36,11 @@ pub struct Prefs {
     pub color_main: Option<String>,
     pub color_body: Option<String>,
     pub color_bandana: Option<String>,
-    /// The opening's animation, its sound and its mascot swap (#194); `None`
-    /// means on.
+    /// The opening's animation and its sound (#194); `None` means on. Its
+    /// mascot swap went in 0.12.0 (#264): an `opening_swap` saved before is
+    /// left unread.
     pub opening: Option<bool>,
     pub opening_sound: Option<bool>,
-    pub opening_swap: Option<bool>,
     /// How the box appears (#86), one of [`BOX_LAYOUTS`]; `None` is the row.
     pub box_layout: Option<String>,
     /// The open island's size dragged by its grip (#221), width and height;
@@ -277,7 +277,6 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
         color_bandana: color("color_bandana"),
         opening: v.get("opening").and_then(Value::as_bool),
         opening_sound: v.get("opening_sound").and_then(Value::as_bool),
-        opening_swap: v.get("opening_swap").and_then(Value::as_bool),
         box_layout: v["box_layout"]
             .as_str()
             .filter(|s| is_box_layout(s))
@@ -324,7 +323,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"opening_swap":prefs.opening_swap,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours})
         .to_string()
 }
 #[cfg(test)]
@@ -475,10 +474,15 @@ mod tests {
             color_bandana: Some("#fde047".into()),
             opening: Some(false),
             opening_sound: Some(false),
-            opening_swap: Some(true),
             ..Prefs::default()
         };
         assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        // The mascot swap of an older version: read past, and gone once saved again.
+        let old =
+            prefs_from_json(r#"{"version":1,"github":true,"opening":false,"opening_swap":false}"#);
+        assert!(old.github);
+        assert_eq!(old.opening, Some(false));
+        assert!(!prefs_to_json(&old).contains("opening_swap"));
         let json = r##"{"version":1,"github":true,"color_main":"red","color_body":"#FFF000","color_bandana":7,"opening":"no"}"##;
         let broken = prefs_from_json(json);
         assert!(broken.github);

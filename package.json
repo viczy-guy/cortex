@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "check": "tsc --noEmit && npm run lint && node scripts/check-news.mjs && node scripts/check-cards.mjs && node scripts/check-notices.mjs && node scripts/check-reviews.mjs && node scripts/check-sounds.mjs && node scripts/check-commands.mjs && node scripts/check-colors.mjs && node scripts/check-mascots.mjs",
+    "check": "tsc --noEmit && npm run lint && node scripts/check-news.mjs && node scripts/check-cards.mjs && node scripts/check-notices.mjs && node scripts/check-reviews.mjs && node scripts/check-sounds.mjs && node scripts/check-opening.mjs && node scripts/check-commands.mjs && node scripts/check-colors.mjs && node scripts/check-mascots.mjs",
     "lint": "eslint --max-warnings 0 .",
     "preview": "vite preview",
     "tauri": "tauri",
