@@ -56,22 +56,24 @@ picture, with drawings, is in [docs/visao](visao/README.md) (in Portuguese).
       own sandbox. A Requests tab, your own shell in the island, Claude Code
       explaining an Atlantis plan on a click (#162), and an experimental mini
       reviewer that only reads (ADR 0006).
-- [x] **A4b · v0.12.0 — A new Ferlo.** The open island with the same tabs
-      always (Notices, Agents, PRs, Atlantis), a box for each kind of notice,
+- [x] **A4b · v0.12.0 — A new Ferlo.** The open island with tabs that stay
+      put (Notices, Agents, PRs, Atlantis), a box for each kind of notice,
       notices that arrive in line and a number on the mascot; an approval
       card in words; every Claude Code and Codex conversation with its
       history, and a new one started at the top of Agents; a conversation's
-      helpers; GitHub in seconds, with who did it and their photo; approve,
+      helpers; GitHub's notices sooner, with who did it; approve,
       request changes and reply from the island; Atlantis's plan in a pull
       request's box, Run plan and Apply…; the mascot with volume and its
       reactions; sounds to pick; a new Settings with a light look; a 3D
-      opening, first steps, and updating as a drive at night (#242–#265).
+      opening, first steps, and updating as a drive at night (the v0.12.0
+      milestone).
 - [ ] **A5 · v0.13.0 — More agents.** Codex CLI and Gemini CLI started anywhere
-      (their own hooks, not only from the island's box); Always rules per
-      agent and per folder; a red card with no Always for destructive actions.
+      (their own hooks, not only from the island's box); showing when one
+      agent calls another (#87); Always rules per agent and per folder; a red
+      card with no Always for destructive actions.
 - [x] **A6 — Act on pull requests,** shipped in v0.12.0: approve or request
       changes and reply from the island, with your own GitHub account, and
-      comment an Atlantis plan or apply after confirming the exact command
+      comment an Atlantis plan, or an apply after confirming the exact command
       (#91, #261, #163). The agent's analysis in the card went to Ideas.
 - [ ] **A7 · v0.15.0 — Your agents.** A recipe per agent: model, folder,
       instructions, tools and knowledge sources.

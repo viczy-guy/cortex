@@ -16,7 +16,8 @@ follows [Semantic Versioning](https://semver.org).
   began, how many messages, its helpers and the pull request it opened; the
   one at work now is ringed. Search the titles, folders and first messages,
   and filter by agent and by where it began. Ferlo reads them on this
-  computer only while the list is shown, and never changes them (#262).
+  computer only while the list is shown, and changes them only when you
+  delete one, which goes to the Trash (#262).
 - **A conversation's history:** a click in All opens it: what you wrote and
   its answers, each command or file on a line (✓ or ✗, lines added and
   removed), the helpers it called, what you allowed on Ferlo's card, the
@@ -148,7 +149,8 @@ follows [Semantic Versioning](https://semver.org).
   covers the island. Closed, it is one line atop Now and All
   ("+ New conversation", or your draft); open, Claude Code, the Codex and
   the Terminal by name, and the folder, the model and the mode by name,
-  with your conversations under it. A click on the mascot opens it there;
+  with your conversations under it. A click on the mascot opens it there
+  (with the Fan, once you pick an agent);
   Close or Esc keeps what you wrote; after Enter, the new conversation is
   outlined in the list. Each message from the box starts a new
   conversation; one waiting its turn shows at the top of the list, with
@@ -164,22 +166,23 @@ follows [Semantic Versioning](https://semver.org).
   sits, the mascots, how the island shows who works); an Overview with the
   steps left and a tile per subject; **Saved** after each change; and a
   light look when the system is light (#244).
-- **The open island has the same tabs always:** Notices, Agents, PRs and
-  Atlantis, each with its count in the color of its most
-  urgent; an empty one is dimmed and shows the mascot asleep. It opens on
-  what needs you, a click keeps it open, and ← → go through the tabs. Drag
-  a tab to move it, on the island or in Settings → Island. **Agents** takes
-  the place of the view a click opened; **PRs** that of Reviews, with your
-  own pull requests under the ones waiting for your review (#255).
+- **The open island's tabs stay put:** Notices and Agents always, PRs with
+  GitHub, Atlantis once it runs on a pull request, each with its count in
+  the color of its most urgent; an empty one is dimmed and shows the mascot
+  asleep. It opens on what needs you, a click keeps it open, and ← → go
+  through the tabs. Drag a tab to move it, on the island or in Settings →
+  Island. **Agents** takes the place of the view a click opened; **PRs**
+  that of Reviews, with your own pull requests under the ones waiting for
+  your review (#255).
 - **A box for each kind of notice:** the same top line on every one (who,
-  what happened, where, how long ago) and a body that says what it is: what
-  you asked and what changed ("4 min · 3 files · +40 −12"), the question an
-  agent waits on, the step it failed at, a review request as a ticket with
-  its checks and size, your approved pull request with who approved it, the
-  checks of a failed one by name, a plan's three numbers and its
-  environments. Several review requests stack as a deck. An error shows no
-  mascot, only its color, a "!" and what happened. The open island uses the type and spacing
-  of the new Settings (#255).
+  what happened, where, and how long ago when known) and a body that says
+  what it is: what you asked and what changed ("4 min · 3 files · +40 −12"),
+  the question an agent waits on, the step it failed at, a review request as
+  a ticket with its checks and size, your approved pull request with who
+  approved it, the checks of a failed one by name, a plan's three numbers
+  and its environments. Several review requests stack as a deck. An error
+  shows no mascot, only its color, a "!" and what happened. The open island
+  uses the type and spacing of the new Settings (#255).
 - **The approval card says who asks for what, in words:** "Claude Code wants
   to run a command", in which folder, and what runs. Allow is the one filled
   button, with Deny beside it and Always far to the left. A card names a risk
@@ -192,7 +195,8 @@ follows [Semantic Versioning](https://semver.org).
   waits its turn instead of replacing the one showing: 2.5 seconds each
   while others wait, red and amber first, "4 new notices" for three or more.
   Notices alike that come before you look join into one that grows ("3 pull
-  requests wait for your review · #1258, #1257 and #1248"), with one sound;
+  requests wait for your review · #1258, #1257 and #1248"), with one sound,
+  then a quiet tic for each that joins;
   Settings → Notices & sounds turns that off. A number in the mascot's
   corner counts what you have not seen, in the color of the most urgent:
   green, blue and turquoise leave the island's edge once their phrase ends,

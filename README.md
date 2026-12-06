@@ -5,9 +5,9 @@
 **A small island at the top of your screen that keeps an eye on your AI coding
 agents and your pull requests — on macOS, Windows and Linux.**
 
-Watch Claude Code and the Codex at work, approve permissions and answer
-questions with one click, and follow GitHub and Atlantis, without leaving what
-you are doing.
+Watch Claude Code at work, approve its permissions and answer its questions
+from the island, start Claude Code or the Codex there, and follow GitHub and
+Atlantis, without leaving what you are doing.
 
 <img src="docs/releases/v0.12.0-island.png" width="520" alt="Ferlo's island open on Notices: tabs Notices, Agents, PRs and Atlantis with their counts; a pull request whose build failed, with its checks; Claude Code waiting; a review request">
 
@@ -30,9 +30,9 @@ you are doing.
 - **Every conversation.** The Claude Code and Codex conversations on this
   computer, with their history; continue one in the island's terminal, or
   start a new one from the island.
-- **GitHub from the island.** Review requests, mentions, comments and change
-  requests within seconds, with who did it; approve, request changes or reply
-  as your account, through `gh`.
+- **GitHub from the island.** Review requests and change requests within
+  seconds, mentions, comments and assignments usually within a minute;
+  approve, request changes or reply as your account, through `gh`.
 - **Atlantis.** Where a pull request's plan stands and what it changes, by
   project; Run plan, and Apply… after reading the exact comment it posts.
 - **Yours.** Twenty-one mascots with volume that follow the mouse and react to
@@ -93,7 +93,7 @@ The code keeps the project's first name, Cortex: the crates, the relay
 
 ## Build from source
 
-Requirements: [Rust](https://rustup.rs) stable, Node 20+.
+Requirements: [Rust](https://rustup.rs) stable, Node 22.18+.
 
 ```bash
 git clone https://github.com/viczy-guy/cortex.git
@@ -113,7 +113,7 @@ scripts/demo.sh question   # … then a question
 ```
 
 **Connect Claude Code.** On a new install, the island's **First steps** show
-**Review the change ›** (later, Settings → Claude Code): the exact change to
+**Review the change ›** (later, Settings → Agents): the exact change to
 `~/.claude/settings.json`, a dated backup saved first, and nothing written until
 you confirm. Removing the hooks works the same way, from Settings (the gear in
 the island).
