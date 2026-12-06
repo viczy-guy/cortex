@@ -203,7 +203,11 @@ function updating(root: HTMLElement): void {
     if (!refused) {
       // This screen stays on top: Settings shows once it goes, as with "Continue".
       row.append(el("span", "sp"), button("link", t("splash.report"), () => {
-        api.openSettings("problem").then(() => api.splashDone()).catch(() => { /* It stays; "Continue" still goes. */ });
+        // One way out at a time: no "Try again" while Settings opens.
+        row.inert = true;
+        api.openSettings("problem").then(() => api.splashDone()).catch(() => {
+          row.inert = false;
+        });
       }));
       const text = [fromRust(error), versions.textContent].filter(Boolean).join("\n");
       const details = el("details", "udet");
