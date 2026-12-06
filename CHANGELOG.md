@@ -132,6 +132,13 @@ follows [Semantic Versioning](https://semver.org).
   "Connect Claude Code" button, the updates card and Settings opening by
   itself; the island no longer stays open while Claude Code is not
   connected (#264).
+- **A ready update is a small "↑ 0.12.1"** at the end of the island's tabs,
+  instead of "Update and restart" in its bar; not a notice, so no sound and
+  no number. While a conversation started from the island runs, updating
+  asks first, from the island or from Settings: "Updating now stops 2
+  island conversations", with the list, **Update now** or **When they
+  finish**, which updates by itself once the last one ends (its × gives
+  up). The ones in VS Code and in the terminal go on (#265).
 - **A new conversation starts at the top of Agents:** the box no longer
   covers the island. Closed, it is one line atop Now and All
   ("+ New conversation", or your draft); open, Claude Code, the Codex and

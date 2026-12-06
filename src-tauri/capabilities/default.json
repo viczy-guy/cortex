@@ -37,6 +37,7 @@
     "allow-updates-status",
     "allow-updates-set-enabled",
     "allow-updates-start",
+    "allow-updates-wait",
     "allow-requests-view",
     "allow-requests-start",
     "allow-requests-trust",

@@ -150,6 +150,10 @@ pub(crate) fn check_island(app: AppHandle, delay: std::time::Duration) {
         eprintln!("cortex: WebKit stopped drawing the island; restarting");
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
+            // An install may have started since the look above.
+            if handle.state::<updates::UpdateState>().installing() {
+                return;
+            }
             let mut env = handle.env();
             let prefix = cortex_core::recovery::RECOVERED_ARG_PREFIX;
             env.args_os
@@ -189,7 +193,6 @@ pub(crate) fn spawn_open_settings(app: AppHandle) {
 /// then lands; any other screen just goes.
 #[tauri::command]
 pub(crate) fn splash_done(app: AppHandle, landed: Option<bool>) {
-    app.state::<updates::UpdateState>().disarm();
     LANDED.store(landed == Some(true), std::sync::atomic::Ordering::Release);
     close_splash(&app);
 }
@@ -322,6 +325,8 @@ pub(crate) fn reveal_island(app: &AppHandle) {
 /// Bumped by each screen shown, and by the update screen once its page
 /// answers: the 10 s fallback closes only a screen nobody took over.
 pub(crate) static SPLASH_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Splash windows built so far: which one is the latest.
+static SPLASH_BUILT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The update screen's page is alive and waits on the user: keep it.
 pub(crate) fn keep_splash() {
@@ -354,20 +359,31 @@ pub(crate) fn show_splash(app: &AppHandle, query: Option<&str>) -> Result<(), St
             Some(query) => format!("splash.html?{query}"),
             None => "splash.html".into(),
         };
-        tauri::WebviewWindowBuilder::new(app, "splash", tauri::WebviewUrl::App(page.into()))
-            .title("Ferlo")
-            .inner_size(SPLASH_WIDTH, SPLASH_HEIGHT)
-            .resizable(false)
-            .decorations(false)
-            .transparent(true)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .center()
-            .focused(false)
-            .shadow(false)
-            .accept_first_mouse(true)
-            .build()
-            .map_err(|e| e.to_string())?;
+        let window =
+            tauri::WebviewWindowBuilder::new(app, "splash", tauri::WebviewUrl::App(page.into()))
+                .title("Ferlo")
+                .inner_size(SPLASH_WIDTH, SPLASH_HEIGHT)
+                .resizable(false)
+                .decorations(false)
+                .transparent(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .center()
+                .focused(false)
+                .shadow(false)
+                .accept_first_mouse(true)
+                .build()
+                .map_err(|e| e.to_string())?;
+        // However it goes (a native close too), installing needs a new click;
+        // not when an older window goes late, after a newer one was armed.
+        let built = SPLASH_BUILT.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+        let handle = app.clone();
+        window.on_window_event(move |event| {
+            let latest = SPLASH_BUILT.load(std::sync::atomic::Ordering::Acquire) == built;
+            if latest && matches!(event, tauri::WindowEvent::Destroyed) {
+                handle.state::<updates::UpdateState>().disarm();
+            }
+        });
     }
     Ok(())
 }

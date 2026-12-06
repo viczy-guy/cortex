@@ -179,6 +179,34 @@ impl RequestsState {
         self.inner.lock().expect("requests poisoned")
     }
 
+    /// A conversation of the island runs or waits its turn: a restart would
+    /// stop it (#265).
+    pub fn busy(&self) -> bool {
+        let inner = self.lock();
+        !inner.running.is_empty() || !inner.queue.is_empty()
+    }
+
+    /// Everything of the island's a restart would cut, by id: its
+    /// conversations, running or waiting their turn, the review of one that
+    /// just ended (marked before its process starts) and "Explain". An update
+    /// waits for none to be left, and is never started over a new one (#265).
+    pub fn live(&self) -> HashSet<String> {
+        let inner = self.lock();
+        let reviews = inner.saved.log.iter().filter(|r| {
+            r.review
+                .as_ref()
+                .is_some_and(|v| v.state == ReviewState::Running)
+        });
+        inner
+            .running
+            .keys()
+            .cloned()
+            .chain(inner.queue.iter().map(|job| job.id.clone()))
+            .chain(inner.once.keys().cloned())
+            .chain(reviews.map(|r| r.id.clone()))
+            .collect()
+    }
+
     /// The agents' own ids of the conversations asked from the island (#262).
     pub fn own_sessions(&self) -> HashSet<String> {
         self.lock()
@@ -349,7 +377,8 @@ pub fn requests_start(
     let state = app.state::<RequestsState>();
     let id = {
         let mut inner = state.lock();
-        if inner.closing {
+        // Nor while an update installs: the restart would cut it unasked (#265).
+        if inner.closing || app.state::<crate::updates::UpdateState>().installing() {
             return Err(CLOSING.into());
         }
         if !inner.saved.is_trusted(&folder) {
@@ -623,6 +652,34 @@ pub fn dev_ask(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_waits_for_a_review_marked_before_its_process_starts() {
+        let state = RequestsState {
+            inner: Mutex::new(Inner::default()),
+        };
+        assert!(!state.busy() && state.live().is_empty());
+        let mut record = Record::new("r1".into(), Agent::ClaudeCode, "", "/tmp", "hi", 1);
+        record.review = Some(Review {
+            state: ReviewState::Running,
+            points: Vec::new(),
+            error: None,
+            dismissed: false,
+        });
+        state.lock().saved.log.push(record);
+        // Its conversation ended: nothing to ask about, but an update still waits.
+        assert!(!state.busy());
+        assert_eq!(state.live(), HashSet::from(["r1".to_string()]));
+        // Its process started: the same id, so an update that accepted the
+        // conversation accepts its review too.
+        state.lock().saved.log[0].review = None;
+        state.lock().once.insert("r1".into(), 7);
+        assert_eq!(state.live(), HashSet::from(["r1".to_string()]));
+        state.lock().once.insert("explain:n".into(), 8);
+        assert_eq!(state.live().len(), 2);
+        state.lock().once.clear();
+        assert!(state.live().is_empty());
+    }
 
     #[test]
     fn a_folder_is_an_existing_absolute_folder() {

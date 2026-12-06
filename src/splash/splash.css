@@ -52,6 +52,8 @@ body {
 }
 
 .failed .mascot { color: var(--tone-amber); }
+/* Rust's reason, which can be long (an OS error): three lines at most. */
+.why { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .stack .actions { margin-top: 8px; }
 
 /* No real progress to show (the package is already downloaded and checked):

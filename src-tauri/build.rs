@@ -77,6 +77,7 @@ const COMMANDS: &[&str] = &[
     "updates_status",
     "updates_set_enabled",
     "updates_start",
+    "updates_wait",
     "updates_install",
     "requests_view",
     "requests_start",

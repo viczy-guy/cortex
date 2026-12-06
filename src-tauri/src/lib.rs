@@ -209,6 +209,7 @@ pub fn run() {
             updates::updates_status,
             updates::updates_set_enabled,
             updates::updates_start,
+            updates::updates_wait,
             updates::updates_install,
             github::github_status,
             github::github_set_enabled,

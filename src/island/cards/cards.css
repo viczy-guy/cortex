@@ -212,17 +212,6 @@
 
 .terminal-link:hover { color: var(--text-dim); }
 
-/* ---- Idle bar chip ------------------------------------------------------ */
-
-.btn-chip {
-  margin-left: auto;
-  padding: 4px 12px;
-  border-radius: 10px;
-  font-size: var(--text-xs);
-  background: color-mix(in srgb, var(--brand) 14%, transparent);
-  color: var(--brand);
-}
-
 /* ---- Question card ------------------------------------------------------ */
 
 .question {
@@ -281,8 +270,6 @@
   line-height: 1;
 }
 
-.btn-chip + .btn-icon { margin-left: 8px; }
-
 .btn-icon:hover { color: var(--text-dim); }
 
 .github-more { color: var(--text-faint); font-size: var(--text-xs); }
@@ -304,12 +291,3 @@
 .cutout-row .more { padding-inline: 4px; }
 .cutout-row .btn-pr { padding-inline: 1px; }
 .cutout-row .btn-icon { padding-inline: 2px; }
-
-.cutout-row .btn-chip {
-  padding-inline: 4px;
-  line-height: 1;
-}
-
-.cutout-row .btn-chip + .btn-icon {
-  margin-left: 0;
-}
