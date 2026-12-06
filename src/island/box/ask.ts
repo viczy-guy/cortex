@@ -252,7 +252,8 @@ function seed(view: RequestsView | null, folders: string[]): void {
     state.seeded = true;
     if (!state.chatPick) {
       if (view.last.agent && !state.chosen) state.who = view.last.agent;
-      state.folder = view.last.folder ?? folders[0] ?? null;
+      // One a click brought ("+ New here", #263) stays.
+      state.folder ??= view.last.folder ?? folders[0] ?? null;
     }
     const last = view.last;
     state.models = { "claude-code": last.claude_model, codex: last.codex_model };
@@ -315,8 +316,8 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   if (state.error) box.append(el("div", "ask-error", errorText(state.error)));
   box.append(quietLine(view));
   if (state.menu === "folder") box.append(folderMenu(folders));
-  if (state.menu === "model") box.append(modelMenu(view));
-  if (state.menu === "mode") box.append(modeMenu(view));
+  if (state.menu === "model") box.append(modelMenu(view, state.who, closeMenu));
+  if (state.menu === "mode") box.append(modeMenu(view, state.who, closeMenu));
   box.append(el("div", "ask-hint", oneField && !state.rowShown ? `${t("ask.keys")} · ${t("ask.tabHint")}` : t("ask.keys")));
   return box;
 }
@@ -443,7 +444,8 @@ function textField(): HTMLTextAreaElement {
       rerender();
     });
     node.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      // WebKit ends a composition before the Enter that confirms it: that Enter comes as 229.
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         void submit();
       }
@@ -562,7 +564,7 @@ function field(oneField: boolean): HTMLElement {
 }
 
 /** The reviewer on: its name, that it only reads, what it looks at; and what it misses to run. "Adjust…" opens its settings. */
-function reviewerBadge(view: RequestsView): HTMLElement {
+export function reviewerBadge(view: RequestsView): HTMLElement {
   const reviewer = view.reviewer;
   const runs = view.agents.some((a) => a.id === "claude-code" && a.path !== null);
   const badge = el("div", runs ? "ask-reviewer" : "ask-reviewer ask-reviewer--warn");
@@ -733,45 +735,93 @@ function quietLine(view: RequestsView | null): HTMLElement {
   const line = el("div", "ask-line");
   // In a conversation, its folder: another one starts a new conversation (#225).
   const where = currentChat(view)?.folder ?? state.folder;
-  const folder = option("folder", t("ask.folderWord"), where ? shortFolder(where) : t("ask.folderPick"));
+  const folder = option("folder", t("ask.folderWord"), where ? shortFolder(where) : t("ask.folderPick"), state.menu, toggleMenu);
   folder.title = where ?? t("ask.folderPick");
   line.append(folder);
-  const agent = state.who === "terminal" ? null : state.who;
-  if (agent) {
-    const chosen = chosenModel(view, agent);
-    const effort = effortFor(chosen, agent);
-    const label = [modelName(chosen, false), ...(effort ? [effortName(effort)] : []), ...(ultracodeOn(view, agent) ? [t("ask.ultracode")] : [])];
-    line.append(option("model", t("ask.model.title"), label.join(" · ")));
-    const mode = state.modes[agent];
-    const pick = option("mode", t("ask.mode.title"), t(`ask.mode.${mode}`));
-    pick.title = modeAbout(agent, mode);
-    line.append(pick);
-  }
-  // Ferlo remembers the reviewer's last choice.
-  if (view && agent === "claude-code") {
-    const reviewer = view.reviewer;
-    const toggle = button(`ask-pick ask-reviewer-pick${reviewer.on ? " on" : ""}`, t(reviewer.on ? "ask.reviewer.on" : "ask.reviewer.off", reviewer.name), () => {
-      void api.requestsReviewerOn(!reviewer.on).catch(() => { /* Unchanged: the switch shows it. */ });
-    });
-    toggle.style.setProperty("--reviewer", reviewer.color);
-    toggle.setAttribute("aria-pressed", String(reviewer.on));
-    line.append(toggle);
-  }
+  if (state.who !== "terminal") line.append(...agentOptions(view, state.who, state.menu, toggleMenu));
   return line;
 }
 
-type Menu = "folder" | "model" | "mode";
+/** The model, the mode and the reviewer's switch: the box's line, and a reply's (#263). */
+function agentOptions(view: RequestsView | null, agent: RequestAgent, open: string | null, toggle: (menu: Menu) => void): HTMLElement[] {
+  const chosen = chosenModel(view, agent);
+  const effort = effortFor(chosen, agent);
+  const label = [modelName(chosen, false), ...(effort ? [effortName(effort)] : []), ...(ultracodeOn(view, agent) ? [t("ask.ultracode")] : [])];
+  const mode = state.modes[agent];
+  const pick = option("mode", t("ask.mode.title"), t(`ask.mode.${mode}`), open, toggle);
+  pick.title = modeAbout(agent, mode);
+  const out: HTMLElement[] = [option("model", t("ask.model.title"), label.join(" · "), open, toggle), pick];
+  // Ferlo remembers the reviewer's last choice.
+  if (view && agent === "claude-code") {
+    const reviewer = view.reviewer;
+    const switched = button(`ask-pick ask-reviewer-pick${reviewer.on ? " on" : ""}`, t(reviewer.on ? "ask.reviewer.on" : "ask.reviewer.off", reviewer.name), () => {
+      void api.requestsReviewerOn(!reviewer.on).catch(() => { /* Unchanged: the switch shows it. */ });
+    });
+    switched.style.setProperty("--reviewer", reviewer.color);
+    switched.setAttribute("aria-pressed", String(reviewer.on));
+    out.push(switched);
+  }
+  return out;
+}
+
+/**
+ * Under a conversation's history, its reply (#263): the folder is the
+ * conversation's (another one is a new conversation); the model, the mode and
+ * the reviewer are the box's, remembered for both. `open`: the reply's menu.
+ */
+export function replyOptions(view: RequestsView | null, agent: RequestAgent, folder: string, open: Menu | null, setOpen: (menu: Menu | null, picked?: true) => void): HTMLElement[] {
+  // Opened from a notice, before the box was ever drawn: the last choices still come first.
+  seed(view, []);
+  const line = el("div", "ask-line");
+  const where = el("span", "ask-pick ask-fixed", `${t("ask.folderWord")} `);
+  where.append(el("b", undefined, shortFolder(folder)));
+  where.title = `${folder} · ${t("convs.replyFolder")}`;
+  line.append(where, ...agentOptions(view, agent, open, (menu) => setOpen(open === menu ? null : menu)));
+  const out: HTMLElement[] = [line];
+  if (open === "model") out.push(modelMenu(view, agent, () => setOpen(null, true)));
+  if (open === "mode") out.push(modeMenu(view, agent, () => setOpen(null, true)));
+  return out;
+}
+
+/** What a message to `agent` goes with: the model, its effort, the mode and Ultracode picked. */
+export function choicesFor(view: RequestsView | null, agent: RequestAgent): { model: string; mode: RequestMode; effort: string; ultracode: boolean } {
+  seed(view, []);
+  const model = chosenModel(view, agent);
+  return { model: model.id, mode: state.modes[agent], effort: effortFor(model, agent), ultracode: ultracodeOn(view, agent) };
+}
+
+/** "Run the plan" (#219): it goes on in this mode, which stays picked, as one picked by hand would. */
+export function useMode(view: RequestsView | null, agent: RequestAgent, mode: RequestMode): void {
+  seed(view, []);
+  if (modesOf(view, agent).includes(mode)) state.modes = { ...state.modes, [agent]: mode };
+}
+
+/** "+ New here" in a conversation's history (#263): the box opens over the list, with its agent and folder. */
+export function newIn(agent: RequestAgent, folder: string): void {
+  openAsk(undefined, undefined, agent);
+  state.chatPick = null;
+  state.folder = folder;
+  opened();
+}
+
+export type Menu = "folder" | "model" | "mode";
 
 /** "Folder loja-web ▾": what it is, what is picked, its menu under the line. */
-function option(menu: Menu, word: string, value: string): HTMLButtonElement {
-  const node = button(`ask-pick ask-opt${state.menu === menu ? " on" : ""}`, `${word} `, () => toggleMenu(menu));
+function option(menu: Menu, word: string, value: string, open: string | null, toggle: (menu: Menu) => void): HTMLButtonElement {
+  const node = button(`ask-pick ask-opt${open === menu ? " on" : ""}`, `${word} `, () => toggle(menu));
+  node.dataset.menu = menu;
   node.append(el("b", undefined, value));
-  node.setAttribute("aria-expanded", String(state.menu === menu));
+  node.setAttribute("aria-expanded", String(open === menu));
   return node;
 }
 
 function toggleMenu(menu: Menu): void {
   state.menu = state.menu === menu ? null : menu;
+  rerender();
+}
+
+function closeMenu(): void {
+  state.menu = null;
   rerender();
 }
 
@@ -784,16 +834,15 @@ function modesOf(view: RequestsView | null, agent: RequestAgent): RequestMode[] 
 }
 
 /** The mode menu: each of the agent's modes, what it does, the one picked. */
-function modeMenu(view: RequestsView | null): HTMLElement {
+function modeMenu(view: RequestsView | null, who: Who, done: () => void): HTMLElement {
   const menu = el("div", "ask-menu ask-menu--modes");
-  const agent = state.who === "terminal" ? "claude-code" : state.who;
+  const agent = who === "terminal" ? "claude-code" : who;
   menu.append(el("div", "ask-menu-title", t("ask.mode.title")));
   for (const mode of modesOf(view, agent)) {
     const on = mode === state.modes[agent];
     const item = button(`ask-item ask-rich${on ? " on" : ""}`, "", () => {
       state.modes = { ...state.modes, [agent]: mode };
-      state.menu = null;
-      rerender();
+      done();
     });
     const text = el("span", "ask-rich-text");
     text.append(el("b", undefined, t(`ask.mode.${mode}`)), el("small", undefined, modeAbout(agent, mode)));
@@ -875,9 +924,9 @@ const ultracodeOn = (view: RequestsView | null, agent: RequestAgent): boolean =>
   agent === "claude-code" && state.ultracode && view?.agents.some((a) => a.id === agent && a.ultracode) === true;
 
 /** The model menu: each model with what it is for; under them the effort, and Ultracode for Claude Code. */
-function modelMenu(view: RequestsView | null): HTMLElement {
+function modelMenu(view: RequestsView | null, who: Who, done: () => void): HTMLElement {
   const menu = el("div", "ask-menu ask-menu--models");
-  const agent = state.who === "terminal" ? "claude-code" : state.who;
+  const agent = who === "terminal" ? "claude-code" : who;
   menu.append(el("div", "ask-menu-title", t("ask.model.title")));
   const list = el("div", "ask-menu-list");
   const chosen = chosenModel(view, agent);
@@ -885,8 +934,7 @@ function modelMenu(view: RequestsView | null): HTMLElement {
     const on = model.id === chosen.id;
     const item = button(`ask-item ask-rich${on ? " on" : ""}`, "", () => {
       state.models = { ...state.models, [agent]: model.id };
-      state.menu = null;
-      rerender();
+      done();
     });
     const about = model.about || (model.id ? "" : t(agent === "codex" ? "ask.modelDefaultCodex" : "ask.modelDefaultClaude"));
     const text = el("span", "ask-rich-text");
@@ -949,11 +997,11 @@ export function shortFolder(path: string): string {
   return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
 }
 
-/** What Rust answers when a request does not start, worded for you; anything else is the CLI's own. */
-function errorText(code: string): string {
+/** What Rust answers when a request does not start, worded for you (the box's, or a reply's to `who`, #263); anything else is the CLI's own. */
+export function errorText(code: string, who: Who = state.who): string {
   switch (code) {
     case "missing-agent":
-      return t("ask.err.missing", agentName(state.who === "terminal" ? "claude-code" : state.who));
+      return t("ask.err.missing", agentName(who === "terminal" ? "claude-code" : who));
     case "busy":
       return t("ask.err.busy");
     case "invalid":

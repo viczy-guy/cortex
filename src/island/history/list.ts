@@ -13,7 +13,7 @@ import { api, type ConversationListed, type ConversationOrigin, type TrashedOne 
 import { shortFolder } from "../box/ask";
 import { agentIcon, agentName, type Tone } from "../notch";
 import { fieldText, textField } from "../notices/field";
-import { focusOnDraw, keepFocus, openHistory } from "./history";
+import { focusOnDraw, historyOpen, keepFocus, openHistory } from "./history";
 
 /** Read again, while shown, at most this often: Rust reads only what the agents added since. */
 const FRESH_MS = 15_000;
@@ -69,9 +69,30 @@ const named = ({ agent, id }: Named): Named => ({ agent, id });
 
 export const agentsView = (): AgentsView => view;
 
+/** The conversation a request's notice opens (#263), once All lists it. */
+let waiting: { agent: ConversationListed["agent"]; id: string; at: number } | null = null;
+
 /** "See it in Now", from a history. */
 export function showNow(): void {
   view = "now";
+  waiting = null;
+}
+
+/** A request's notice clicked (#263): All, and its conversation's history once listed; one with none (it failed first), All alone. */
+export function openListed(conversation: Named | null): void {
+  view = "all";
+  waiting = conversation && { ...conversation, at: Date.now() };
+  if (waiting) staleAll();
+}
+
+/** Before All draws: the history a notice waits for opens once listed; one a reading since did not find is let go, and All shows. Gone on meanwhile (another history, the box): it waits no more. */
+export function openWaiting(redraw: () => void, boxOpen: boolean): void {
+  if (waiting && (boxOpen || historyOpen())) waiting = null;
+  if (!waiting || !listed) return;
+  const { agent, id, at } = waiting;
+  const found = listed.find((c) => c.agent === agent && c.id === id);
+  if (found) openHistory(found, redraw);
+  if (found || readAt >= at) waiting = null;
 }
 
 /** "Now 3 · All 200": the two views, the one shown pressed. */
@@ -86,6 +107,7 @@ export function viewSwitch(now: number, redraw: () => void): HTMLElement {
   for (const [which, label, count] of views) {
     const pick = keepFocus(button(`convs-view${view === which ? " on" : ""}`, label, () => {
       view = which;
+      waiting = null;
       redraw();
     }), `convs ${which}`);
     pick.setAttribute("aria-pressed", String(view === which));
@@ -309,6 +331,7 @@ function row(conversation: ConversationListed, live: Live | undefined, when: str
       menu = null;
       focusOnDraw(`conv menu ${key}`);
     } else {
+      waiting = null;
       openHistory(conversation, redraw);
     }
     redraw();

@@ -9,13 +9,15 @@
 
 import { button, copy, el } from "../../shared/dom";
 import { language, t } from "../../shared/i18n";
-import { api, type ConversationHistory, type ConversationListed, type HistoryEntry } from "../../shared/ipc";
+import { api, type ConversationHistory, type ConversationListed, type HistoryEntry, type RequestChat } from "../../shared/ipc";
 import type { Mascot } from "../../shared/mascots";
-import { continueInTerminal, shortFolder } from "../box/ask";
+import { continueInTerminal, newIn, shortFolder } from "../box/ask";
 import { endTerminal } from "../box/terminal";
 import { sticker } from "../helpers/helpers";
 import { agentIcon } from "../notch";
+import { requestById } from "../conversations/conversations";
 import type { Live } from "./list";
+import { islandChat, replyClosed, replyItems, runPlan } from "./reply";
 
 /** Messages read at first, and how many more each "Show the earlier ones" brings. */
 const FIRST = 30;
@@ -43,6 +45,8 @@ interface Open {
   said: string | null;
   /** The island's terminal runs something: ending it is yours to say. */
   busy: boolean;
+  /** A reply went (#263): each reading since shows its end. */
+  follow: boolean;
 }
 
 let open: Open | null = null;
@@ -79,7 +83,7 @@ export const historyOpen = (): boolean => open !== null;
 
 /** A click on a conversation in All. */
 export function openHistory(conversation: ConversationListed, redraw: () => void): void {
-  const opened: Open = { conversation, messages: FIRST, history: null, reading: false, failed: null, readAt: 0, asked: 0, got: 0, scroll: null, said: null, busy: false };
+  const opened: Open = { conversation, messages: FIRST, history: null, reading: false, failed: null, readAt: 0, asked: 0, got: 0, scroll: null, said: null, busy: false, follow: false };
   open = opened;
   focusNext = "hist back";
   void read(opened, redraw);
@@ -89,14 +93,25 @@ export function openHistory(conversation: ConversationListed, redraw: () => void
 export function closeHistory(back = true): void {
   if (open && back) focusNext = `conv ${open.conversation.agent} ${open.conversation.id}`;
   open = null;
+  replyClosed();
 }
 
-/** The history drawn: its head, its messages, and what goes on with it. `now`: Now's, by their ids. */
-export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toNow: () => void, redraw: () => void): HTMLElement[] {
+/** A request of the conversation shown ended (#263): read again, its answer written by now. */
+export function staleHistory(agent: ConversationListed["agent"], id: string): void {
+  if (open?.conversation.agent === agent && open.conversation.id === id) open.readAt = 0;
+}
+
+/** The history drawn: its head, its messages, and what goes on with it. `now`: Now's, by their ids; `dismiss`: a reviewer's points set aside. */
+export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toNow: () => void, dismiss: (id: string) => void, redraw: () => void): HTMLElement[] {
   const shown = open;
   if (!shown) return [];
   const live = now.get(shown.conversation.id);
-  if (live && !shown.reading && Date.now() - shown.readAt > FRESH_MS) void read(shown, redraw);
+  // The island's own: it answers before Now shows it, and after (#263).
+  const chat = islandChat(shown.conversation);
+  const latest = chat ? requestById(chat.records.at(-1) ?? "") : undefined;
+  const answering = latest?.state === "waiting" || latest?.state === "running";
+  // Read again while it answers; and once marked stale (a reply sent, a request ended).
+  if ((live || answering || shown.readAt === 0) && !shown.reading && Date.now() - shown.readAt > FRESH_MS) void read(shown, redraw);
   const { conversation } = shown;
   const agent = conversation.agent === "claude" ? "claude-code" : "codex";
   const head = el("div", "hist-head");
@@ -139,7 +154,7 @@ export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toN
   }
   // Nothing read yet (or no longer there): nothing to go on with.
   if (!history && !live) return [head, log];
-  return [head, log, foot(shown, live, toNow, redraw)];
+  return [head, log, foot(shown, live, chat, answering, toNow, dismiss, redraw)];
 }
 
 /** Called once the island drew: a history just opened shows its end, and earlier ones brought, their start; the keys go where they belong. */
@@ -180,7 +195,7 @@ async function read(shown: Open, redraw: () => void): Promise<void> {
   shown.reading = false;
   shown.readAt = Date.now();
   if (history) {
-    if (!shown.history) shown.scroll ??= "end";
+    if (!shown.history || shown.follow) shown.scroll ??= "end";
     shown.history = history;
     shown.got = messages;
     shown.failed = null;
@@ -257,8 +272,8 @@ function item(entry: HistoryEntry, agent: string, mascot: Mascot): HTMLElement[]
   }
 }
 
-/** Under the history: it runs (see it in Now), or the command, the folder, and Continue. */
-function foot(shown: Open, live: Live | undefined, toNow: () => void, redraw: () => void): HTMLElement {
+/** Under the history: one the island started goes on in its reply (#263); another runs (see it in Now), or the command, the folder, and Continue. */
+function foot(shown: Open, live: Live | undefined, chat: RequestChat | undefined, answering: boolean, toNow: () => void, dismiss: (id: string) => void, redraw: () => void): HTMLElement {
   const node = el("div", "hist-foot");
   const { conversation } = shown;
   if (live) {
@@ -270,10 +285,19 @@ function foot(shown: Open, live: Live | undefined, toNow: () => void, redraw: ()
       toNow();
     }));
     node.append(line);
-    return node;
+    if (!chat) return node;
   }
-  const command = shown.history?.command ?? null;
-  if (command) node.append(el("code", "hist-command", command));
+  const command = chat ? null : (shown.history?.command ?? null);
+  if (chat) {
+    // At work in Now and not the island's own request: a terminal goes on with it, and two would talk over each other.
+    node.append(...replyItems(chat, conversation, chat.busy || live !== undefined, keepFocus, dismiss, () => {
+      // Its new message shows as soon as the agent writes it, and each reading after, its end.
+      shown.readAt = 0;
+      shown.follow = true;
+    }, redraw));
+  } else if (command) {
+    node.append(el("code", "hist-command", command));
+  }
   const actions = el("div", "hist-actions");
   actions.append(keepFocus(button("btn-neutral", t("convs.openFolder"), () => {
     api.conversationFolder(conversation.agent, conversation.id).then(() => {
@@ -289,7 +313,27 @@ function foot(shown: Open, live: Live | undefined, toNow: () => void, redraw: ()
         redraw();
       });
     }), "hist copy"));
-    actions.append(el("span", "hist-gap"), keepFocus(button("btn-allow", t("convs.continue"), () => {
+  }
+  actions.append(el("span", "hist-gap"));
+  const latest = chat ? requestById(chat.records.at(-1) ?? "") : undefined;
+  if (latest && answering) {
+    actions.append(keepFocus(button("btn-deny", t("req.stop"), () => void api.requestsStop(latest.id).catch(() => { /* It ends on its own, or with Ferlo. */ })), "hist stop"));
+  } else if (chat && latest?.agent === "claude-code" && latest.mode === "plan" && latest.state === "done") {
+    // A plan done: carrying it out is the next step (#219).
+    actions.append(keepFocus(button("btn-allow", t("req.runPlan"), () => {
+      runPlan(chat);
+      redraw();
+    }), "hist plan"));
+  }
+  // A conversation whose file names no folder has none to start in.
+  const folder = chat?.folder ?? conversation.folder;
+  if (folder) {
+    actions.append(keepFocus(button("btn-neutral", t("convs.newHere"), () => {
+      newIn(chat?.agent ?? (conversation.agent === "claude" ? "claude-code" : "codex"), folder);
+    }), "hist new"));
+  }
+  if (command) {
+    actions.append(keepFocus(button("btn-allow", t("convs.continue"), () => {
       shown.said = null;
       shown.busy = !continueInTerminal({ agent: conversation.agent, id: conversation.id });
       // Asked whether to end the terminal: the keys go to that question.
