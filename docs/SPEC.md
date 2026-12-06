@@ -348,7 +348,8 @@ when the opening's own way out ran. On macOS the check that the island is
 really drawn (#115) runs again 30 seconds after it appears.
 
 On a new install (no saved version and no "open at login" answer), the
-island then opens by itself, once, on its Notices tab with **First steps**
+island then opens by itself (at once, with no opening screen), once, on its
+Notices tab with **First steps**
 (#264): one box, counted in the tab, with a row per step and how many are
 done ("1 of 4"):
 
@@ -372,9 +373,11 @@ island is held open as one opened by a click: on macOS a click elsewhere
 folds it; on Windows and Linux, where it does not take the keyboard by
 itself (ADR 0006), it stays until a click in it. Closing the box lets it
 fold. Folded, the box waits in Notices like a notice. Nobody looking (the
-screen locked, #157), it waits for them to be back. Rust tells the island
-when it asks at its start, so a screen that failed to open loses nothing;
-later launches do not show it, and Settings does not open by itself.
+screen locked, #157), it waits for them to be back. It opens once the
+island has landed (a window measured mid-squash would cut it). Rust tells
+the island when it asks at its start, so a screen that failed to open loses
+nothing, and an island page that reloads in that run opens it again; later
+launches do not show it, and Settings does not open by itself.
 
 The same window shows the updates (#127):
 

@@ -357,7 +357,7 @@ pub fn run() {
                 opening,
             );
             use std::sync::atomic::Ordering::Release;
-            FIRST_LAUNCH.store(first_launch && screen == OpeningScreen::Welcome, Release);
+            FIRST_LAUNCH.store(first_launch, Release);
             OPENING.store(screen != OpeningScreen::Nothing, Release);
             let opened = match screen {
                 // A new install sees only "Time to work!" (#264): to it, everything is new.

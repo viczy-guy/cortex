@@ -622,7 +622,7 @@ export const api = {
   splashNews: (height: number) => invoke<void>("splash_news", { height }),
   /** Settings → About → What's new (#180). */
   newsOpen: () => invoke<void>("news_open"),
-  /** The launch's opening screen is still up: the island waits (#152); `first`, a new install's first launch, told once (#264). */
+  /** The launch's opening screen is still up: the island waits (#152); `first`, a new install's first launch (#264). */
   openingShown: () => invoke<{ shown: boolean; first: boolean }>("opening_shown"),
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
   awayNow: () => invoke<boolean>("away_now"),

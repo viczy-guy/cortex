@@ -276,8 +276,8 @@ pub(crate) fn close_splash(app: &AppHandle) {
 /// This launch's opening screen is up: the island waits for it (#152).
 pub(crate) static OPENING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-/// A new install: once the opening screen goes, the island opens with its
-/// first steps (#264).
+/// A new install: the island opens with its first steps once its opening
+/// screen, if it has one, goes (#264).
 pub(crate) static FIRST_LAUNCH: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 pub(crate) const OPENING_CLOSED_EVENT: &str = "cortex://opening-closed";
@@ -287,17 +287,18 @@ pub(crate) const OPENING_CLOSED_EVENT: &str = "cortex://opening-closed";
 pub(crate) struct OpeningShown {
     /// This launch's opening screen is up: the island waits for it (#152).
     shown: bool,
-    /// A new install (#264), told once: asked, not sent, since an event can
-    /// come before the island listens (a screen that failed to open).
+    /// A new install (#264): asked, not sent, since an event can come before
+    /// the island listens (a screen that failed to open). Not used up: an
+    /// island page that reloads before its box opened still opens it.
     first: bool,
 }
 
 #[tauri::command]
 pub(crate) fn opening_shown() -> OpeningShown {
-    use std::sync::atomic::Ordering::{AcqRel, Acquire};
+    use std::sync::atomic::Ordering::Acquire;
     OpeningShown {
         shown: OPENING.load(Acquire),
-        first: FIRST_LAUNCH.swap(false, AcqRel),
+        first: FIRST_LAUNCH.load(Acquire),
     }
 }
 

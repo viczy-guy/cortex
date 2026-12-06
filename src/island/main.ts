@@ -1430,6 +1430,8 @@ function setHovered(inside: boolean): void {
 function pinByClick(): boolean {
   if (folded !== null || askOpen() || fanOpen()) return false;
   setPinned(true);
+  // Yours now: the first steps closing no longer let it go (#264).
+  pinnedBySteps = false;
   holdKeys("click", true);
   return true;
 }
