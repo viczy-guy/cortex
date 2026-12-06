@@ -67,8 +67,8 @@ export const RELEASES: Release[] = [
         title: { en: "GitHub, from the island", pt: "O GitHub pela ilha" },
         where: { settings: "github" },
         text: {
-          en: "Mentions, comments and change requests arrive with the photo of who did it: change requests within seconds, the others usually within a minute. Approve… and Request changes… on a review request, Reply… on a comment, Run plan and Apply… on a pull request's Atlantis line: all go as your account, and a review or an apply asks first.",
-          pt: "Menções, comentários e pedidos de mudança chegam com a foto de quem fez: pedidos de mudança em segundos, os outros em geral em até um minuto. Aprovar… e Pedir mudanças… num pedido de revisão, Responder… num comentário, Rodar plan e Aplicar… na linha do Atlantis de um PR: tudo vai como a sua conta, e uma revisão ou um apply pergunta antes.",
+          en: "Mentions, comments and change requests arrive with who did it: change requests within seconds, the others usually within a minute. Approve… and Request changes… on a review request, Reply… on a comment, Run plan and Apply… on a pull request's Atlantis line: all go as your account, and a review or an apply asks first.",
+          pt: "Menções, comentários e pedidos de mudança chegam com quem fez: pedidos de mudança em segundos, os outros em geral em até um minuto. Aprovar… e Pedir mudanças… num pedido de revisão, Responder… num comentário, Rodar plan e Aplicar… na linha do Atlantis de um PR: tudo vai como a sua conta, e uma revisão ou um apply pergunta antes.",
         },
       },
       {

@@ -57,11 +57,12 @@ are doing.
   the screen; the size is kept, and a double click on the grip puts it back
   as it came.
 - **The tabs** (#255): open, the island has Notices and Agents always, PRs
-  with a GitHub account, and Atlantis once it has run on a pull request since
-  Ferlo started, in the user's order (dragged on the island or in Settings →
-  Island). Each counts what it holds, in the color of its most urgent; an
-  empty one is dimmed and opens on the mascot asleep. The island opens on
-  what needs the user, a click keeps it open, and ← → go through the tabs.
+  while GitHub is on with an account shown, and Atlantis from the first time
+  the island has a plan's card to show since Ferlo started, in the user's
+  order (dragged on the island or in Settings → Island). Each counts what it
+  holds, in the color of its most urgent; an empty one is dimmed and opens
+  on the mascot asleep. The island opens on what needs the user, a click
+  keeps it open, and ← → go through the tabs.
 - Folded, the island is a black notch at the top (the shape of the MacBook
   camera cutout) or a tab at the selected edge. It shows the mascot in the
   middle and, when pull requests wait for the user's review, the pull request
