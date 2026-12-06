@@ -15,9 +15,8 @@
 
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestChat, type RequestMode, type RequestsView, type Reviewer, type TerminalResume } from "../../shared/ipc";
+import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestMode, type RequestsView, type Reviewer, type TerminalResume } from "../../shared/ipc";
 import { agentGlyph, agentName } from "../notch";
-import { chatRecords } from "../conversations/conversations";
 import { blurTerminal, endTerminal, startTerminal, terminalDrawn, terminalError, terminalFocused, terminalHost, terminalResuming, terminalState } from "./terminal";
 
 type Who = RequestAgent | "terminal";
@@ -36,17 +35,7 @@ interface Pending {
   resume: string | null;
 }
 
-
-/** A conversation to go on with ("Go on here" in the Conversations tab, #225). */
-export interface Resume {
-  chat: string;
-  agent: RequestAgent;
-  folder: string;
-}
-
 const MAX_PROMPT = 20_000;
-/** As `MAX_CHAT_NAME` in cortex-core. */
-const MAX_CHAT_NAME = 60;
 /** Five lines of the field. */
 const MAX_FIELD_HEIGHT = 96;
 
@@ -59,8 +48,6 @@ const state = {
   efforts: { "claude-code": "", codex: "" } as Record<RequestAgent, string>,
   /** Claude Code's Ultracode: while Ferlo runs, kept nowhere (Claude Code keeps it nowhere either). */
   ultracode: false,
-  /** A mode the next opening brings ("Run the plan"): it outranks the log's last one. */
-  modeOnce: null as RequestMode | null,
   folder: null as string | null,
   draft: "",
   menu: null as "folder" | "model" | "mode" | "yours" | null,
@@ -75,8 +62,6 @@ const state = {
   wantKeys: false,
   error: null as string | null,
   sending: false,
-  /** The conversation you picked to go on with (#225); with none, the next message starts one (#263). */
-  chatPick: null as string | null,
   /** The last choices, taken once from the log. */
   seeded: false,
   /** The terminal drawn taller (its ⤢). */
@@ -139,12 +124,12 @@ export const fanOpen = (): boolean => state.fan;
 
 /**
  * Who holds the keyboard (ADR 0006: the island never takes it by itself):
- * the box or the fan, a name being edited, a click that keeps the island
- * open (#255), a notice's field you clicked (#91). The island holds it
+ * the box or the fan, a click that keeps the island open (#255), a field
+ * you clicked (a notice's, #91; a reply's, #263). The island holds it
  * while one does, and gives it back once
  * none does: one giving it back never takes it from another.
  */
-export type KeyHolder = "box" | "rename" | "click" | "field";
+export type KeyHolder = "box" | "click" | "field";
 const keyHolders = new Set<KeyHolder>();
 
 export function holdKeys(who: KeyHolder, on: boolean): void {
@@ -179,41 +164,23 @@ export function closeFan(): void {
 export const askPicking = (): boolean => state.picking;
 export const askComposing = (): boolean => state.composing;
 
-/** Opened by your click: the island may take the keyboard until it closes. `draft` fills the box ("Ask to fix"); `picked` is the fan's icon you clicked; `mode` the one to go on in ("Run the plan"). */
-export function openAsk(resume?: Resume, draft?: string, picked?: FanPick, mode?: RequestMode): void {
-  // Written for this same conversation: kept, below the new text. Another
-  // conversation's text would go with it in one Enter: replaced, as before.
-  const sameChat = resume !== undefined && state.chatPick === resume.chat;
+/** Opened by your click: the island may take the keyboard until it closes. `picked` is the fan's icon you clicked. */
+export function openAsk(picked?: FanPick): void {
   state.open = true;
   state.fan = false;
   state.menu = null;
   state.error = null;
   state.trust = null;
   state.rowShown = false;
-  state.modeOnce = mode ?? null;
-  if (resume) {
-    state.chatPick = resume.chat;
-    state.who = resume.agent;
-    state.folder = resume.folder;
-  }
   if (picked === "yours") state.menu = "yours";
   else if (picked) {
     // The click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
     if (picked === "terminal" && terminalState() === "off") startTerminal(rerender);
-    if (picked !== state.who) state.chatPick = null;
     state.who = picked;
     state.chosen = true;
   }
-  // Already there (a second click): left as it is.
-  if (draft !== undefined && !(sameChat && state.draft.includes(draft))) {
-    const kept = sameChat && state.draft.trim() !== "" ? `${draft}\n\n${state.draft}` : draft;
-    // Past the limit, what you wrote stays as it was: never dropped.
-    if (kept.length <= MAX_PROMPT) state.draft = kept;
-  }
-  // The caret at the end of the new text, before what was kept.
-  const at = draft === undefined ? -1 : state.draft.indexOf(draft);
-  const caret = draft === undefined || at < 0 ? state.draft.length : at + draft.length;
-  focus = { start: caret, end: caret };
+  // The caret at the end of what you wrote.
+  focus = { start: state.draft.length, end: state.draft.length };
   state.wantKeys = true;
 }
 
@@ -227,7 +194,7 @@ export function continueInTerminal(resume: TerminalResume): boolean {
   if (now === "on" || now === "starting") return false;
   // Started first: opening on the terminal starts your shell only when none is.
   startTerminal(rerender, resume);
-  openAsk(undefined, undefined, "terminal");
+  openAsk("terminal");
   // The box is drawn over the list, not over the history the click came from.
   opened();
   return true;
@@ -246,24 +213,17 @@ export function closeAsk(): void {
   holdKeys("box", false);
 }
 
-/** The last agent, folder, and each agent's model, mode and effort, once, when the log first comes; then a mode the opening brought. */
+/** The last agent, folder, and each agent's model, mode and effort, once, when the log first comes. */
 function seed(view: RequestsView | null, folders: string[]): void {
-  if (!state.seeded && view) {
-    state.seeded = true;
-    if (!state.chatPick) {
-      if (view.last.agent && !state.chosen) state.who = view.last.agent;
-      // One a click brought ("+ New here", #263) stays.
-      state.folder ??= view.last.folder ?? folders[0] ?? null;
-    }
-    const last = view.last;
-    state.models = { "claude-code": last.claude_model, codex: last.codex_model };
-    state.modes = { "claude-code": last.claude_mode ?? modesOf(view, "claude-code")[0] ?? "manual", codex: last.codex_mode ?? modesOf(view, "codex")[0] ?? "edits" };
-    state.efforts = { "claude-code": last.claude_effort, codex: last.codex_effort };
-  }
-  if (state.modeOnce && state.who !== "terminal") {
-    if (modesOf(view, state.who).includes(state.modeOnce)) state.modes = { ...state.modes, [state.who]: state.modeOnce };
-    state.modeOnce = null;
-  }
+  if (state.seeded || !view) return;
+  state.seeded = true;
+  if (view.last.agent && !state.chosen) state.who = view.last.agent;
+  // One a click brought ("+ New in this folder", #263) stays.
+  state.folder ??= view.last.folder ?? folders[0] ?? null;
+  const last = view.last;
+  state.models = { "claude-code": last.claude_model, codex: last.codex_model };
+  state.modes = { "claude-code": last.claude_mode ?? modesOf(view, "claude-code")[0] ?? "manual", codex: last.codex_mode ?? modesOf(view, "codex")[0] ?? "edits" };
+  state.efforts = { "claude-code": last.claude_effort, codex: last.codex_effort };
 }
 
 /** The box at the top of the Agents tab, drawn again on every redraw (the text field is kept): one line closed, all of it open. */
@@ -298,7 +258,7 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
       shut();
     }
   });
-  box.append(head(view));
+  box.append(head());
   // One field shows the row while you pick, and with the terminal, which has no field.
   if (!oneField || state.rowShown || state.who === "terminal") box.append(whoRow(view));
   if (state.menu === "yours") box.append(yoursNotice());
@@ -322,17 +282,16 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   return box;
 }
 
-/** Closed: one line, what you wrote kept ("Draft: …"), who answers and where; a click opens it. The conversation "Go on here" picked, by its name: the next Enter goes on with it. */
+/** Closed: one line, what you wrote kept ("Draft: …"), who answers and where; a click opens it. */
 function closedLine(): HTMLElement {
-  const chat = currentChat(lastView);
-  const folder = chat?.folder ?? state.folder;
+  const folder = state.folder;
   const where = state.who === "terminal" ? t("ask.terminal") : [agentName(state.who), ...(folder ? [shortFolder(folder)] : [])].join(" · ");
   const draft = state.draft.trim().replace(/\s+/g, " ");
   const line = button("ask-closed", "", () => {
     openAsk();
     opened();
   });
-  line.append(el("b", undefined, chat ? chat.name : `+ ${t("ask.title")}`), el("span", draft ? "ask-draft on" : "ask-draft", draft ? t("ask.draft", draft) : t("ask.placeholder")), el("small", undefined, where));
+  line.append(el("b", undefined, `+ ${t("ask.title")}`), el("span", draft ? "ask-draft on" : "ask-draft", draft ? t("ask.draft", draft) : t("ask.placeholder")), el("small", undefined, where));
   line.setAttribute("aria-expanded", "false");
   return line;
 }
@@ -344,12 +303,10 @@ function shut(): void {
   rerender();
 }
 
-/** Over it: a new conversation, the list staying under it; or the one it goes on with. Close on the right. */
-function head(view: RequestsView | null): HTMLElement {
+/** Over it: a new conversation, the list staying under it. Close on the right. */
+function head(): HTMLElement {
   const node = el("div", "ask-head");
-  const line = chatLine(view);
-  if (line) node.append(line);
-  else node.append(el("b", undefined, t("ask.title")), el("span", "ask-below", t("ask.below")));
+  node.append(el("b", undefined, t("ask.title")), el("span", "ask-below", t("ask.below")));
   const close = button("btn-neutral ask-close", t("common.close"), shut);
   close.title = t("ask.close");
   node.append(close);
@@ -459,7 +416,7 @@ function textField(): HTMLTextAreaElement {
     });
     area = node;
   }
-  area.placeholder = t(currentChat(lastView) ? "ask.placeholderResume" : "ask.placeholder");
+  area.placeholder = t("ask.placeholder");
   area.setAttribute("aria-label", t("ask.placeholder"));
   if (area.value !== state.draft) area.value = state.draft;
   area.disabled = state.sending;
@@ -583,8 +540,6 @@ export function reviewerBadge(view: RequestsView): HTMLElement {
 function pick(who: Who): void {
   // A click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
   if (who === "terminal" && terminalState() === "off") startTerminal(rerender);
-  // Another agent: the next message starts a new conversation (#263); the same one keeps yours.
-  const other = who !== state.who;
   state.who = who;
   state.chosen = true;
   state.menu = null;
@@ -597,7 +552,6 @@ function pick(who: Who): void {
     state.rowShown = false;
     focus = area ? { start: area.selectionStart, end: area.selectionEnd } : { start: state.draft.length, end: state.draft.length };
   }
-  if (other) state.chatPick = null;
   rerender();
 }
 
@@ -733,8 +687,7 @@ function trustPrompt(pending: Pending): HTMLElement {
 /** Where and how it runs, each by name and a click to change (#263): the folder, the model, the mode (#219); the reviewer's switch beside them. */
 function quietLine(view: RequestsView | null): HTMLElement {
   const line = el("div", "ask-line");
-  // In a conversation, its folder: another one starts a new conversation (#225).
-  const where = currentChat(view)?.folder ?? state.folder;
+  const where = state.folder;
   const folder = option("folder", t("ask.folderWord"), where ? shortFolder(where) : t("ask.folderPick"), state.menu, toggleMenu);
   folder.title = where ?? t("ask.folderPick");
   line.append(folder);
@@ -796,10 +749,9 @@ export function useMode(view: RequestsView | null, agent: RequestAgent, mode: Re
   if (modesOf(view, agent).includes(mode)) state.modes = { ...state.modes, [agent]: mode };
 }
 
-/** "+ New here" in a conversation's history (#263): the box opens over the list, with its agent and folder. */
+/** "+ New in this folder" under a conversation's history (#263): the box opens over the list, with its agent and folder. */
 export function newIn(agent: RequestAgent, folder: string): void {
-  openAsk(undefined, undefined, agent);
-  state.chatPick = null;
+  openAsk(agent);
   state.folder = folder;
   opened();
 }
@@ -877,7 +829,7 @@ function folderMenu(folders: string[]): HTMLElement {
   const menu = el("div", "ask-menu");
   for (const folder of folders.slice(0, 8)) {
     const item = button(`ask-item${folder === state.folder ? " on" : ""}`, shortFolder(folder), () => {
-      setFolder(folder);
+      state.folder = folder;
       state.menu = null;
       rerender();
     });
@@ -887,7 +839,7 @@ function folderMenu(folders: string[]): HTMLElement {
   menu.append(button("ask-item ask-choose", t("ask.folderChoose"), () => {
     state.picking = true;
     api.requestsPickFolder().then((folder) => {
-      if (folder) setFolder(folder);
+      if (folder) state.folder = folder;
     }).catch(() => { /* Cancelled, or no picker: the folder stays. */ }).finally(() => {
       state.picking = false;
       state.menu = null;
@@ -1021,123 +973,6 @@ export function errorText(code: string, who: Who = state.who): string {
   }
 }
 
-/** A folder picked: in a conversation elsewhere, the next message starts a new one there (#225). */
-function setFolder(folder: string): void {
-  const chat = currentChat(lastView);
-  if (chat && chat.folder !== folder) state.chatPick = null;
-  state.folder = folder;
-}
-
-/** The conversation the box goes on with ("Go on here", #225): only one you picked; with none, a new one (#263). One with no session yet is still it while it runs (one message at a time), not once it failed without one. */
-function currentChat(view: RequestsView | null): RequestChat | null {
-  if (!state.chatPick || state.who === "terminal" || !view) return null;
-  const chat = view.chats.find((c) => c.id === state.chatPick && c.agent === state.who);
-  return chat && (chat.session || chat.busy) ? chat : null;
-}
-
-/** In the box's head: the conversation it goes on with, and a new one instead. */
-function chatLine(view: RequestsView | null): HTMLElement | null {
-  const chat = currentChat(view);
-  if (!chat) return null;
-  const line = el("div", "ask-chat");
-  if (renamingChat() === chat.id) line.append(renameField());
-  else {
-    line.append(el("span", "ask-chat-name", chat.name));
-    const edit = button("btn-icon ask-chat-edit", "✎", () => startRename(chat));
-    edit.title = t("chat.rename");
-    edit.setAttribute("aria-label", t("chat.rename"));
-    line.append(edit);
-  }
-  const count = chatRecords(chat).length;
-  line.append(el("span", "ask-chat-n", `· ${chat.busy ? t("chat.answering") : t("chat.messages", count)}`));
-  line.append(button("btn-neutral ask-chat-new", t("chat.new"), () => {
-    state.chatPick = null;
-    state.error = null;
-    state.focusField = true;
-    rerender();
-  }));
-  return line;
-}
-
-/** Renaming a conversation (#225), in the box or its row: one field across redraws, the keys taken while you type. */
-let renaming: { chat: string; input: HTMLInputElement; before: string; select: boolean; done?: () => void } | null = null;
-
-export const renamingChat = (): string | null => renaming?.chat ?? null;
-
-export function startRename(chat: RequestChat, done?: () => void): void {
-  if (renaming) finishRename(false);
-  const input = document.createElement("input");
-  input.className = "chat-rename-input";
-  input.maxLength = MAX_CHAT_NAME;
-  input.value = chat.name;
-  input.setAttribute("aria-label", t("chat.rename"));
-  input.addEventListener("keydown", (event) => {
-    if (event.isComposing) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      finishRename(true);
-    } else if (event.key === "Escape") {
-      // Esc ends the renaming, not the box around it.
-      event.preventDefault();
-      event.stopPropagation();
-      finishRename(false);
-    }
-  });
-  input.addEventListener("blur", () => {
-    // A redraw moves it, which blurs it in Chromium (WebView2) while still drawn (#281): judged once
-    // the island drew and gave it the keys back. Only a blur with it drawn, without them, is a click elsewhere.
-    queueMicrotask(() => {
-      if (renaming?.input === input && input.isConnected && document.activeElement !== input) finishRename(false);
-    });
-  });
-  // A character being composed (an accent) is not cut by a redraw, as in the box's field.
-  input.addEventListener("compositionstart", () => {
-    state.composing = true;
-  });
-  input.addEventListener("compositionend", () => {
-    state.composing = false;
-    rerender();
-  });
-  holdKeys("rename", true);
-  renaming = { chat: chat.id, input, before: chat.name, select: true, done };
-  rerender();
-}
-
-function finishRename(save: boolean): void {
-  const done = renaming;
-  if (!done) return;
-  renaming = null;
-  state.composing = false;
-  const name = done.input.value.trim();
-  if (save && name !== done.before) void api.requestsRename(done.chat, name).catch(() => { /* The old name stays. */ });
-  holdKeys("rename", false);
-  done.done?.();
-  rerender();
-}
-
-/** The name's field, and how it ends. */
-export function renameField(): HTMLElement {
-  const node = el("div", "chat-rename");
-  if (renaming) node.append(renaming.input, el("small", undefined, t("chat.renameHint")));
-  return node;
-}
-
-/** Called once the island drew: the field gets the keys back; gone from sight (the island folded, the row closed), the renaming ends. */
-export function renameDrawn(): void {
-  if (!renaming) return;
-  const input = renaming.input;
-  if (!input.isConnected) {
-    // After this draw, not inside it: ending redraws the island.
-    queueMicrotask(() => finishRename(false));
-    return;
-  }
-  if (document.activeElement !== input) input.focus({ preventScroll: true });
-  if (renaming.select) {
-    renaming.select = false;
-    input.select();
-  }
-}
-
 /** Your Enter: the request goes, or the box says why not. */
 async function submit(): Promise<void> {
   if (state.sending || state.who === "terminal") return;
@@ -1150,22 +985,15 @@ async function submit(): Promise<void> {
   }
   const agent = state.who;
   const model = chosenModel(lastView, agent);
-  const chat = currentChat(lastView);
-  // One message at a time in a conversation: the box says so before trying.
-  if (chat?.busy) {
-    state.error = "chat-busy";
-    rerender();
-    return;
-  }
   await send({
     agent,
     model: model.id,
     mode: state.modes[agent],
     effort: effortFor(model, agent),
     ultracode: ultracodeOn(lastView, agent),
-    folder: chat?.folder ?? state.folder,
+    folder: state.folder,
     prompt,
-    resume: chat?.session ?? null,
+    resume: null,
   });
 }
 
@@ -1182,8 +1010,6 @@ async function send(pending: Pending): Promise<void> {
       state.draft = "";
       if (area) area.value = "";
     }
-    // Sent: it goes on from the list; the box starts a new one (#263).
-    state.chatPick = null;
     state.sending = false;
     closeAsk();
     sent(id);

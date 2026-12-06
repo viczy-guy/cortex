@@ -118,7 +118,9 @@ follows [Semantic Versioning](https://semver.org).
   with your conversations under it. A click on the mascot opens it there;
   Close or Esc keeps what you wrote; after Enter, the new conversation is
   outlined in the list. Each message from the box starts a new
-  conversation (#263).
+  conversation. The Conversations tab is gone: a conversation the island
+  started goes on under its history in All; renaming one went with the
+  tab (#263).
 - **GitHub is checked every 5 seconds** while somebody uses the computer,
   every minute when nobody does (it was every 15 seconds). A check costs one
   point of the 5,000 GitHub gives an hour, and an unchanged notifications

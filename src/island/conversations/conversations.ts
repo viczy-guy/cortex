@@ -1,15 +1,15 @@
 /**
- * The Conversations tab (#86, ADR 0006; #225): the last ten conversations
- * started from the island, newest first. A row opens its messages; a running
- * one can be stopped, an ended one gone on with (the box, in it).
+ * The conversations started from the island (#86, ADR 0006; #225), as the
+ * requests' log tells them: what the reviewer found, why one failed, and
+ * their notices. Each goes on under its history in All (#263).
  */
 
 import { button, copy, el } from "../../shared/dom";
-import { language, t } from "../../shared/i18n";
+import { t } from "../../shared/i18n";
 import type { RequestChat, RequestRecord, RequestsView } from "../../shared/ipc";
-import { renameField, renamingChat, shortFolder } from "../box/ask";
+import { shortFolder } from "../box/ask";
 import type { ViewNotice } from "../notices/notices";
-import { agentIcon, agentName } from "../notch";
+import { agentName } from "../notch";
 
 let view: RequestsView | null = null;
 
@@ -55,130 +55,8 @@ export function firstLine(text: string, max = 120): string {
   return plain.length > max ? `${plain.slice(0, max - 1)}…` : plain;
 }
 
-function stateText(record: RequestRecord): string {
-  switch (record.state) {
-    case "waiting":
-      return t("req.waiting");
-    case "running":
-      return record.current ?? t("req.running");
-    case "done":
-      return firstLine(record.answer) || t("req.done");
-    case "failed":
-      return failureText(record);
-    case "stopped":
-      return t("req.stopped");
-  }
-}
-
-function clock(ms: number): string {
-  return new Intl.DateTimeFormat(language() === "pt" ? "pt-BR" : "en-US", { hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
-}
-
-export interface RequestActions {
-  /** A conversation opened or closed. */
-  toggle: (chat: string) => void;
-  stop: (id: string) => void;
-  /** "Go on here": the box, in this conversation. */
-  reply: (chat: RequestChat) => void;
-  /** "Ask to fix": the reviewer's points, in the box for your Enter. */
-  fix: (record: RequestRecord) => void;
-  /** "Run the plan" (#219): going on with a Claude Code plan's conversation, in Manual. */
-  runPlan: (record: RequestRecord) => void;
-  dismiss: (id: string) => void;
-  /** "Rename" (#225). */
-  rename: (chat: RequestChat) => void;
-  /** "See the earlier ones": every message of the conversation. */
-  earlier: (chat: string) => void;
-}
-
-/** Messages shown in an open conversation until you ask for the earlier ones. */
-const SHOWN_MESSAGES = 2;
-
-/** One row per conversation, one open at most. */
-export function chatRows(chats: RequestChat[], open: string | null, all: ReadonlySet<string>, actions: RequestActions): HTMLElement {
-  const list = el("div", "req-rows");
-  for (const chat of chats) {
-    const records = chatRecords(chat);
-    const latest = records.at(-1);
-    if (!latest) continue;
-    const row = el("div", `req-row req-${latest.state}${chat.id === open ? " open" : ""}`);
-    row.style.setProperty("--you", `var(--agent-${chat.agent})`);
-    const head = button("req-head", "", () => actions.toggle(chat.id));
-    head.setAttribute("aria-expanded", String(chat.id === open));
-    const text = el("span", "req-text");
-    text.append(el("span", "req-prompt", chat.name), el("small", "req-state", stateText(latest)));
-    const side = el("span", "req-side");
-    side.append(el("span", "req-time", clock(latest.started_ms)), el("small", "req-n", t("chat.messages", records.length)));
-    // Renaming: the field takes the name's place, outside the button that opens it.
-    if (renamingChat() === chat.id) {
-      const top = el("div", "req-head req-head--rename");
-      top.append(agentIcon(chat.agent), renameField(), side);
-      row.append(top);
-    } else {
-      head.append(agentIcon(chat.agent), text, side);
-      row.append(head);
-    }
-    if (chat.id === open) row.append(chatBody(chat, records, all.has(chat.id), actions));
-    list.append(row);
-  }
-  return list;
-}
-
-function chatBody(chat: RequestChat, records: RequestRecord[], everything: boolean, actions: RequestActions): HTMLElement {
-  const node = el("div", "req-body");
-  const latest = records[records.length - 1];
-  const top = el("div", "chat-head");
-  const where = [agentName(chat.agent), shortFolder(chat.folder), ...(latest?.mode ? [t(`ask.mode.${latest.mode}`)] : [])];
-  top.append(el("div", "req-where", where.join(" · ")), button("btn-neutral chat-small", `✎ ${t("chat.rename")}`, () => actions.rename(chat)));
-  node.append(top);
-  const messages = el("div", "chat-msgs");
-  const hidden = everything ? 0 : Math.max(0, records.length - SHOWN_MESSAGES);
-  if (hidden > 0) messages.append(button("btn-neutral chat-small chat-earlier", t("chat.earlier", hidden), () => actions.earlier(chat.id)));
-  for (const record of records.slice(hidden)) messages.append(...message(record, actions));
-  node.append(messages);
-  const buttons = el("div", "actions");
-  if (latest && (latest.state === "waiting" || latest.state === "running")) {
-    buttons.append(button("btn-deny", t("req.stop"), () => actions.stop(latest.id)));
-  } else if (latest && chat.session) {
-    // A plan done: carrying it out is the next step (#219). Only Claude Code
-    // writes one; the Codex's Plan is its sandbox read-only.
-    if (latest.agent === "claude-code" && latest.mode === "plan" && latest.state === "done") buttons.append(button("btn-allow", t("req.runPlan"), () => actions.runPlan(latest)));
-    buttons.append(button("btn-neutral", t("chat.goOn"), () => actions.reply(chat)));
-  }
-  if (buttons.childElementCount > 0) node.append(buttons);
-  return node;
-}
-
-/** One message of yours, and what came back: the answer, what it changed, why it failed, what the reviewer found. */
-function message(record: RequestRecord, actions: RequestActions): HTMLElement[] {
-  const out: HTMLElement[] = [];
-  const you = el("div", "msg-you", record.prompt);
-  you.append(el("small", "msg-time", clock(record.started_ms)));
-  out.push(you);
-  if (record.answer) {
-    const answer = el("div", "req-answer", record.answer);
-    answer.dataset.scroll = `req:${record.id}`;
-    out.push(answer);
-  }
-  if (record.state === "waiting" || record.state === "running") {
-    const run = el("div", "msg-run");
-    run.append(el("i"), el("span", undefined, record.current ?? t(record.state === "waiting" ? "req.waiting" : "req.running")));
-    out.push(run);
-  }
-  const facts: string[] = [];
-  if (record.files.length > 0) facts.push(t("req.files", record.files.length));
-  if (record.refused > 0) facts.push(t("req.refused", record.refused));
-  if (record.unanswered > 0) facts.push(t("req.unanswered", record.unanswered));
-  if (record.state === "stopped") facts.push(t("req.stopped"));
-  if (facts.length > 0) out.push(el("div", "req-facts", facts.join(" · ")));
-  if (record.state === "failed") out.push(el("div", "req-error", failureText(record)));
-  const review = reviewBlock(record, actions);
-  if (review) out.push(review);
-  return out;
-}
-
-/** What the mini reviewer found (ADR 0006, 12): its points, and what to do with them; under a reply too (#263). */
-export function reviewBlock(record: RequestRecord, actions: Pick<RequestActions, "fix" | "dismiss">): HTMLElement | null {
+/** What the mini reviewer found (ADR 0006, 12): its points, and what to do with them, over a reply (#263). */
+export function reviewBlock(record: RequestRecord, actions: { fix: (record: RequestRecord) => void; dismiss: (id: string) => void }): HTMLElement | null {
   const review = record.review;
   if (!review || review.dismissed) return null;
   const node = el("div", "req-review");
@@ -244,7 +122,7 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-/** The reviewer's points, as "Ask to fix" puts them in the box and "Copy" copies them. */
+/** The reviewer's points, as "Ask to fix" puts them in the reply and "Copy" copies them. */
 export function fixText(record: RequestRecord): string {
   const lines = (record.review?.points ?? []).map((p) => (p.line ? `- ${p.file}:${p.line}: ${p.text}` : p.file ? `- ${p.file}: ${p.text}` : `- ${p.text}`));
   return `${t("req.review.fixHead")}\n${lines.join("\n")}`;

@@ -107,7 +107,7 @@ pub fn is_sound_scope(scope: &str) -> bool {
 pub const MAX_VOLUME: u8 = 100;
 
 /// The open island's tabs, in the factory order (#255).
-pub const ISLAND_TABS: [&str; 5] = ["notices", "agents", "prs", "chats", "atlantis"];
+pub const ISLAND_TABS: [&str; 4] = ["notices", "agents", "prs", "atlantis"];
 
 /// Each of [`ISLAND_TABS`] once: a tab cannot be hidden, nor shown twice.
 pub fn is_tab_order(order: &[&str]) -> bool {
@@ -305,8 +305,10 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .map(str::to_owned),
         quiet_hours: v.get("quiet_hours").and_then(Value::as_bool),
         island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
-            let order: Option<Vec<&str>> = tabs.iter().map(Value::as_str).collect();
-            kept_tab_order(&order?)
+            let mut order: Vec<&str> = tabs.iter().map(Value::as_str).collect::<Option<_>>()?;
+            // The Conversations tab went in 0.12.0 (#263): an order dragged before keeps the rest.
+            order.retain(|&tab| tab != "chats");
+            kept_tab_order(&order)
         }),
         // A look too: a broken size is the size as it comes.
         island_size: match v["island_size"].as_array().map(Vec::as_slice) {
@@ -498,7 +500,7 @@ mod tests {
             island_size: Some([1234.5, 678.25]),
             working: Some("mascot".into()),
             mascot_size: Some("large".into()),
-            island_tabs: kept_tab_order(&["prs", "notices", "agents", "chats", "atlantis"]),
+            island_tabs: kept_tab_order(&["prs", "notices", "agents", "atlantis"]),
             join_notices: Some(false),
             sound_family: Some("glass".into()),
             sound_volume: Some(100),
@@ -622,19 +624,19 @@ mod tests {
 
     #[test]
     fn a_dragged_tab_order_round_trips_and_a_broken_one_is_the_factory_one() {
-        let dragged = ["prs", "notices", "agents", "chats", "atlantis"];
+        let dragged = ["prs", "notices", "agents", "atlantis"];
         let p = Prefs {
             github: true,
             island_tabs: kept_tab_order(&dragged),
             ..Prefs::default()
         };
-        assert_eq!(p.island_tabs.as_deref().map(<[String]>::len), Some(5));
+        assert_eq!(p.island_tabs.as_deref().map(<[String]>::len), Some(4));
         assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
         for broken in [
-            r#"["prs","notices","agents","chats"]"#,
-            r#"["prs","prs","agents","chats","atlantis"]"#,
-            r#"["prs","notices","agents","chats","atlantis","reviews"]"#,
-            r#"["prs","notices","agents","chats",5]"#,
+            r#"["prs","notices","agents"]"#,
+            r#"["prs","prs","agents","atlantis"]"#,
+            r#"["prs","notices","agents","atlantis","reviews"]"#,
+            r#"["prs","notices","agents",5]"#,
             r#""prs""#,
         ] {
             let json = format!(r#"{{"version":1,"github":true,"island_tabs":{broken}}}"#);
@@ -643,9 +645,33 @@ mod tests {
         // The factory order is no choice: kept as none.
         assert!(is_tab_order(&ISLAND_TABS));
         assert_eq!(kept_tab_order(&ISLAND_TABS), None);
-        assert!(!is_tab_order(&[
-            "notices", "agents", "prs", "chats", "Atlantis"
-        ]));
+        assert!(!is_tab_order(&["notices", "agents", "prs", "Atlantis"]));
+    }
+
+    #[test]
+    fn an_order_dragged_with_the_conversations_tab_keeps_the_rest() {
+        let read = |order: &str| {
+            prefs_from_json(&format!(
+                r#"{{"version":1,"github":true,"island_tabs":{order}}}"#
+            ))
+            .island_tabs
+        };
+        assert_eq!(
+            read(r#"["prs","chats","notices","agents","atlantis"]"#),
+            Some(vec![
+                "prs".into(),
+                "notices".into(),
+                "agents".into(),
+                "atlantis".into()
+            ])
+        );
+        // What is left is the factory order: none kept.
+        assert_eq!(
+            read(r#"["notices","chats","agents","prs","atlantis"]"#),
+            None
+        );
+        // Still each tab once.
+        assert_eq!(read(r#"["prs","chats","notices","agents"]"#), None);
     }
 
     #[test]
