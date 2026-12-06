@@ -284,7 +284,7 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
 .ask-yours-box { padding: 8px 12px; border: 1px dashed var(--surface-border); border-radius: 8px; }
 .ask-yours-head { display: flex; align-items: center; gap: 8px; }
 .ask-chip { padding: 0 8px; border-radius: 6px; background: var(--btn-neutral-bg); color: var(--text-dim); font-size: var(--text-xs); }
-/* The conversation the box goes on with (#225). */
+/* What the terminal is, before it starts. */
 .ask-soon { color: var(--text-dim); font-size: var(--text-sm); line-height: 1.45; }
 /* The conversation the box just started, in Now and in All, until it opens again or the island folds (#263). */
 :is(.agent-just, .conv-just) { outline: 1.5px solid var(--brand); outline-offset: -1.5px; }

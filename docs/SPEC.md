@@ -697,13 +697,17 @@ invalid question among them. Anything else is left to the terminal.
   asks "Trust this folder?" before the request goes.
 - **After Enter** the box closes and the island stays on the list, the new
   conversation outlined in Now and in All (All reads it again until its
-  agent has written it) until the box opens again or the island folds. The
-  request is a session like any other: the island shows
-  the agent's icon and what it does. A permission is a card marked "asked from
-  the island", which waits up to 9 minutes; unanswered, it is a "no", with an
-  amber notice. When the agent finishes, a green notice says so, with the
-  conversation's name; a click opens its history, with its reply (#263), or
-  All while it has none (it failed before starting one).
+  agent has written it) until the box opens again or the island folds.
+  Until it has a conversation (waiting its turn, or starting) it is a row
+  at the top of Now and All: its folder, "waiting its turn" or "working",
+  your message, and **Stop**. The request is a session like any other: the
+  island shows the agent's icon and what it does. A permission is a card
+  marked "asked from the island", which waits up to 9 minutes; unanswered,
+  it is a "no", with an amber notice. When the agent finishes, a green
+  notice says so, with the conversation's name; a click opens its history,
+  with its reply (#263). One that failed before starting a conversation:
+  the click puts your message back in the box, above what you wrote, with
+  why.
 - **Conversations** (#225): each message from the box starts a new
   conversation (#263); one the island started goes on under its history in
   All (*Every conversation* above), in its own folder. Ferlo keeps the 10

@@ -1,4 +1,4 @@
 /* ---- The island's conversations (#86, #263) ------------------------------ */
 
-/* Why a message failed, over its reply. */
+/* Why something failed: a message over its reply, a review, an Explain. */
 .req-error { color: var(--tone-red); font-size: var(--text-sm); }

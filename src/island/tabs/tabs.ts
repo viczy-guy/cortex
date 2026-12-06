@@ -1,7 +1,7 @@
 /**
  * The open island's tabs (#255): always the same ones, in the user's order;
  * only the tab of what is not used is left out (no GitHub, no PRs; no
- * Atlantis, no Atlantis; no box, no Conversations). Each counts what it
+ * Atlantis, no Atlantis). Each counts what it
  * holds, in the color of its most urgent; an empty one is dimmed, and opens
  * on the mascot asleep. A tab holds its own drag: the others make room, the
  * order is saved, and the island stays where it is.

@@ -290,7 +290,6 @@ pub fn run() {
             requests::requests_set_reviewer,
             requests::requests_reviewer_on,
             requests::requests_dismiss_review,
-            requests::requests_rename,
             explain::explain_plan,
             terminal::terminal_open,
             terminal::terminal_write,

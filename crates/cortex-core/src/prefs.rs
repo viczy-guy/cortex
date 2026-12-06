@@ -307,7 +307,9 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
         island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
             let mut order: Vec<&str> = tabs.iter().map(Value::as_str).collect::<Option<_>>()?;
             // The Conversations tab went in 0.12.0 (#263): an order dragged before keeps the rest.
-            order.retain(|&tab| tab != "chats");
+            if let Some(at) = order.iter().position(|&tab| tab == "chats") {
+                order.remove(at);
+            }
             kept_tab_order(&order)
         }),
         // A look too: a broken size is the size as it comes.
@@ -640,7 +642,9 @@ mod tests {
             r#""prs""#,
         ] {
             let json = format!(r#"{{"version":1,"github":true,"island_tabs":{broken}}}"#);
-            assert_eq!(prefs_from_json(&json).island_tabs, None, "{broken}");
+            let read = prefs_from_json(&json);
+            // Only the order is dropped, not the file.
+            assert!(read.github && read.island_tabs.is_none(), "{broken}");
         }
         // The factory order is no choice: kept as none.
         assert!(is_tab_order(&ISLAND_TABS));
@@ -651,10 +655,11 @@ mod tests {
     #[test]
     fn an_order_dragged_with_the_conversations_tab_keeps_the_rest() {
         let read = |order: &str| {
-            prefs_from_json(&format!(
+            let p = prefs_from_json(&format!(
                 r#"{{"version":1,"github":true,"island_tabs":{order}}}"#
-            ))
-            .island_tabs
+            ));
+            assert!(p.github, "{order}");
+            p.island_tabs
         };
         assert_eq!(
             read(r#"["prs","chats","notices","agents","atlantis"]"#),
@@ -670,8 +675,12 @@ mod tests {
             read(r#"["notices","chats","agents","prs","atlantis"]"#),
             None
         );
-        // Still each tab once.
+        // Still each tab once: one missing, or the old tab twice.
         assert_eq!(read(r#"["prs","chats","notices","agents"]"#), None);
+        assert_eq!(
+            read(r#"["prs","chats","chats","notices","agents","atlantis"]"#),
+            None
+        );
     }
 
     #[test]

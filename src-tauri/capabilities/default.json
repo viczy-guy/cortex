@@ -46,7 +46,6 @@
     "allow-requests-set-reviewer",
     "allow-requests-reviewer-on",
     "allow-requests-dismiss-review",
-    "allow-requests-rename",
     "allow-explain-plan",
     "allow-terminal-open",
     "allow-terminal-write",

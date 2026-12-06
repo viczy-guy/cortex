@@ -861,6 +861,8 @@ export const en = {
   "req.review.note": (name: string) => `experimental \u00B7 ${name}'s opinion, may be wrong`,
   "req.review.fixHead": "Fix these points the reviewer found:",
   "req.failed": "it stopped with an error",
+  "req.waiting": "waiting its turn",
+  "req.running": "working",
   "req.stop": "Stop",
   "req.runPlan": "Run the plan",
   "req.runPlan.text": "Go ahead and carry out the plan.",

@@ -179,9 +179,24 @@ export function openAsk(picked?: FanPick): void {
     state.who = picked;
     state.chosen = true;
   }
-  // The caret at the end of what you wrote.
   focus = { start: state.draft.length, end: state.draft.length };
   state.wantKeys = true;
+}
+
+/** A message that failed before its agent started a conversation (#263): its notice's click puts it back in the box, above what you wrote, with why. */
+export function retryInBox(agent: RequestAgent, folder: string, prompt: string, why: string): void {
+  openAsk(agent);
+  state.folder = folder;
+  // Already there (a second click): left as it is.
+  if (!state.draft.includes(prompt)) {
+    const kept = state.draft.trim() ? `${prompt}\n\n${state.draft}` : prompt;
+    // Past the limit, what you wrote stays as it was: never dropped.
+    if (kept.length <= MAX_PROMPT) state.draft = kept;
+  }
+  // The caret after it, before what was kept.
+  const at = state.draft.indexOf(prompt);
+  if (at >= 0) focus = { start: at + prompt.length, end: at + prompt.length };
+  state.error = why;
 }
 
 /**

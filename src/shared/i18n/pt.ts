@@ -854,10 +854,11 @@ export const pt: Messages = {
   "req.review.note": (name: string) => `experimental \u00B7 opinião do ${name}, pode errar`,
   "req.review.fixHead": "Corrija estes pontos que o revisor encontrou:",
   "req.failed": "parou com um erro",
+  "req.waiting": "esperando a vez",
+  "req.running": "trabalhando",
   "req.stop": "Parar",
   "req.runPlan": "Executar o plano",
   "req.runPlan.text": "Pode executar o plano.",
-  // Conversas (#225).
   "req.err.missingAgent": "A ferramenta do agente não está mais instalada.",
   "req.err.missingRelay": "O relay do Ferlo sumiu: reinicie o Ferlo.",
   "req.err.folderChanged": "A pasta mudou desde que você confiou nela: escolha de novo.",

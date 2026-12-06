@@ -859,16 +859,19 @@ fn a_request_going_on_with_a_conversation_joins_it() {
         ("Plan the worker", false)
     );
 
-    assert!(saved.rename(&new_id(1), "  Projeto \u{7} do\n Ferlo  "));
+    // A name given before #263, as the file keeps it.
+    saved.names.insert(new_id(1), "Projeto do Ferlo".into());
     // One asked for, and the one still going.
     let list = chats(&saved, 1);
     assert_eq!(list.len(), 2);
     assert_eq!(chats(&saved, MAX_CHATS)[1].name, "Projeto do Ferlo");
     assert!(chats(&saved, MAX_CHATS)[1].named);
-    // Empty: back to its first message.
-    assert!(saved.rename(&new_id(1), " \n "));
-    assert!(!chats(&saved, MAX_CHATS)[1].named);
-    assert!(!saved.rename(&new_id(9), "Nope"));
+    // As a saved name is read: one line, no control characters, none if empty.
+    assert_eq!(
+        clean_chat_name("  Projeto \u{7} do\n Ferlo  ").as_deref(),
+        Some("Projeto do Ferlo")
+    );
+    assert_eq!(clean_chat_name(" \n "), None);
     assert_eq!(
         clean_chat_name(&"x".repeat(80)).unwrap().chars().count(),
         MAX_CHAT_NAME

@@ -9,7 +9,7 @@ import { t } from "../../shared/i18n";
 import type { RequestChat, RequestRecord, RequestsView } from "../../shared/ipc";
 import { shortFolder } from "../box/ask";
 import type { ViewNotice } from "../notices/notices";
-import { agentName } from "../notch";
+import { agentIcon, agentName } from "../notch";
 
 let view: RequestsView | null = null;
 
@@ -28,6 +28,24 @@ export const chatOf = (id: string): RequestChat | undefined => view?.chats.find(
 /** A conversation's requests, oldest first. */
 export const chatRecords = (chat: RequestChat): RequestRecord[] =>
   chat.records.map((id) => requestById(id)).filter((r): r is RequestRecord => r !== undefined);
+
+/** The island's messages with no conversation yet (#263): waiting their turn (3 run at once) or starting; newest first. */
+export const pendingRecords = (): RequestRecord[] =>
+  (view?.records ?? []).filter((r) => !r.session && (r.state === "waiting" || r.state === "running")).sort((a, b) => b.started_ms - a.started_ms);
+
+/** Its row at the top of Now and All until its conversation is listed (#263): who, where, what it does, your message; Stop. */
+export function pendingRow(record: RequestRecord, stop: (id: string) => void): HTMLElement {
+  const row = el("div", "rev-row agent-row agent-pending tone-gray");
+  const folder = record.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? record.folder;
+  row.append(
+    agentIcon(record.agent),
+    el("span", "rev-title", folder),
+    button("btn-deny agent-stop", t("req.stop"), () => stop(record.id)),
+    el("span", "rev-sub agent-doing", t(record.state === "waiting" ? "req.waiting" : "req.running")),
+    el("span", "rev-sub agent-trail", `“${firstLine(record.prompt, 200)}”`),
+  );
+  return row;
+}
 
 /** Words for what Ferlo itself reports; anything else is the CLI's own. */
 export function failureText(record: RequestRecord): string {

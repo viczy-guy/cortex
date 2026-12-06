@@ -524,23 +524,6 @@ impl Saved {
             .any(|r| r.chat_id() == chat && !r.state.is_over())
     }
 
-    /// Your name for a conversation; an empty one gives it back its first
-    /// message. `false`: no such conversation.
-    pub fn rename(&mut self, chat: &str, name: &str) -> bool {
-        if !self.log.iter().any(|r| r.chat_id() == chat) {
-            return false;
-        }
-        match clean_chat_name(name) {
-            Some(name) => {
-                self.names.insert(chat.to_owned(), name);
-            }
-            None => {
-                self.names.remove(chat);
-            }
-        }
-        true
-    }
-
     pub fn is_trusted(&self, folder: &str) -> bool {
         self.trusted.iter().any(|f| f == folder)
     }

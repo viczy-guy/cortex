@@ -55,7 +55,7 @@ import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { applyLook } from "../shared/look";
 import { hears, playSound, setSoundPrefs } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
-import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, setAskHooks, setAskLayout } from "./box/ask";
+import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, retryInBox, setAskHooks, setAskLayout } from "./box/ask";
 import { agentRow, approvalCard, armCard, cardKey, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { keepReviews, setReviewHooks } from "./github/approve";
 import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./github/reply";
@@ -74,7 +74,7 @@ import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sa
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
 import { type Onboarding, onboardingCard } from "./onboarding";
 import { isReview, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
-import { chatOf, doneNotice, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
+import { chatOf, doneNotice, failureText, pendingRecords, pendingRow, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
 import { askingUpdates, updateChip, updatesQuestion } from "./updates";
 import { fullOrder, keyedTab, openingView, placed, TAB_PANEL, tabDragging, tabEmpty, tabId, type TabInfo, tabStrip, type TabView } from "./tabs/tabs";
 
@@ -613,7 +613,7 @@ function clearAll(): void {
 function setPinned(on: boolean): void {
   if (pinned === on) return;
   pinned = on;
-  // A click's keys go with the pin; the box, the fan or a name being edited keep theirs.
+  // A click's keys go with the pin; the box, the fan or a field keep theirs.
   if (!on) {
     holdKeys("click", false);
     armCard(null);
@@ -698,6 +698,12 @@ function actOn(notice: ViewNotice): void {
     const id = notice.key.replace(/^request(-wait|-review)?:/, "");
     const record = requestById(id);
     const session = record?.session ?? chatOf(id)?.session;
+    // Failed before its agent started a conversation: no history; your message goes back in the box, with why.
+    if (record?.state === "failed" && !session) {
+      retryInBox(record.agent, record.folder, record.prompt, failureText(record));
+      showBox();
+      return;
+    }
     openListed(record && session ? { agent: record.agent === "claude-code" ? "claude" : "codex", id: session } : null);
     if (historyOpen()) closeHistory(false);
     // The box gives way, what you wrote kept: the history is what you asked for.
@@ -797,7 +803,7 @@ function listenForDrags(): void {
     press = null;
     // Anywhere but a card and the list's scroll bar: hovered, the island is open by the time it is pressed.
     // Nor the box, a conversation or an explanation: pressed there, it selects text. A tab holds its own drag (#255).
-    const grip = event.target instanceof Element && !event.target.matches(".panel") && !event.target.closest(".card, .ask, .hist-foot, .explain, .tabs, textarea, input");
+    const grip = event.target instanceof Element && !event.target.matches(".panel, .hist-log") && !event.target.closest(".card, .ask, .hist-foot, .explain, .tabs, textarea, input");
     const busy = cardInView() || onboarding.phase !== "closed" || askingUpdates(updates);
     if (event.button !== 0 || !grip || busy || !draggable) return;
     press = { x: event.screenX, y: event.screenY, id: event.pointerId, dragging: false };
@@ -1671,6 +1677,12 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
 /** The Agents tab: the box to start a conversation (#263), over the ones at work now or every conversation on this computer (#262). */
 function agentItems(count: number): HTMLElement[] {
   const just = justSession();
+  // A message from the box with no conversation yet, at the top of either list until it has one.
+  const pending = pendingRecords().map((record) => {
+    const row = pendingRow(record, stopRequest);
+    if (record.id === justSent) row.classList.add("agent-just");
+    return row;
+  });
   if (agentsView() === "all") {
     const live = new Map(snapshot.sessions.map((s) => [s.key.session_id, { tone: toneOf(s), label: stateLabel(s.state) }]));
     // A conversation opened: its history, in place of the list ("‹ All" goes back).
@@ -1679,10 +1691,10 @@ function agentItems(count: number): HTMLElement[] {
       showNow();
       render();
     }, dismissReview, render);
-    return [box(), viewSwitch(count, render), ...allItems(live, render, just)];
+    return [box(), viewSwitch(count, render), ...pending, ...allItems(live, render, just)];
   }
-  const top = [box(), viewSwitch(count, render)];
-  if (count === 0) return [...top, tabEmpty("agents", mascot)];
+  const top = [box(), viewSwitch(count, render), ...pending];
+  if (count === 0) return pending.length > 0 ? top : [...top, tabEmpty("agents", mascot)];
   return [
     ...top,
     ...byUrgency(snapshot.sessions, toneOf).map((session) => {
@@ -1702,6 +1714,11 @@ function agentItems(count: number): HTMLElement[] {
 function box(): HTMLElement {
   const folders = [...new Set(snapshot.sessions.map((s) => s.cwd).filter((c): c is string => Boolean(c)))];
   return askBox(requestsView(), folders);
+}
+
+/** Stop on a request: one waiting leaves the queue; one running ends. */
+function stopRequest(id: string): void {
+  void api.requestsStop(id).catch(() => { /* It ends on its own, or with Ferlo. */ });
 }
 
 /** A reviewer's points set aside: its notice goes too. */
@@ -2136,10 +2153,9 @@ async function start(): Promise<void> {
   }, showBox);
   await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
     setRequestsView(payload);
-    // All reads again until it lists the conversation just started, so it comes at its top (#263); not once it ended (it may have failed with none).
-    const just = justSession();
-    const state = justSent ? requestById(justSent)?.state : undefined;
-    if (just && (state === "waiting" || state === "running") && !isListed(just)) staleAll();
+    // All reads again until it lists the conversation just started, so it comes at its top (#263): once it has one (waiting its turn, it has none), and not once it ended.
+    const record = justSent ? requestById(justSent) : undefined;
+    if (record?.session && record.state === "running" && !isListed(record.session)) staleAll();
     render();
   });
   await listen<RequestRecord>(REQUEST_DONE_EVENT, ({ payload }) => {
@@ -2172,7 +2188,7 @@ async function start(): Promise<void> {
   void api.requestsView().then((view) => {
     setRequestsView(view);
     render();
-  }).catch(() => { /* The tab comes with the first request. */ });
+  }).catch(() => { /* The box and the replies wait for the first request's view. */ });
   await listen<Snapshot>(STATE_EVENT, (event) => {
     snapshotChanged = true;
     snapshot = event.payload;
