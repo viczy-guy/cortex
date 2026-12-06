@@ -152,5 +152,5 @@ shows the commit in Settings → About.
 ## License
 
 - **Code:** [MIT](LICENSE).
-- **Name, icon and future mascot/sounds:** all rights reserved — see
+- **Name, icon, mascots, animations and sounds:** all rights reserved — see
   [LICENSE-ASSETS.md](LICENSE-ASSETS.md). Forks are welcome under their own name.
