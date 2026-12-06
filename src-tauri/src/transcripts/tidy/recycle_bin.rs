@@ -391,10 +391,15 @@ mod tests {
     #[ignore = "sets this computer's Recycle Bin to delete at once for a moment: CI runs it alone"]
     fn one_on_a_drive_set_to_delete_at_once_stays_where_it_is() {
         let (dir, file) = conversation("at-once");
-        let result = {
-            let _set = DeleteAtOnce::on(&file);
-            move_to_trash(&file)
+        let (result, key, was) = {
+            let set = DeleteAtOnce::on(&file);
+            (move_to_trash(&file), set.key.clone(), set.was)
         };
+        assert_eq!(
+            nuke_on_delete_is(&key),
+            was,
+            "NukeOnDelete was not put back"
+        );
         // Ok and in the bin: the setting was not read; Ok and not: deleted for good.
         assert_eq!(
             result,
@@ -426,19 +431,7 @@ mod tests {
                 r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{}",
                 &listed[start..=end]
             );
-            let query = Command::new("reg")
-                .args(["query", &key, "/v", "NukeOnDelete"])
-                .output()
-                .unwrap();
-            let was = query.status.success().then(|| {
-                let text = String::from_utf8_lossy(&query.stdout);
-                let hex = text
-                    .split_whitespace()
-                    .last()
-                    .unwrap()
-                    .trim_start_matches("0x");
-                u32::from_str_radix(hex, 16).unwrap()
-            });
+            let was = nuke_on_delete_is(&key);
             assert!(
                 nuke_on_delete(&key, Some(1)),
                 "reg could not set NukeOnDelete"
@@ -451,6 +444,23 @@ mod tests {
         fn drop(&mut self) {
             nuke_on_delete(&self.key, self.was);
         }
+    }
+
+    /// The NukeOnDelete value under `key`, if any.
+    fn nuke_on_delete_is(key: &str) -> Option<u32> {
+        let query = Command::new("reg")
+            .args(["query", key, "/v", "NukeOnDelete"])
+            .output()
+            .unwrap();
+        query.status.success().then(|| {
+            let text = String::from_utf8_lossy(&query.stdout);
+            let hex = text
+                .split_whitespace()
+                .last()
+                .unwrap()
+                .trim_start_matches("0x");
+            u32::from_str_radix(hex, 16).unwrap()
+        })
     }
 
     fn nuke_on_delete(key: &str, value: Option<u32>) -> bool {
