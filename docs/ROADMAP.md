@@ -56,20 +56,23 @@ picture, with drawings, is in [docs/visao](visao/README.md) (in Portuguese).
       own sandbox. A Requests tab, your own shell in the island, Claude Code
       explaining an Atlantis plan on a click (#162), and an experimental mini
       reviewer that only reads (ADR 0006).
-- [ ] **A4b · v0.12.0 — A new look.** Settings like a professional app: one
-      row per setting with a switch, previews for the choices that change the
-      look, a sidebar with the brand and a search, the mascot only at the right
-      moments; a light theme that follows the system (the island stays black);
-      ready-made pieces, so a new setting is built like every other one; and
-      sending a suggestion from the app straight to the project (#244, #250).
+- [x] **A4b · v0.12.0 — A new Ferlo.** The open island with the same tabs
+      always (Notices, Agents, PRs, Atlantis), a box for each kind of notice,
+      notices that arrive in line and a number on the mascot; an approval
+      card in words; every Claude Code and Codex conversation with its
+      history, and a new one started at the top of Agents; a conversation's
+      helpers; GitHub in seconds, with who did it and their photo; approve,
+      request changes and reply from the island; Atlantis's plan in a pull
+      request's box, Run plan and Apply…; the mascot with volume and its
+      reactions; sounds to pick; a new Settings with a light look; a 3D
+      opening, first steps, and updating as a drive at night (#242–#265).
 - [ ] **A5 · v0.13.0 — More agents.** Codex CLI and Gemini CLI started anywhere
-      (their own hooks, not only from the island's box); showing when one
-      agent calls another; Always rules per agent and per folder; a red card
-      with no Always for destructive actions.
-- [ ] **A6 · v0.14.0 — Act on pull requests.** A notice when someone requests
-      your review; the agent's analysis in the card; approve or request changes
-      from the island, with your own GitHub account; comment an Atlantis apply
-      after confirming the exact command (#163).
+      (their own hooks, not only from the island's box); Always rules per
+      agent and per folder; a red card with no Always for destructive actions.
+- [x] **A6 — Act on pull requests,** shipped in v0.12.0: approve or request
+      changes and reply from the island, with your own GitHub account, and
+      comment an Atlantis plan or apply after confirming the exact command
+      (#91, #261, #163). The agent's analysis in the card went to Ideas.
 - [ ] **A7 · v0.15.0 — Your agents.** A recipe per agent: model, folder,
       instructions, tools and knowledge sources.
 - [ ] **A8 · v1.0 — Connected app.** An optional account; notices and approvals
@@ -98,6 +101,8 @@ No phase, no commitment.
 - **A test channel** — a version reaches whoever asked to test it before it
   reaches everyone (#84)
 - Diff of the edits already applied, per file, in the session detail
+- **The agent's analysis in a pull request's card** — what changes and its
+  risks, read by an agent before you review (#266)
 
 ## Shipped
 

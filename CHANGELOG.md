@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-06
+
 ### Added
 
 - **Every conversation, in the Agents tab:** "Now · All". All lists every
@@ -225,6 +227,9 @@ follows [Semantic Versioning](https://semver.org).
   "needs you" only once its last card is answered (#245).
 - On Windows, the request box no longer loses the keyboard while you type
   when the island redraws (#281).
+- A double click on an approval card no longer answers the next one too, or
+  makes an Always rule from it: a new card takes no click in its first
+  400 ms, and the second half of a double click is dropped (#242).
 
 ## [0.11.6] - 2026-12-02
 
