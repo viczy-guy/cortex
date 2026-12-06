@@ -325,6 +325,8 @@ pub(crate) fn reveal_island(app: &AppHandle) {
 /// Bumped by each screen shown, and by the update screen once its page
 /// answers: the 10 s fallback closes only a screen nobody took over.
 pub(crate) static SPLASH_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Splash windows built so far: which one is the latest.
+static SPLASH_BUILT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The update screen's page is alive and waits on the user: keep it.
 pub(crate) fn keep_splash() {
@@ -372,10 +374,13 @@ pub(crate) fn show_splash(app: &AppHandle, query: Option<&str>) -> Result<(), St
                 .accept_first_mouse(true)
                 .build()
                 .map_err(|e| e.to_string())?;
-        // However it goes (a native close too), installing needs a new click.
+        // However it goes (a native close too), installing needs a new click;
+        // not when an older window goes late, after a newer one was armed.
+        let built = SPLASH_BUILT.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
         let handle = app.clone();
         window.on_window_event(move |event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
+            let latest = SPLASH_BUILT.load(std::sync::atomic::Ordering::Acquire) == built;
+            if latest && matches!(event, tauri::WindowEvent::Destroyed) {
                 handle.state::<updates::UpdateState>().disarm();
             }
         });

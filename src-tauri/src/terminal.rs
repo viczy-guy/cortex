@@ -400,13 +400,10 @@ fn hang_up(pid: u32) {
 /// starts `/bin/kill`, and closing a ConPTY may wait.
 fn end(app: &AppHandle, term: Term) {
     term.stop_writing.store(true, Ordering::Relaxed);
-    // Before the hang-up's thread: the island shows it gone at once.
-    if let Some(shell) = lock(&app.state::<TerminalState>().shells).get_mut(&term.id) {
-        shell.ended = true;
-    }
     let app = app.clone();
     std::thread::spawn(move || {
         if let Some(shell) = lock(&app.state::<TerminalState>().shells).get_mut(&term.id) {
+            shell.ended = true;
             if let Some(pid) = shell.child.process_id() {
                 hang_up(pid);
             }

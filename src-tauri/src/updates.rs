@@ -248,8 +248,7 @@ fn start(
             inner.emit(app);
         }
     }
-    // No screen, no consent: what it accepted lives as long as its window.
-    crate::windows::open_splash(app, Some("mode=updating")).inspect_err(|_| state.disarm())
+    crate::windows::open_splash(app, Some("mode=updating"))
 }
 
 /// "When they finish" (`on`), or its × (#265). The wait ends with the
