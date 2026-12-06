@@ -445,25 +445,6 @@ pub fn requests_reviewer_on(app: AppHandle, on: bool) -> Reviewer {
     kept
 }
 
-/// Your name for a conversation (#225); an empty one gives it back its first
-/// message.
-#[tauri::command(async)]
-pub fn requests_rename(app: AppHandle, chat: String, name: String) -> bool {
-    let renamed = {
-        let state = app.state::<RequestsState>();
-        let mut inner = state.lock();
-        let renamed = core::is_request_id(&chat) && inner.saved.rename(&chat, &name);
-        if renamed {
-            persist(&inner.saved);
-        }
-        renamed
-    };
-    if renamed {
-        emit_view(&app);
-    }
-    renamed
-}
-
 /// "Ignore" on a review: the island no longer shows it.
 #[tauri::command(async)]
 pub fn requests_dismiss_review(app: AppHandle, id: String) -> bool {

@@ -27,7 +27,8 @@ follows [Semantic Versioning](https://semver.org).
   found (Ask to fix fills the field); Stop while it runs, Run the plan
   after a plan. "+ New in this folder", under every history, opens the box
   with that conversation's agent and folder. The notice that a request
-  ended opens its conversation's history (#263).
+  ended opens its conversation's history; one that failed before it started
+  puts your message back in the box, with why (#263).
 - **Hide or delete a conversation:** "…" on a row in All hides it from
   Ferlo (its files stay as they are) or deletes it: once it is stopped,
   after a question, its file goes to the Trash, with 5 s to undo first.
@@ -118,7 +119,10 @@ follows [Semantic Versioning](https://semver.org).
   with your conversations under it. A click on the mascot opens it there;
   Close or Esc keeps what you wrote; after Enter, the new conversation is
   outlined in the list. Each message from the box starts a new
-  conversation (#263).
+  conversation; one waiting its turn shows at the top of the list, with
+  Stop, until it starts. The Conversations tab is gone: a conversation the
+  island started goes on under its history in All; renaming one went with
+  the tab (#263).
 - **GitHub is checked every 5 seconds** while somebody uses the computer,
   every minute when nobody does (it was every 15 seconds). A check costs one
   point of the 5,000 GitHub gives an hour, and an unchanged notifications
@@ -128,8 +132,8 @@ follows [Semantic Versioning](https://semver.org).
   sits, the mascots, how the island shows who works); an Overview with the
   steps left and a tile per subject; **Saved** after each change; and a
   light look when the system is light (#244).
-- **The open island has the same tabs always:** Notices, Agents, PRs,
-  Conversations and Atlantis, each with its count in the color of its most
+- **The open island has the same tabs always:** Notices, Agents, PRs and
+  Atlantis, each with its count in the color of its most
   urgent; an empty one is dimmed and shows the mascot asleep. It opens on
   what needs you, a click keeps it open, and ← → go through the tabs. Drag
   a tab to move it, on the island or in Settings → Island. **Agents** takes
@@ -174,8 +178,7 @@ follows [Semantic Versioning](https://semver.org).
   going to give (an event without a session), and a session stops showing
   "needs you" only once its last card is answered (#245).
 - On Windows, the request box no longer loses the keyboard while you type
-  when the island redraws, and renaming a conversation no longer ends by
-  itself (#281).
+  when the island redraws (#281).
 
 ## [0.11.6] - 2026-12-02
 

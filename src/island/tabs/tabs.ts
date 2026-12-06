@@ -1,7 +1,7 @@
 /**
  * The open island's tabs (#255): always the same ones, in the user's order;
  * only the tab of what is not used is left out (no GitHub, no PRs; no
- * Atlantis, no Atlantis; no box, no Conversations). Each counts what it
+ * Atlantis, no Atlantis). Each counts what it
  * holds, in the color of its most urgent; an empty one is dimmed, and opens
  * on the mascot asleep. A tab holds its own drag: the others make room, the
  * order is saved, and the island stays where it is.
@@ -83,11 +83,10 @@ let dragged = false;
 export const tabDragging = (): boolean => drag?.on === true;
 
 const SVG = "http://www.w3.org/2000/svg";
-/** Bell, prompt and balloon, on the 16-point grid of the island's icons. */
+/** Bell and prompt, on the 16-point grid of the island's icons. */
 const GLYPHS: Partial<Record<IslandTab, string>> = {
   notices: "M8 2.5A3.5 3.5 0 0 0 4.5 6v2.6L3 11h10l-1.5-2.4V6A3.5 3.5 0 0 0 8 2.5zM6.5 12.6a1.5 1.5 0 0 0 3 0",
   agents: "M2.5 3.5h11v9h-11zM5 6.5l2 1.5-2 1.5M8.5 10h2.5",
-  chats: "M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z",
 };
 
 function tabIcon(tab: IslandTab): SVGSVGElement {

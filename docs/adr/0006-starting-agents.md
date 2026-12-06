@@ -3,7 +3,10 @@
 **Status:** accepted · 2026-11-29 (the maintainer: "sim, pode seguir com o plano");
 amended 2026-11-30 for the modes, models and effort (#219; the maintainer:
 "pode deixar todas as opções, o usuário que escolhe") and for conversations
-(#225: the box goes on with the last one, "continuar a última")
+(#225: the box goes on with the last one, "continuar a última"); amended
+2026-12-05 for #263 (decisions 49–51): each message from the box starts a
+new conversation, one the island started goes on in the reply under its
+history, and the Conversations tab and renaming are gone
 
 ## Context
 
@@ -145,7 +148,8 @@ which this record binds.
 10. **What Ferlo keeps.** The 10 newest conversations, each with its last 50
     requests, 100 in all (what you asked, the folder, the model, when, how it
     ended, the final answer, the conversation it belongs to and the name you
-    gave it, #225) in a private file in Ferlo's data folder. A request goes on
+    gave it, #225; the island no longer renames one since #263) in a private
+    file in Ferlo's data folder. A request goes on
     with a conversation only through a session this file knows, with the same
     agent, in the same folder; the name you type is one line of at most 60
     characters, drawn as text. Ferlo sends nothing anywhere: the conversation goes from the
@@ -170,8 +174,9 @@ which this record binds.
     Code may read there without asking; anything else would need a
     permission, and with no hook to answer it is refused. Your instruction to
     it changes what it comments on, never what it may do. Its points come
-    back as a card; "Ask to fix" puts them in the box, and your Enter sends
-    them. It uses your subscription a second time.
+    back as a card; "Ask to fix" puts them in the reply under the
+    conversation's history (#263), and your Enter sends them. It uses your
+    subscription a second time.
 13. **The terminal inside Ferlo is your own shell, only on your click.** A
     click on its icon starts your login shell in a pseudo-terminal, in your
     home folder, drawn in the island's box (on Windows, PowerShell as Windows

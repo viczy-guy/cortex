@@ -677,10 +677,10 @@ invalid question among them. Anything else is left to the terminal.
   becomes a card). The Codex: **Edit automatically** (the default: its
   sandbox, as before), **Plan** (its sandbox, read-only) and **Auto** (its
   sandbox; what goes beyond it, the Codex's own reviewer judges). A Claude
-  Code plan done gets **Run the plan** in the Conversations tab: the same
+  Code plan done gets **Run the plan** under its history (#263): the same
   conversation goes on in Manual, with "Go ahead and carry out the plan." in
-  the box for your Enter (the Codex's Plan writes no plan: only its sandbox is
-  read-only). The reviewer never runs after a plan. Never a mode that skips the cards
+  its reply for your Enter (the Codex's Plan writes no plan: only its sandbox
+  is read-only). The reviewer never runs after a plan. Never a mode that skips the cards
   (`bypassPermissions`, `dontAsk`, the Codex's full access).
 - **Model:** the agent's own menu, read from its CLI (Claude Code's on its
   control channel, without a session or a model call; the Codex's catalog):
@@ -697,29 +697,23 @@ invalid question among them. Anything else is left to the terminal.
   asks "Trust this folder?" before the request goes.
 - **After Enter** the box closes and the island stays on the list, the new
   conversation outlined in Now and in All (All reads it again until its
-  agent has written it) until the box opens again or the island folds. The
-  request is a session like any other: the island shows
-  the agent's icon and what it does. A permission is a card marked "asked from
-  the island", which waits up to 9 minutes; unanswered, it is a "no", with an
-  amber notice. When the agent finishes, a green notice says so, with the
-  conversation's name; a click opens its history, with its reply (#263), or
-  All while it has none (it failed before starting one).
+  agent has written it) until the box opens again or the island folds.
+  Until it has a conversation (waiting its turn, or starting) it is a row
+  at the top of Now and All: its folder, "waiting its turn" or "working",
+  your message, and **Stop**. The request is a session like any other: the
+  island shows the agent's icon and what it does. A permission is a card
+  marked "asked from the island", which waits up to 9 minutes; unanswered,
+  it is a "no", with an amber notice. When the agent finishes, a green
+  notice says so, with the conversation's name; a click opens its history,
+  with its reply (#263). One that failed before starting a conversation:
+  the click puts your message back in the box, above what you wrote, with
+  why.
 - **Conversations** (#225): each message from the box starts a new
-  conversation (#263). **Go on here** in the Conversations tab opens the box
-  in that one, its name and how many messages in the box's head, with
-  **+ New conversation**. Another agent or another folder starts a new one,
-  since a conversation lives in its folder. One message at a time: while the
-  conversation still answers, Enter says so. The mode and model picked count
-  from the next message on.
-- **Conversations**, a tab in the island's list: the last 10, one row each
-  (its name, what it does now, the time and how many messages). Open, its
-  messages in order: yours in bubbles on the right, each answer under it,
-  the last two first and **See the earlier ones** for the rest; **Stop**
-  while it runs, **Go on here** once it ended. **Rename** (✎ in the row or in
-  the box) turns the name into a field: Enter saves, Esc cancels, empty gives
-  back the first message. Ferlo keeps the 10 newest conversations, each with
-  its last 50 messages, 100 in all. Up to 3 requests run at a time; a fourth
-  waits its turn. Quitting with requests running asks first.
+  conversation (#263); one the island started goes on under its history in
+  All (*Every conversation* above), in its own folder. Ferlo keeps the 10
+  newest conversations, each with its last 50 messages, 100 in all. Up to 3
+  requests run at a time; a fourth waits its turn. Quitting with requests
+  running asks first.
 - **Codex** runs in its own sandbox: it writes in the folder and in the
   system's temporary folders (in Plan, nowhere), has no network and never
   asks (no cards). In Auto, what goes beyond the sandbox (the network

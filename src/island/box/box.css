@@ -37,7 +37,6 @@
 .ask-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ask-head > b { flex: none; font-size: var(--text-md); }
 .ask-below { flex: 1; min-width: 0; overflow: hidden; color: var(--text-faint); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
-.ask-head > .ask-chat { flex: 1; padding: 0; }
 .ask[data-who="codex"] { --ask-color: var(--agent-codex); }
 .ask[data-who="terminal"] { --ask-color: var(--text-dim); }
 .ask-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -285,13 +284,7 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
 .ask-yours-box { padding: 8px 12px; border: 1px dashed var(--surface-border); border-radius: 8px; }
 .ask-yours-head { display: flex; align-items: center; gap: 8px; }
 .ask-chip { padding: 0 8px; border-radius: 6px; background: var(--btn-neutral-bg); color: var(--text-dim); font-size: var(--text-xs); }
-/* The conversation the box goes on with (#225). */
-.ask-chat { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 2px; color: var(--text-faint); font-size: var(--text-xs); }
-.ask-chat-name { min-width: 0; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.ask-chat-edit { flex: none; width: auto; height: auto; margin: 0; padding: 0 4px; color: var(--text-faint); font-size: var(--text-sm); }
-.ask-chat-n { flex: none; white-space: nowrap; }
-.ask-chat-new { flex: none; margin-left: auto; padding: 2px 8px; font-size: var(--text-xs); }
-.ask-chat .chat-rename { flex: 1; }
+/* What the terminal is, before it starts. */
 .ask-soon { color: var(--text-dim); font-size: var(--text-sm); line-height: 1.45; }
 /* The conversation the box just started, in Now and in All, until it opens again or the island folds (#263). */
 :is(.agent-just, .conv-just) { outline: 1.5px solid var(--brand); outline-offset: -1.5px; }

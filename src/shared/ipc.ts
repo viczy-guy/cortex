@@ -318,9 +318,9 @@ export const NOTICE_SWITCH: Partial<Record<GithubNotice["kind"], NoticeSwitch>> 
   merged_unapplied: "merged",
 };
 /** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
-export type IslandTab = "notices" | "agents" | "prs" | "chats" | "atlantis";
+export type IslandTab = "notices" | "agents" | "prs" | "atlantis";
 /** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
-export const ISLAND_TABS: readonly IslandTab[] = ["notices", "agents", "prs", "chats", "atlantis"];
+export const ISLAND_TABS: readonly IslandTab[] = ["notices", "agents", "prs", "atlantis"];
 /** What an agent has installed (#227), by name and what for: only shown. */
 export interface ExtensionItem {
   name: string;
@@ -643,7 +643,7 @@ export const api = {
     invoke<HooksInstalled>("hooks_uninstall", { token }),
   hooksInstall: (token: string) => invoke<HooksInstalled>("hooks_install", { token }),
   requestsView: () => invoke<RequestsView>("requests_view"),
-  /** Answers the request's id; refused with a code: `untrusted`, `missing-agent`, `busy`, `invalid`. */
+  /** Answers the request's id; refused with a code: `untrusted:<folder>`, `missing-agent`, `busy`, `chat-busy`, `closing`, `invalid`. */
   requestsStart: (start: { agent: RequestAgent; model: string; mode: RequestMode; effort: string; ultracode: boolean; folder: string; prompt: string; resume: string | null }) =>
     invoke<string>("requests_start", start),
   requestsTrust: (folder: string) => invoke<string>("requests_trust", { folder }),
@@ -654,8 +654,6 @@ export const api = {
   requestsSetReviewer: (reviewer: Reviewer) => invoke<Reviewer>("requests_set_reviewer", { reviewer }),
   requestsReviewerOn: (on: boolean) => invoke<Reviewer>("requests_reviewer_on", { on }),
   requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
-  /** Your name for a conversation (#225); "" gives it back its first message. */
-  requestsRename: (chat: string, name: string) => invoke<boolean>("requests_rename", { chat, name }),
   /** "Explain" under a plan (#162), the run the card shows: refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
   explainPlan: (url: string, plannedAt: string) => invoke<Explanation>("explain_plan", { url, plannedAt }),
   /** The terminal (#86, ADR 0006, 13): your shell starts, or the agent going on with `resume` (#262; refused with `gone`, `no-folder` or `no-agent`); what it prints comes as bytes, its end as `{ exit }`. */

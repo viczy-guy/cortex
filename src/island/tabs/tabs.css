@@ -50,7 +50,7 @@
 .tab-n.tone-blue { --tone: var(--tone-blue); }
 .tab-n.tone-amber { --tone: var(--tone-amber); }
 .tab-n.tone-red { --tone: var(--tone-red); }
-/* At a side of the screen the five fit as icons: the number stays. */
+/* At a side of the screen the four fit as icons: the number stays. */
 .tabs--narrow .tab { padding: 4px 6px; }
 .tab-icon, .tab .pr-icon, .tab .atl-icon { width: 14px; height: 14px; flex: none; }
 .tab-icon { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -81,6 +81,10 @@
 .agent-doing { color: var(--text); }
 .agent-row:is(.tone-green, .tone-amber, .tone-red) .agent-doing { color: var(--row-tone); }
 .agent-trail { overflow: hidden; color: var(--text-faint); text-overflow: ellipsis; white-space: nowrap; }
+/* A message from the box with no conversation yet (#263): not a button itself, its Stop in place of the age. */
+.agent-pending { cursor: default; }
+.agent-pending:hover { background: var(--surface-raised); }
+.agent-stop { padding: 2px 8px; font-size: var(--text-xs); }
 .pr-chip { padding: 0 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--chip-tone) 16%, transparent); color: var(--chip-tone); font: 600 var(--text-xs) / 18px var(--font); white-space: nowrap; }
 .pr-chip.tone-gray { --chip-tone: var(--text-dim); }
 .pr-chip.tone-blue { --chip-tone: var(--tone-blue); }
