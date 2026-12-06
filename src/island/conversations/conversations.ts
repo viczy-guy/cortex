@@ -29,9 +29,9 @@ export const chatOf = (id: string): RequestChat | undefined => view?.chats.find(
 export const chatRecords = (chat: RequestChat): RequestRecord[] =>
   chat.records.map((id) => requestById(id)).filter((r): r is RequestRecord => r !== undefined);
 
-/** The island's messages with no conversation yet (#263): waiting their turn (3 run at once) or starting; newest first. */
+/** The island's new conversations with none yet (#263): waiting their turn (3 run at once) or starting; newest first. A reply has its conversation already. */
 export const pendingRecords = (): RequestRecord[] =>
-  (view?.records ?? []).filter((r) => !r.session && (r.state === "waiting" || r.state === "running")).sort((a, b) => b.started_ms - a.started_ms);
+  (view?.records ?? []).filter((r) => !r.session && !r.chat && (r.state === "waiting" || r.state === "running")).sort((a, b) => b.started_ms - a.started_ms);
 
 /** Its row at the top of Now and All until its conversation is listed (#263): who, where, what it does, your message; Stop. */
 export function pendingRow(record: RequestRecord, stop: (id: string) => void): HTMLElement {

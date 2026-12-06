@@ -157,6 +157,8 @@ const kept = new Map<string, ViewNotice>();
 const awaySummary = new Map<string, ViewNotice>();
 /** Requests asked from the island that ended or waited (#86): standing until clicked. */
 const requestNotices = new Map<string, ViewNotice>();
+/** Requests that failed before their agent started a conversation, whole as they ended (#263): the view shortens older ones, or no longer has them. */
+const failedAlone = new Map<string, RequestRecord>();
 /** The ones that just came: spoken once, as a session's change of state is. */
 const requestSpoken: ViewNotice[] = [];
 /** The summary's notices as they stand, worked out once per render. */
@@ -594,6 +596,7 @@ function acknowledge(): void {
   for (const session of snapshot.sessions) seen.set(sessionKey(session), session.last_event_ms);
   unseen.clear();
   requestNotices.clear();
+  failedAlone.clear();
   for (const notice of githubNow) {
     seenNotices.add(notice.key);
     letReplyGo(notice);
@@ -696,14 +699,16 @@ function actOn(notice: ViewNotice): void {
   if (requestNotices.delete(notice.key)) {
     // Its conversation's history, with its reply (#263): a reply that failed before it ran has no session of its own, its conversation has.
     const id = notice.key.replace(/^request(-wait|-review)?:/, "");
-    const record = requestById(id);
-    const session = record?.session ?? chatOf(id)?.session;
     // Failed before its agent started a conversation: no history; your message goes back in the box, with why.
-    if (record?.state === "failed" && !session) {
-      retryInBox(record.agent, record.folder, record.prompt, failureText(record));
+    const alone = failedAlone.get(id);
+    if (alone) {
+      failedAlone.delete(id);
+      retryInBox(alone.agent, alone.folder, alone.prompt, failureText(alone));
       showBox();
       return;
     }
+    const record = requestById(id);
+    const session = record?.session ?? chatOf(id)?.session;
     openListed(record && session ? { agent: record.agent === "claude-code" ? "claude" : "codex", id: session } : null);
     if (historyOpen()) closeHistory(false);
     // The box gives way, what you wrote kept: the history is what you asked for.
@@ -803,7 +808,7 @@ function listenForDrags(): void {
     press = null;
     // Anywhere but a card and the list's scroll bar: hovered, the island is open by the time it is pressed.
     // Nor the box, a conversation or an explanation: pressed there, it selects text. A tab holds its own drag (#255).
-    const grip = event.target instanceof Element && !event.target.matches(".panel, .hist-log") && !event.target.closest(".card, .ask, .hist-foot, .explain, .tabs, textarea, input");
+    const grip = event.target instanceof Element && !event.target.matches(".panel, .hist-log") && !event.target.closest(".card, .ask, .hist-foot, .hist-command, .explain, .tabs, textarea, input");
     const busy = cardInView() || onboarding.phase !== "closed" || askingUpdates(updates);
     if (event.button !== 0 || !grip || busy || !draggable) return;
     press = { x: event.screenX, y: event.screenY, id: event.pointerId, dragging: false };
@@ -2160,9 +2165,10 @@ async function start(): Promise<void> {
   });
   await listen<RequestRecord>(REQUEST_DONE_EVENT, ({ payload }) => {
     // Its conversation is written by now: All reads once more, past the last event that asked it to; its history, if open.
-    if (payload.id === justSent) staleAll();
     const session = payload.session ?? chatOf(payload.id)?.session;
+    if (payload.id === justSent && session) staleAll();
     if (session) staleHistory(payload.agent === "claude-code" ? "claude" : "codex", session);
+    else if (payload.state === "failed") failedAlone.set(payload.id, payload);
     const view = doneNotice(payload);
     if (view) {
       requestNotices.set(view.key, view);
