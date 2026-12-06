@@ -8,50 +8,24 @@
  * Claude Code: the exact change to the settings file is reviewed in place,
  * and nothing is written until the user clicks Install on a diff they can
  * read; the write itself is done (and re-checked) by Rust. GitHub is signed
- * in to on its Settings page: the island cannot change GitHub's settings.
+ * in to from Settings → Overview, whose step turns it on: the island cannot
+ * change GitHub's settings.
  */
 
 import { diffView } from "../../shared/diff-view";
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
-import type { GithubStatus, HooksPreview, UpdateStatus } from "../../shared/ipc";
-import { type Mascot, mascotName } from "../../shared/mascots";
+import { mascotName } from "../../shared/mascots";
 import { errorNote } from "../notch";
-
-/** Where the Claude Code step is. */
-export type Onboarding =
-  | { phase: "closed" }
-  | { phase: "review"; preview: HooksPreview }
-  | { phase: "done"; backupPath: string | null }
-  | { phase: "error"; message: string };
-
-export interface Steps {
-  mascot: Mascot;
-  /** `null` until Rust answers. */
-  hooks: boolean | null;
-  claude: Onboarding;
-  updates: UpdateStatus | null;
-  updatesError: string | null;
-  github: GithubStatus | null;
-}
+import { asksUpdates, type Steps, stepsDone } from "./count";
 
 export interface StepsActions {
   review: () => void;
   install: (token: string) => void;
   cancel: () => void;
   answer: (enabled: boolean) => void;
-  settings: (at: "look" | "github") => void;
+  settings: (at: "look" | "overview") => void;
   later: () => void;
-}
-
-/** The updates step only where the app updates itself, once its status is known. */
-const asksUpdates = (updates: UpdateStatus | null): updates is UpdateStatus => updates !== null && updates.state !== "unsupported";
-
-/** The steps done, of how many. */
-export function stepsDone(s: Steps): [done: number, of: number] {
-  const updates = asksUpdates(s.updates);
-  const done = 1 + Number(s.hooks === true) + Number(updates && s.updates?.enabled !== null) + Number(s.github?.state === "ok");
-  return [done, updates ? 4 : 3];
 }
 
 export function stepsBox(s: Steps, actions: StepsActions): HTMLElement {
@@ -87,11 +61,10 @@ export function stepsBox(s: Steps, actions: StepsActions): HTMLElement {
     const node = row(true, "Claude Code", t("hooks.installed"));
     if (claude.phase === "done" && claude.backupPath) node.append(more(el("div", "note note-dim", t("hooks.backup", claude.backupPath))));
   } else if (claude.phase === "review") {
+    // Only a preview with changes comes here: one with none means the hooks are there already.
     const footer = el("div", "actions");
-    const review = claude.preview.changes ? [el("div", "note", t("hooks.willAddTo", claude.preview.settings_path)), diffView(claude.preview.diff)] : [el("div", "note", t("hooks.already"))];
-    if (claude.preview.changes) footer.append(button("btn-neutral", t("common.cancel"), actions.cancel), button("btn-allow", t("hooks.install"), () => actions.install(claude.preview.token)));
-    else footer.append(button("btn-neutral", t("common.close"), actions.cancel));
-    row(false, "Claude Code", t("steps.claudeNote")).append(more(...review, footer));
+    footer.append(button("btn-neutral", t("common.cancel"), actions.cancel), button("btn-allow", t("hooks.install"), () => actions.install(claude.preview.token)));
+    row(false, "Claude Code", t("steps.claudeNote")).append(more(el("div", "note", t("hooks.willAddTo", claude.preview.settings_path)), diffView(claude.preview.diff), footer));
   } else {
     const node = row(false, "Claude Code", t("steps.claudeNote"), link(t("steps.review"), actions.review));
     if (claude.phase === "error") node.append(more(errorNote(fromRust(claude.message))));
@@ -106,7 +79,7 @@ export function stepsBox(s: Steps, actions: StepsActions): HTMLElement {
   }
 
   if (s.github?.state === "ok") row(true, "GitHub", t("steps.githubDone"));
-  else row(false, "GitHub", t("steps.githubNote"), link(t("steps.signIn"), () => actions.settings("github")));
+  else row(false, "GitHub", t("steps.githubNote"), link(t("steps.signIn"), () => actions.settings("overview")));
 
   if (done === of) box.append(el("p", "steps-done", t("steps.allDone")));
   return box;

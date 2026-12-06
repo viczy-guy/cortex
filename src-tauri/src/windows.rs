@@ -9,9 +9,9 @@ use crate::{macos, server};
 
 /// The places Settings can be opened at, besides where it was left: the mini
 /// reviewer's block (#86), from the box's "Adjust…", the suggestion box in
-/// About (#250), from the menu-bar item, and the GitHub and Personalization
-/// pages, from the island's first steps (#264).
-pub(crate) const SETTINGS_PLACES: [&str; 4] = ["reviewer", "suggestion", "github", "look"];
+/// About (#250), from the menu-bar item, and the Overview and Personalization,
+/// from the island's first steps (#264).
+pub(crate) const SETTINGS_PLACES: [&str; 4] = ["reviewer", "suggestion", "overview", "look"];
 /// An open Settings window hears where to go.
 pub(crate) const SETTINGS_AT_EVENT: &str = "cortex://settings-at";
 
@@ -176,6 +176,7 @@ pub(crate) fn spawn_open_settings_at(app: AppHandle, at: &str) {
 }
 
 /// Open Settings from Rust, outside a command.
+#[cfg(any(target_os = "macos", debug_assertions))]
 pub(crate) fn spawn_open_settings(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Err(err) = show_settings(app, None).await {
@@ -281,38 +282,37 @@ pub(crate) static FIRST_LAUNCH: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 pub(crate) const OPENING_CLOSED_EVENT: &str = "cortex://opening-closed";
 
-/// What the island hears as the opening screen goes.
-#[derive(Clone, serde::Serialize)]
-struct OpeningClosed {
-    /// The opening's scene shrank toward the island: it lands there (#192).
-    landed: bool,
-    /// A new install: the island opens once with the first steps (#264).
+/// What the island asks before its first drawing.
+#[derive(serde::Serialize)]
+pub(crate) struct OpeningShown {
+    /// This launch's opening screen is up: the island waits for it (#152).
+    shown: bool,
+    /// A new install (#264), told once: asked, not sent, since an event can
+    /// come before the island listens (a screen that failed to open).
     first: bool,
 }
 
-/// Asked by the island before its first drawing.
 #[tauri::command]
-pub(crate) fn opening_shown() -> bool {
-    OPENING.load(std::sync::atomic::Ordering::Acquire)
+pub(crate) fn opening_shown() -> OpeningShown {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire};
+    OpeningShown {
+        shown: OPENING.load(Acquire),
+        first: FIRST_LAUNCH.swap(false, AcqRel),
+    }
 }
 
 /// The opening's own way out ran (`splash_done`): the island lands (#192).
 pub(crate) static LANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The opening screen went, grew into What's new, or never came: the island
-/// appears, told whether the opening landed on it and whether this is a new
-/// install. On macOS its drawing is checked again from here: hidden behind
-/// the opening, the check made at launch had nothing to look at (#115).
+/// appears, told whether the opening landed on it. On macOS its drawing is
+/// checked again from here: hidden behind the opening, the check made at
+/// launch had nothing to look at (#115).
 pub(crate) fn reveal_island(app: &AppHandle) {
     use std::sync::atomic::Ordering::AcqRel;
     let landed = LANDED.swap(false, AcqRel);
     if OPENING.swap(false, AcqRel) {
-        let first = FIRST_LAUNCH.swap(false, AcqRel);
-        let _ = app.emit_to(
-            "island",
-            OPENING_CLOSED_EVENT,
-            OpeningClosed { landed, first },
-        );
+        let _ = app.emit_to("island", OPENING_CLOSED_EVENT, landed);
         #[cfg(target_os = "macos")]
         check_island(app.clone(), std::time::Duration::from_secs(30));
     }

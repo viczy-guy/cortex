@@ -172,6 +172,8 @@ function drawSide(): void {
   brandState.textContent = !S.version ? "" : updates?.state === "idle" ? t("side.upToDate", S.version) : `v${S.version}`;
   setBadge(pages.get("agents")!.count, S.hooks && !S.hooks.installed ? "1" : "", "warn");
   setBadge(pages.get("github")!.count, S.github && S.github.state !== "ok" ? "1" : "", "warn");
+  // The updates question, unanswered (#264): its switch is on General.
+  setBadge(pages.get("general")!.count, updates && updates.state !== "unsupported" && updates.enabled === null ? "1" : "", "warn");
 }
 onChange(drawSide);
 onChange(drawOverview);
@@ -208,8 +210,8 @@ function showSuggestion(): void {
 const at = new URLSearchParams(window.location.search).get("at");
 if (at === "reviewer") showReviewer();
 if (at === "suggestion") showSuggestion();
-// The island's first steps (#264): GitHub's "Sign in ›" and the mascot's "Change".
-if (at === "github" || at === "look") go(at);
+// The island's first steps (#264): GitHub's "Sign in ›" (the Overview's step turns it on) and the mascot's "Change".
+if (at === "overview" || at === "look") go(at);
 // Opened again (another language), it goes back to the page it was on, not here.
 if (at) history.replaceState(null, "", window.location.pathname + window.location.hash);
 
@@ -264,7 +266,7 @@ async function start(): Promise<void> {
   await listen<string>(SETTINGS_AT_EVENT, ({ payload }) => {
     if (payload === "reviewer") showReviewer();
     if (payload === "suggestion") showSuggestion();
-    if (payload === "github" || payload === "look") go(payload);
+    if (payload === "overview" || payload === "look") go(payload);
   });
   // Only macOS reports a screen change; elsewhere the list is read again
   // whenever Settings comes forward. A settings file that could not be

@@ -396,11 +396,6 @@ export interface UpdateStatus {
 
 export const UPDATES_EVENT = "cortex://updates";
 export const OPENING_CLOSED_EVENT = "cortex://opening-closed";
-/** As the opening screen goes: whether it landed on the island (#192), and whether this is a new install (#264). */
-export interface OpeningClosed {
-  landed: boolean;
-  first: boolean;
-}
 /** Nobody is looking (`true`: locked, idle ten minutes, asleep) or somebody is back (#157). */
 export const AWAY_EVENT = "cortex://away";
 /** Where a reply is (#261): held, Undo open until `until_ms` (the clock's time); sending, Undo too late. */
@@ -627,12 +622,12 @@ export const api = {
   splashNews: (height: number) => invoke<void>("splash_news", { height }),
   /** Settings → About → What's new (#180). */
   newsOpen: () => invoke<void>("news_open"),
-  /** The launch's opening screen is still up: the island waits (#152). */
-  openingShown: () => invoke<boolean>("opening_shown"),
+  /** The launch's opening screen is still up: the island waits (#152); `first`, a new install's first launch, told once (#264). */
+  openingShown: () => invoke<{ shown: boolean; first: boolean }>("opening_shown"),
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
   awayNow: () => invoke<boolean>("away_now"),
-  /** `at`: the mini reviewer's block, from the box's "Adjust…". */
-  openSettings: (at?: "reviewer" | "github" | "look") => invoke<void>("open_settings", { at: at ?? null }),
+  /** `at`: the mini reviewer's block, from the box's "Adjust…"; the Overview or Personalization, from the first steps (#264). */
+  openSettings: (at?: "reviewer" | "overview" | "look") => invoke<void>("open_settings", { at: at ?? null }),
   quit: () => invoke<void>("quit"),
   snapshot: () => invoke<Snapshot>("snapshot"),
   /** `true` once answered and, for Always, its rule written down (#256). */

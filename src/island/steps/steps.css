@@ -1,11 +1,13 @@
 /* ---- First steps (#264): a new install's box in Notices, a row per step */
 
-.steps { min-width: 360px; }
+/* A ring as the other boxes have, in no tone of its own. */
+.box.steps { --ring: var(--border-strong); min-width: 360px; }
 .steps-later { margin-left: auto; }
 
 .step {
   display: grid;
-  grid-template-columns: 16px auto minmax(0, 1fr) auto;
+  /* The names in one column, the notes lined up after them. */
+  grid-template-columns: 16px 84px minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px 8px;
   padding-top: 8px;

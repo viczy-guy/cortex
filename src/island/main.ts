@@ -33,7 +33,6 @@ import {
   NOTICE_SWITCH,
   type NoticeSwitch,
   OPENING_CLOSED_EVENT,
-  type OpeningClosed,
   OUTSIDE_CLICK_EVENT,
   type PendingApproval,
   type Plan,
@@ -73,7 +72,8 @@ import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, sho
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
 import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
-import { type Onboarding, stepsBox, stepsDone } from "./steps/steps";
+import { type Onboarding, type Steps, stepsDone } from "./steps/count";
+import { stepsBox } from "./steps/steps";
 import { isReview, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
 import { chatOf, doneNotice, failureText, pendingRecords, pendingRow, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
 import { updateChip } from "./updates";
@@ -111,6 +111,10 @@ let soundReady = false;
 let hooksInstalled: boolean | null = null;
 /** A new install's first steps (#264): in the Notices tab until "Later", or all done. */
 let steps = false;
+/** A new install, told by Rust: the first steps open once the opening goes and somebody looks. */
+let stepsOwed = false;
+/** The first steps opened the island by themselves: closed, they let it go. */
+let pinnedBySteps = false;
 /** All done: the box goes a moment after "All set". */
 let stepsTimer: number | undefined;
 const STEPS_DONE_MS = 2200;
@@ -624,6 +628,7 @@ function setPinned(on: boolean): void {
   pinned = on;
   // A click's keys go with the pin; the box, the fan or a field keep theirs.
   if (!on) {
+    pinnedBySteps = false;
     holdKeys("click", false);
     armCard(null);
   }
@@ -997,6 +1002,18 @@ function setClass(open: boolean, folded = false): void {
 // Rendering
 
 function reveal(): void {
+  // A new install: the island opens by itself, once, on Notices with the first steps (#264). Not
+  // while nobody looks: open, every event would redraw it (#51); it waits for them to be back.
+  // Nor while it lands: measured mid-squash, its window would be fitted to a squashed island.
+  // On macOS a click elsewhere folds it, as one opened by a click; elsewhere, without the
+  // keyboard (ADR 0006: it never takes it by itself), it stays until a click in it.
+  if (stepsOwed && !away && !document.body.classList.contains("arrive")) {
+    stepsOwed = false;
+    steps = true;
+    setPinned(true);
+    pinnedBySteps = true;
+    showTab("notices");
+  }
   if (revealed) return;
   revealed = true;
   document.body.classList.remove("waiting");
@@ -1321,7 +1338,7 @@ function onMascot(event: Event): boolean {
 
 /** The box opens on your click, at the top of the Agents tab (#263), and the island stays open until a click elsewhere; with the fan, the icons come out first, unless something waits on you. */
 function openBox(picked?: FanPick): void {
-  if (picked === undefined && !askOpen() && askLayout() === "fan" && nothingWaits()) {
+  if (picked === undefined && !askOpen() && askLayout() === "fan" && nothingWaits() && !steps) {
     if (!pinned) pinnedByBox = true;
     if (fanOpen()) closeFan();
     else openFan();
@@ -1864,16 +1881,29 @@ async function fitWindowToContent(before: Size | undefined, fade: boolean): Prom
 // ---------------------------------------------------------------------------
 // First steps (#264)
 
+const stepsNow = (): Steps => ({ mascot, hooks: hooksInstalled, claude: onboarding, updates, updatesError, github });
+const allDone = (): boolean => {
+  const [done, of] = stepsDone(stepsNow());
+  return done === of;
+};
+
 /** The box, drawn with what is done now; all done, it goes a moment later and the mascot is glad. */
 function firstSteps(): HTMLElement {
-  const now = { mascot, hooks: hooksInstalled, claude: onboarding, updates, updatesError, github };
-  const [done, of] = stepsDone(now);
-  if (done === of && stepsTimer === undefined) {
-    stepsTimer = window.setTimeout(closeSteps, STEPS_DONE_MS);
+  if (allDone() && stepsTimer === undefined) {
+    stepsTimer = window.setTimeout(() => {
+      stepsTimer = undefined;
+      // A status that came meanwhile (the updates' own, say) may have left a step to do: then it stays.
+      if (allDone()) closeSteps();
+      else render();
+    }, STEPS_DONE_MS);
     greet();
   }
-  return stepsBox(now, {
-    review: () => void openOnboarding(),
+  return stepsBox(stepsNow(), {
+    // Read on your click: the island stays open while you do (#173).
+    review: () => {
+      pinByClick();
+      void openOnboarding();
+    },
     install: (token) => void installHooks(token),
     cancel: () => {
       onboarding = { phase: "closed" };
@@ -1890,6 +1920,8 @@ function closeSteps(): void {
   stepsTimer = undefined;
   steps = false;
   onboarding = { phase: "closed" };
+  // Opened by itself, it lets go: it folds once the pointer leaves.
+  if (pinnedBySteps) setPinned(false);
   render();
 }
 
@@ -1903,7 +1935,13 @@ async function refreshHooksStatus(): Promise<void> {
 
 async function openOnboarding(): Promise<void> {
   try {
-    onboarding = { phase: "review", preview: await api.hooksPreview() };
+    const preview = await api.hooksPreview();
+    if (preview.changes) onboarding = { phase: "review", preview };
+    else {
+      // Nothing to add: the hooks are there (put there outside Ferlo, or after the status was read).
+      hooksInstalled = true;
+      onboarding = { phase: "closed" };
+    }
   } catch (error) {
     onboarding = { phase: "error", message: String(error) };
   }
@@ -1975,6 +2013,8 @@ async function start(): Promise<void> {
       // Back with an agent waiting: its card comes first, and rings once (#157).
       if (snapshot.approvals.length > 0 && soundReady) playSound("amber");
     }
+    // Back: the first steps that waited for somebody to look open now (#264).
+    if (!away && stepsOwed && revealed) reveal();
     render();
   });
   // Before any notice is heard: one that comes while nobody looks is kept (#157).
@@ -1986,23 +2026,22 @@ async function start(): Promise<void> {
   // within 100 s of opening it (`splash_waits` in main.rs) if its page does
   // not: never hidden past that, whatever it does.
   let openingDone = false;
-  await listen<OpeningClosed>(OPENING_CLOSED_EVENT, ({ payload: { landed, first } }) => {
+  await listen<boolean>(OPENING_CLOSED_EVENT, ({ payload: landed }) => {
     openingDone = true;
     // The opening's scene shrank toward the island: it lands here (#192), and its mascot smiles (#264).
     if (landed && !revealed) {
       document.body.classList.add("arrive");
-      window.setTimeout(() => document.body.classList.remove("arrive"), 800);
+      window.setTimeout(() => {
+        document.body.classList.remove("arrive");
+        // Landed: the first steps open now (#264).
+        if (stepsOwed) reveal();
+      }, 800);
       window.setTimeout(greet, 350);
-    }
-    // A new install: the island opens by itself, once, on Notices with the first steps (#264).
-    if (first) {
-      steps = true;
-      setPinned(true);
-      showTab("notices");
     }
     reveal();
   });
-  const opening = await api.openingShown().catch(() => false);
+  const { shown: opening, first } = await api.openingShown().catch(() => ({ shown: false, first: false }));
+  stepsOwed = first;
   if (!opening || openingDone) reveal();
   else window.setTimeout(reveal, 110_000);
   let githubChanged = false;
