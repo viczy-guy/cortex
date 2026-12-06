@@ -329,11 +329,3 @@
   .atl-mini,
   .atl-run .atl-node { animation: none; }
 }
-
-/* Beside the camera: chips sit on a row of their own under it. */
-.chip-row {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  padding-bottom: 8px;
-}

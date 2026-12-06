@@ -181,9 +181,7 @@ body {
   min-width: 0;
 }
 .side-body .panel { padding: 10px 10px 10px 0; }
-.side-body .chip-row { padding: 10px 10px 0 0; }
 .island[data-position="right"] .side-body .panel { padding: 10px 0 10px 10px; }
-.island[data-position="right"] .side-body .chip-row { padding: 10px 0 0 10px; }
 .side-row {
   display: flex;
   align-items: center;

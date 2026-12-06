@@ -46,6 +46,7 @@ import {
   type SessionView,
   type Snapshot,
   STATE_EVENT,
+  UPDATE_ASK_EVENT,
   UPDATES_EVENT,
   type UpdateStatus,
   type Watched,
@@ -75,8 +76,9 @@ import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as mo
 import { type Onboarding, type Steps, stepsDone } from "./steps/count";
 import { stepsBox } from "./steps/steps";
 import { isReview, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
-import { chatOf, doneNotice, failureText, pendingRecords, pendingRow, requestById, requestsView, reviewNotice, setRequestsView, unansweredNotice } from "./conversations/conversations";
-import { updateChip } from "./updates";
+import { chatOf, doneNotice, failureText, pendingRecords, pendingRow, requestById, requestsView, reviewNotice, runningChats, setRequestsView, unansweredNotice } from "./conversations/conversations";
+import { terminalState } from "./box/terminal";
+import { updatePill, updateQuestion } from "./updates/updates";
 import { fullOrder, keyedTab, openingView, placed, TAB_PANEL, tabDragging, tabEmpty, tabId, type TabInfo, tabStrip, type TabView } from "./tabs/tabs";
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
@@ -113,8 +115,10 @@ let hooksInstalled: boolean | null = null;
 let steps = false;
 /** A new install, told by Rust: the first steps open once the opening goes and somebody looks. */
 let stepsOwed = false;
-/** The first steps opened the island by themselves: closed, they let it go. */
-let pinnedBySteps = false;
+/** The island opened itself (the first steps, #264; the update's question asked from Settings, #265): once they close, it lets go. */
+let pinnedByItself = false;
+/** The question before updating over the island's conversations (#265), on top of Notices until answered or the island folds. */
+let updateAsk = false;
 /** All done: the box goes a moment after "All set". */
 let stepsTimer: number | undefined;
 const STEPS_DONE_MS = 2200;
@@ -628,7 +632,7 @@ function setPinned(on: boolean): void {
   pinned = on;
   // A click's keys go with the pin; the box, the fan or a field keep theirs.
   if (!on) {
-    pinnedBySteps = false;
+    pinnedByItself = false;
     holdKeys("click", false);
     armCard(null);
   }
@@ -1011,7 +1015,7 @@ function reveal(): void {
     stepsOwed = false;
     steps = true;
     setPinned(true);
-    pinnedBySteps = true;
+    pinnedByItself = true;
     showTab("notices");
   }
   if (revealed) return;
@@ -1041,6 +1045,8 @@ function render(): void {
     pinnedByBox = false;
     setPinned(false);
   }
+  // The conversations the update's question named all ended: nothing to ask anymore (#265).
+  if (updateAsk && runningChats().length === 0) updateAnswered();
   // A card waits on the user: it cannot wait for the opening screen.
   if (snapshot.approvals.length > 0) reveal();
   const pending = new Set(snapshot.approvals.map((a) => a.request_id));
@@ -1056,6 +1062,8 @@ function render(): void {
     // Opened again, the island works its tab out anew (#255), on its first card (#173).
     view = null;
     userOpen = false;
+    // The update's question was for that look (#265): the pill asks again.
+    updateAsk = false;
     lit = new Set();
     for (const key of reviewsSeen) arrived.delete(key);
     reviewsSeen.clear();
@@ -1250,19 +1258,12 @@ function render(): void {
     list.append(...panel);
   }
   if (standing()) {
-    // At a side the panel comes out of the spine (#189), the wide chips over
-    // it and out of its scroll; chips alone keep the island narrow, as on top.
+    // At a side the panel comes out of the spine (#189).
     const row = el("div", "side-open");
     row.append(spine());
-    const chips = updateChips();
-    if (chips.length > 0 || list) {
+    if (list) {
       const body = el("div", "side-body");
-      if (chips.length > 0) {
-        const top = el("div", "chip-row");
-        top.append(...chips);
-        body.append(onClick(top));
-      }
-      if (list) body.append(list);
+      body.append(list);
       row.append(body);
     }
     root.replaceChildren(row);
@@ -1431,7 +1432,7 @@ function pinByClick(): boolean {
   if (folded !== null || askOpen() || fanOpen()) return false;
   setPinned(true);
   // Yours now: the first steps closing no longer let it go (#264).
-  pinnedBySteps = false;
+  pinnedByItself = false;
   holdKeys("click", true);
   return true;
 }
@@ -1461,15 +1462,13 @@ function splitAtCamera(node: HTMLElement, left: Element[], right: Element[]): vo
   node.append(leftSide, rightSide);
 }
 
-/** Agent tags around the mascot, the most urgent first; the PR count; chips and the gear. */
+/** Agent tags around the mascot, the most urgent first; the PR count and the gear. */
 function bar(): HTMLElement {
   const node = el("div", "bar");
   const sessions = byUrgency(snapshot.sessions, toneOf);
-  const chips = updateChips();
-  // An update chip takes the room of two tags: the bar never outgrows the window.
   // Beside the camera the right side only has room for the counter, the PR
   // count and the gear: tags stay on the left, one when "1 of N" is there too.
-  const room = cutout ? (snapshot.approvals.length > 1 ? 1 : 2) : chips.length > 0 ? 2 : MAX_TAGS;
+  const room = cutout ? (snapshot.approvals.length > 1 ? 1 : 2) : MAX_TAGS;
   const tags = sessions.slice(0, room).map((session) => agentTag(session, toneOf(session), sessionLabel(session)));
   const center = el("span", "bar-center");
   center.append(mascotNode());
@@ -1485,18 +1484,11 @@ function bar(): HTMLElement {
 
   right.push(...prButton());
   if (atlantisRuns > 0) right.push(atlantisSign(atlantisRuns, openFirstRun));
-  // Beside the camera the chips get a row of their own below it.
-  if (!cutout) right.push(...chips);
   right.push(settingsButton());
   const firstTags = tags.slice(0, 2);
   if (cutout) splitAtCamera(node, [center, ...firstTags], right);
   else node.append(...firstTags, center, ...right);
-  if (!cutout || chips.length === 0) return onClick(node);
-  const wrap = el("div");
-  const below = el("div", "chip-row");
-  below.append(...chips);
-  wrap.append(node, below);
-  return onClick(wrap);
+  return onClick(node);
 }
 
 /**
@@ -1552,10 +1544,57 @@ function sessionLabel(session: SessionView): string {
   return session.current ?? fromRust(session.ticker.at(-1)?.label ?? stateLabel(session.state));
 }
 
-/** Never offered over a card: restarting would drop the agent's waiting request. */
-function updateChips(): HTMLElement[] {
-  if (snapshot.approvals.length > 0) return [];
-  return updateChip(updates, () => void installUpdate());
+/** A ready update's pill (#265), never offered over a card: restarting would drop the agent's waiting request. */
+function updatePills(): HTMLElement[] {
+  if (snapshot.approvals.length > 0 || updates?.state !== "ready") return [];
+  return [updatePill(updates, runningChats().length, updateClicked, () => void api.updatesWait(false).catch(() => { /* Still waiting: the × stays. */ }))];
+}
+
+/** The pill's click: over the island's own conversations it asks first, on your click; else the update screen. */
+function updateClicked(): void {
+  if (runningChats().length > 0) {
+    pinByClick();
+    updateAsk = true;
+    showTab("notices");
+    return;
+  }
+  void startUpdate(false);
+}
+
+/** Asked by Rust (#265): Settings' Update and restart, or a conversation that started as the pill was clicked. */
+function askBeforeUpdating(): void {
+  updateAsk = true;
+  if (!pinned) {
+    setPinned(true);
+    pinnedByItself = true;
+  }
+  showTab("notices");
+}
+
+function updateAnswered(): void {
+  updateAsk = false;
+  unpinOwn();
+}
+
+function updateQuestionBox(): HTMLElement {
+  const terminal = terminalState();
+  return updateQuestion(runningChats(), terminal === "on" || terminal === "starting", {
+    now: () => {
+      updateAnswered();
+      void startUpdate(true);
+      render();
+    },
+    whenDone: () => {
+      updateAnswered();
+      void api.updatesWait(true).catch(() => { /* No update is ready anymore: the pill went with it. */ });
+      render();
+    },
+  });
+}
+
+/** Opened by itself, the island lets go once what it opened for is closed: it folds once the pointer leaves. */
+function unpinOwn(): void {
+  if (pinnedByItself && !steps && !updateAsk) setPinned(false);
 }
 
 function settingsButton(): HTMLButtonElement {
@@ -1608,7 +1647,10 @@ function panelContent(tabs: Tabs): HTMLElement[] {
     // Drawn again: the strip's order is the new one, and what came meanwhile shows.
     dropped: render,
   });
-  return [...cardsInView(), strip, ...(shown.list && tabs.order.includes(shown.tab) ? [tabList(shown.tab, tabs)] : [])];
+  // A ready update's pill at the end of the tabs' row (#265).
+  const row = el("div", "tabs-row");
+  row.append(strip, ...updatePills());
+  return [...cardsInView(), row, ...(shown.list && tabs.order.includes(shown.tab) ? [tabList(shown.tab, tabs)] : [])];
 }
 
 /** What each tab holds now, and the tabs there (#255): worked out once per drawing. */
@@ -1638,7 +1680,7 @@ function tabsNow(): Tabs {
   const mineCount = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
   const fresh = reviews.rows.filter((row) => row.fresh).map((): Tone => "blue");
   const info = new Map<IslandTab, TabInfo>([
-    ["notices", { count: notices.length + Number(steps), tone: topTone(notices.map((n) => n.tone)) }],
+    ["notices", { count: notices.length + Number(steps) + Number(updateAsk), tone: topTone(notices.map((n) => n.tone)) }],
     ["agents", { count: snapshot.sessions.length, tone: topTone(snapshot.sessions.map(toneOf)) }],
     ["prs", { count: reviews.rows.length + reviews.more + mineCount, tone: topTone([...fresh, ...mine.map(ownTone)]) }],
     ["atlantis", { count: cards.length, tone: topTone(cards.map((w) => planTone(w.pull.plan))) }],
@@ -1669,7 +1711,7 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   switch (tab) {
     case "notices": {
       const boxes = tabs.notices.length > 0 ? [noticeBoxes(tabs.notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render, writer: atlantisWriter }, lit)] : [];
-      return steps ? [firstSteps(), ...boxes] : boxes;
+      return [...(updateAsk ? [updateQuestionBox()] : []), ...(steps ? [firstSteps()] : []), ...boxes];
     }
     case "prs":
       for (const row of tabs.reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
@@ -1922,8 +1964,7 @@ function closeSteps(): void {
   stepsTimer = undefined;
   steps = false;
   onboarding = { phase: "closed" };
-  // Opened by itself, it lets go: it folds once the pointer leaves.
-  if (pinnedBySteps) setPinned(false);
+  unpinOwn();
   render();
 }
 
@@ -1981,11 +2022,11 @@ async function answerUpdates(enabled: boolean): Promise<void> {
   render();
 }
 
-async function installUpdate(): Promise<void> {
+async function startUpdate(now: boolean): Promise<void> {
   try {
-    await api.updatesStart();
+    await api.updatesStart(now);
   } catch {
-    // Only refused over a card, and the chip is not offered then.
+    // Only refused over a card, and the pill is not offered then.
   }
 }
 
@@ -2063,6 +2104,8 @@ async function start(): Promise<void> {
     setPhotos(event.payload);
     render();
   });
+  // Settings' Update and restart over the island's conversations: the island asks (#265).
+  await listen(UPDATE_ASK_EVENT, askBeforeUpdating);
   let updatesChanged = false;
   await listen<UpdateStatus>(UPDATES_EVENT, (event) => {
     updatesChanged = true;

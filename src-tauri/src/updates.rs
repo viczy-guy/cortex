@@ -1,6 +1,6 @@
 //! Opt-in, signed self-update (ADR 0004). All of it runs here in Rust: the
 //! web views get no updater permission, only these commands.
-use crate::{prefs, state::AppState};
+use crate::{prefs, requests::RequestsState, state::AppState};
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -12,6 +12,11 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
 pub const UPDATES_EVENT: &str = "cortex://updates";
+/// Updating now would stop the island's conversations: the island asks
+/// first, whichever window was clicked (#265).
+pub const UPDATE_ASK_EVENT: &str = "cortex://update-ask";
+/// While it waits for them, how often it looks whether they ended.
+const WAIT_EVERY: Duration = Duration::from_secs(1);
 // shortcut: every minute while the maintainer tests releases (24/11/2026);
 // back to 6 hours when the testing phase ends (#158).
 const CHECK_EVERY: Duration = Duration::from_secs(60);
@@ -38,6 +43,9 @@ pub struct UpdateStatus {
     /// The new version, while it downloads and once it is ready.
     pub version: Option<String>,
     pub message: Option<String>,
+    /// "When they finish" (#265): the update starts by itself once the
+    /// island's conversations end; its × gives up.
+    pub waiting: bool,
 }
 
 struct Inner {
@@ -51,6 +59,8 @@ struct Inner {
     armed: bool,
     /// An install runs: nothing checks, installs or restarts meanwhile.
     installing: bool,
+    /// Bumped by every "When they finish" and its ×: one wait looks at a time.
+    wait_turn: u64,
 }
 
 impl Inner {
@@ -97,11 +107,13 @@ impl UpdateState {
                     state,
                     version: None,
                     message: None,
+                    waiting: false,
                 },
                 ready: None,
                 revision: 0,
                 armed: false,
                 installing: false,
+                wait_turn: 0,
             }),
             wake: Notify::new(),
         }
@@ -147,6 +159,7 @@ pub fn updates_set_enabled(
     inner.armed = false;
     let status = &mut inner.status;
     status.enabled = Some(enabled);
+    status.waiting = false;
     if status.state != "unsupported" {
         status.state = if enabled { "idle" } else { "off" };
         status.version = None;
@@ -166,16 +179,28 @@ fn no_cards(board: &AppState) -> Result<(), String> {
     }
 }
 
-/// The user clicked **Update and restart**: show the update screen, which
-/// then installs (#127). Async: a window made in a sync command deadlocks
-/// on Windows.
+/// The user clicked **Update and restart** (or the island's "↑ 0.12.1"):
+/// show the update screen, which then installs (#127). With the island's
+/// conversations running, the island asks first (#265); `now` is its
+/// "Update now". Async: a window made in a sync command deadlocks on Windows.
 #[tauri::command]
 pub async fn updates_start(
     app: AppHandle,
+    now: bool,
     state: State<'_, UpdateState>,
     board: State<'_, AppState>,
+    requests: State<'_, RequestsState>,
 ) -> Result<(), String> {
     no_cards(&board)?;
+    if !now && requests.busy() {
+        app.emit_to("island", UPDATE_ASK_EVENT, ())
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    start(&app, &state)
+}
+
+fn start(app: &AppHandle, state: &UpdateState) -> Result<(), String> {
     {
         let mut inner = state.lock();
         // Its screen is up already.
@@ -186,8 +211,65 @@ pub async fn updates_start(
             return Err("No update is ready.".into());
         }
         inner.armed = true;
+        // Started: nothing waits for the conversations anymore.
+        if inner.status.waiting {
+            inner.status.waiting = false;
+            inner.wait_turn += 1;
+            inner.emit(app);
+        }
     }
-    crate::windows::open_splash(&app, Some("mode=updating"))
+    crate::windows::open_splash(app, Some("mode=updating"))
+}
+
+/// "When they finish" (`on`), or its × (#265). The wait ends with the
+/// update: once no conversation of the island runs or waits and no card
+/// waits, the update screen opens by itself; it never takes the keyboard.
+#[tauri::command]
+pub fn updates_wait(app: AppHandle, on: bool, state: State<'_, UpdateState>) -> Result<(), String> {
+    let turn = {
+        let mut inner = state.lock();
+        if on && inner.ready.is_none() {
+            return Err("No update is ready.".into());
+        }
+        if inner.status.waiting == on {
+            return Ok(());
+        }
+        inner.status.waiting = on;
+        inner.wait_turn += 1;
+        inner.emit(&app);
+        inner.wait_turn
+    };
+    if on {
+        tauri::async_runtime::spawn(wait_for_conversations(app, turn));
+    }
+    Ok(())
+}
+
+async fn wait_for_conversations(app: AppHandle, turn: u64) {
+    loop {
+        tokio::time::sleep(WAIT_EVERY).await;
+        let state = app.state::<UpdateState>();
+        {
+            let mut inner = state.lock();
+            if inner.wait_turn != turn || !inner.status.waiting {
+                return;
+            }
+            // The update it waited for went (turned off, say): another one
+            // waits for its own click.
+            if inner.ready.is_none() {
+                inner.status.waiting = false;
+                inner.emit(&app);
+                return;
+            }
+        }
+        if app.state::<RequestsState>().busy() || no_cards(&app.state::<AppState>()).is_err() {
+            continue;
+        }
+        if let Err(err) = start(&app, &state) {
+            eprintln!("cortex: update after the conversations: {err}");
+        }
+        return;
+    }
 }
 
 /// Install the downloaded update and restart; called by the update screen.

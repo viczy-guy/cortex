@@ -47,7 +47,8 @@ export function generalPage(page: HTMLElement): void {
   const updatesSwitch = switchRow(t("updates.switch"), t("updates.note"), (on) => void apply(() => api.updatesSetEnabled(on), updatesError, draw));
   const version = row("");
   const versionBadge = badge("");
-  const restart = button("btn-primary", t("updates.restart"), () => void apply(api.updatesStart, updatesError, draw));
+  // Over the island's conversations, the island asks first (#265).
+  const restart = button("btn-primary", t("updates.restart"), () => void apply(() => api.updatesStart(), updatesError, draw));
   version.root.append(versionBadge, restart);
   const updates = section(t("block.updates"));
   updates.append(group(updatesSwitch.root, version.root, updatesError));

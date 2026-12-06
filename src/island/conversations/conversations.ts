@@ -9,6 +9,7 @@ import { t } from "../../shared/i18n";
 import type { RequestChat, RequestRecord, RequestsView } from "../../shared/ipc";
 import { shortFolder } from "../box/ask";
 import type { ViewNotice } from "../notices/notices";
+import type { Run } from "../updates/updates";
 import { agentIcon, agentName } from "../notch";
 
 let view: RequestsView | null = null;
@@ -32,6 +33,20 @@ export const chatRecords = (chat: RequestChat): RequestRecord[] =>
 /** The island's new conversations with none yet (#263): waiting their turn (3 run at once) or starting; newest first. A reply has its conversation already. */
 export const pendingRecords = (): RequestRecord[] =>
   (view?.records ?? []).filter((r) => !r.session && !r.chat && (r.state === "waiting" || r.state === "running")).sort((a, b) => b.started_ms - a.started_ms);
+
+/** The island's conversations a restart would stop (#265): running or waiting their turn, one row per conversation, newest first. */
+export function runningChats(): Run[] {
+  const seen = new Set<string>();
+  const runs: Run[] = [];
+  for (const record of [...(view?.records ?? [])].sort((a, b) => b.started_ms - a.started_ms)) {
+    if (record.state !== "waiting" && record.state !== "running") continue;
+    const key = record.chat ?? record.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    runs.push({ agent: record.agent, name: chatOf(key)?.name ?? firstLine(record.prompt, 80), folder: record.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? record.folder, started_ms: record.started_ms });
+  }
+  return runs;
+}
 
 /** Its row at the top of Now and All until its conversation is listed (#263): who, where, what it does, your message; Stop. */
 export function pendingRow(record: RequestRecord, stop: (id: string) => void): HTMLElement {

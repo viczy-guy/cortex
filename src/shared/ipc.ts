@@ -392,9 +392,13 @@ export interface UpdateStatus {
   /** The new version, while it downloads and once it is ready. */
   version: string | null;
   message: string | null;
+  /** "When they finish" (#265): it starts by itself once the island's conversations end. */
+  waiting: boolean;
 }
 
 export const UPDATES_EVENT = "cortex://updates";
+/** Updating now would stop the island's conversations: the island asks first (#265). */
+export const UPDATE_ASK_EVENT = "cortex://update-ask";
 export const OPENING_CLOSED_EVENT = "cortex://opening-closed";
 /** Nobody is looking (`true`: locked, idle ten minutes, asleep) or somebody is back (#157). */
 export const AWAY_EVENT = "cortex://away";
@@ -527,8 +531,10 @@ export type SuggestionKind = "idea" | "broken" | "other";
 export const api = {
   updatesStatus: () => invoke<UpdateStatus>("updates_status"),
   updatesSetEnabled: (enabled: boolean) => invoke<void>("updates_set_enabled", { enabled }),
-  /** Shows the update screen, which then installs. */
-  updatesStart: () => invoke<void>("updates_start"),
+  /** Shows the update screen, which then installs; with the island's conversations running, the island asks first, unless `now` (#265). */
+  updatesStart: (now = false) => invoke<void>("updates_start", { now }),
+  /** "When they finish", or its × (#265). */
+  updatesWait: (on: boolean) => invoke<void>("updates_wait", { on }),
   /** The update screen only: install and restart; rejects with why it failed. */
   updatesInstall: () => invoke<void>("updates_install"),
   githubStatus: () => invoke<GithubStatus>("github_status"),

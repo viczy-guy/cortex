@@ -45,8 +45,7 @@ are doing.
 - At top center on a MacBook display with a camera cutout, the top row matches
   the cutout height and leaves its center, the camera's width, empty: the
   mascot and at most two agent tags on the left; the counter of the others,
-  the pull request count and the gear on the right; the update chip on a row
-  under the camera; cards below.
+  the pull request count and the gear on the right; cards below.
 - States: `folded` (no card waiting — **0% CPU**, no timers, no animation
   frames) → `bar` (on hover) → `expanded` (session detail, approval/question
   cards) on click, or by itself when a card needs the user.
@@ -72,8 +71,8 @@ are doing.
   (whose name is then written in the rows of the cards waiting). The makers'
   logos are their trademarks and are never shown as they are; the agent's
   name is the tag's label, for a pointer and a screen reader. The
-  rest is a counter ("+2"). Then the pull request count, the update chip and
-  the gear to Settings.
+  rest is a counter ("+2"). Then the pull request count and the gear to
+  Settings.
 - One color per meaning, on the mascot and the island's border at once: gray
   while agents work, **amber** while one waits for the user, **green** when
   one finished, **red** when one failed. With GitHub on (#131), **blue** when
@@ -381,8 +380,8 @@ launches do not show it, and Settings does not open by itself.
 
 The same window shows the updates (#127):
 
-- **Updating…**: a click on **Update and restart** (island or Settings)
-  opens it with the mascot, a moving bar (the package is already downloaded
+- **Updating…**: a click on the island's **↑ 0.3.2** or Settings' **Update
+  and restart** (see "Updates") opens it with the mascot, a moving bar (the package is already downloaded
   and checked: there is no percentage to show) and "0.3.1 → 0.3.2". The
   install starts after about a second, so the screen is seen.
 - **After an update** the new copy shows the short opening at its first
@@ -1196,10 +1195,28 @@ the minisign public key compiled into the app; the signature must also name the
 announced version, so a tampered manifest cannot downgrade to an older signed
 build. A package that fails verification is discarded and reported in Settings.
 
-A verified update waits for a click on **Update and restart**, in Settings or as
-a chip in the island bar, which opens the update screen (see "Opening
-screen"). Cortex never restarts on its own, and the chip is not offered (and
-both commands refuse) while an approval card is waiting. On Linux,
+A verified update waits for a click, which opens the update screen (see
+"Opening screen"): **Update and restart** in Settings → General, or on the
+open island a small **↑ 0.3.2** at the end of the tabs' row (#265). The
+pill is not a notice: no sound, no number on the mascot, nothing on the
+folded island. Cortex never restarts on its own, and the pill is not offered
+(and both commands refuse) while an approval card is waiting.
+
+A restart stops the conversations started from the island and its Terminal,
+which run inside Cortex; the ones in VS Code and in a terminal go on. So
+while one of the island's conversations runs or waits its turn, the click
+(on the island or in Settings) first opens the island on Notices with a
+question: "Updating now stops 2 island conversations", the list (agent, name,
+folder, since when), a word that the island's Terminal closes too when it is
+open, **Update now** and **When they finish** (the default). Asked from
+Settings, the island opens by itself, held open as for the first steps, and
+lets go once answered. With **When they finish**, the pill reads "Updates
+when they finish ×": once no conversation of the island runs or waits and no
+card waits, Rust opens the update screen by itself (it takes no keyboard);
+the × gives up. The question goes when the island folds, or when the
+conversations it named have all ended; the pill asks again.
+
+On Linux,
 only the AppImage updates itself; `.deb` and `.rpm` installs show the setting as
 unavailable and update through the package manager.
 

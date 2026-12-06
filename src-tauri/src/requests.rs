@@ -179,6 +179,13 @@ impl RequestsState {
         self.inner.lock().expect("requests poisoned")
     }
 
+    /// A conversation of the island runs or waits its turn: a restart would
+    /// stop it (#265).
+    pub fn busy(&self) -> bool {
+        let inner = self.lock();
+        !inner.running.is_empty() || !inner.queue.is_empty()
+    }
+
     /// The agents' own ids of the conversations asked from the island (#262).
     pub fn own_sessions(&self) -> HashSet<String> {
         self.lock()
