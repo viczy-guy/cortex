@@ -50,7 +50,7 @@ nova no lugar da [ADR 0002](../adr/0002-no-server.md).
 | A4b | [v0.12.0](https://github.com/viczy-guy/cortex/milestone/27) | Ferlo novo: abas que ficam no lugar, uma caixa por tipo de aviso e avisos em fila; todas as conversas com o histórico; o GitHub e o Atlantis pela ilha; o mascote com volume, os sons e os Ajustes novos; a abertura em 3D e a atualização como uma viagem à noite | Entregue na v0.12.0 |
 | A5 | [v0.13.0](https://github.com/viczy-guy/cortex/milestone/9) | Mais agentes: Codex CLI e Gemini CLI, agente que chama outro, regras por agente e por pasta, card vermelho | Um agente que não é o Claude Code pede aprovação pela ilha |
 | A6 | [v0.12.0](https://github.com/viczy-guy/cortex/milestone/10) | Agir nos PRs: aviso de pedido de revisão, aprovar ou pedir mudanças, responder, comentar o plan e o apply do Atlantis (#163); a análise do agente foi para as ideias (#266) | Entregue na v0.12.0 |
-| A7 | [v0.15.0](https://github.com/viczy-guy/cortex/milestone/11) | Seus agentes: receita com IA, pasta, instruções, ferramentas e fontes | Cria-se um agente com receita própria e ele é chamado pela ilha |
+| A7 | [v0.14.0](https://github.com/viczy-guy/cortex/milestone/11) | Seus agentes: receita com IA, pasta, instruções, ferramentas e fontes | Cria-se um agente com receita própria e ele é chamado pela ilha |
 | A8 | [v1.0](https://github.com/viczy-guy/cortex/milestone/2) | App conectado: conta opcional, avisos e aprovações de agentes do servidor, Windows e Linux testados por gente | Encontra a fase P3 |
 
 ### Trilha da plataforma

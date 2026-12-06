@@ -75,7 +75,7 @@ picture, with drawings, is in [docs/visao](visao/README.md) (in Portuguese).
       changes and reply from the island, with your own GitHub account, and
       comment an Atlantis plan, or an apply after confirming the exact command
       (#91, #261, #163). The agent's analysis in the card went to Ideas.
-- [ ] **A7 · v0.15.0 — Your agents.** A recipe per agent: model, folder,
+- [ ] **A7 · v0.14.0 — Your agents.** A recipe per agent: model, folder,
       instructions, tools and knowledge sources.
 - [ ] **A8 · v1.0 — Connected app.** An optional account; notices and approvals
       for agents that run on a server; Windows and Linux installers tried on
