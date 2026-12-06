@@ -2082,7 +2082,8 @@ async function start(): Promise<void> {
   let openingDone = false;
   await listen<boolean>(OPENING_CLOSED_EVENT, ({ payload: landed }) => {
     openingDone = true;
-    // The opening's scene shrank toward the island: it lands here (#192), and its mascot smiles (#264).
+    // The opening's own way out ran (the assembly shrank toward the island, or the arrival's car
+    // drove off, #265): it lands here (#192), and its mascot smiles (#264).
     if (landed && !revealed) {
       document.body.classList.add("arrive");
       window.setTimeout(() => {
@@ -2121,7 +2122,9 @@ async function start(): Promise<void> {
   await listen<IslandTab>(ISLAND_SHOW_EVENT, ({ payload }) => {
     if (!ISLAND_TABS.includes(payload)) return;
     setPinned(true);
-    showTab(payload);
+    // The user's now: the update question or the first steps closing no longer let it go.
+    pinnedByItself = false;
+    pickTab(payload);
   });
   let updatesChanged = false;
   await listen<UpdateStatus>(UPDATES_EVENT, (event) => {

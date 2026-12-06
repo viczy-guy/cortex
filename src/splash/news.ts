@@ -23,13 +23,15 @@ import skillsPage from "./news/v0.11.4-skills.jpg";
 import applied from "./news/v0.11.6-apply.jpg";
 
 type Text = Record<Language, string>;
+/** The island's tabs always there: PRs needs GitHub, and Atlantis a pull request it ran on since Ferlo started. */
+type AlwaysTab = Extract<IslandTab, "notices" | "agents">;
 
 export interface Release {
   version: string;
   /** The release day, as `YYYY-MM-DD`. */
   date: string;
   /** What there is to see, one to four; `where` it is, a page of Settings or a tab of the island ("See where it is ›", #265). */
-  items: { title: Text; text: Text; image?: string; where?: { settings: SettingsPage } | { island: IslandTab } }[];
+  items: { title: Text; text: Text; image?: string; where?: { settings: SettingsPage } | { island: AlwaysTab } }[];
   fixes: Text[];
 }
 
@@ -41,7 +43,6 @@ export const RELEASES: Release[] = [
       {
         image: applied,
         title: { en: "What an apply did, in three numbers", pt: "O que o apply fez, em três números" },
-        where: { island: "atlantis" },
         text: {
           en: "When an Atlantis apply ends, its card says what Terraform did: added, changed and destroyed, added up from every \"Apply complete!\" line Terraform writes in the apply's comments. When the comments read miss a project, it shows the plan's numbers, marked By the plan. The Applied notice says the three too.",
           pt: "Quando um apply do Atlantis termina, o cartão diz o que o Terraform fez: criados, mudados e destruídos, somados de cada linha \"Apply complete!\" que o Terraform escreve nos comentários do apply. Quando falta algum projeto nos comentários lidos, ele mostra os números do plan, marcados Pelo plan. O aviso Aplicado diz os três também.",

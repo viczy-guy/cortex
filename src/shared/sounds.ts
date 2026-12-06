@@ -32,7 +32,7 @@ const twin = ([frequency, at, duration, waveform, volume, attack]: Note): Note[]
 const RING = 1.4;
 const ARRIVAL = 4.9;
 const BUBBLE = 6.5;
-/** When the mascot springs out of the parcel, after an update. */
+/** When the parcel opens on the car's roof, after an update (#265; `.arrival.play .lid` in road.css). */
 const PARCEL = 1.35;
 /** "Aurora" (#192): a low, warm bed that swells as the tools turn (#264), and one long open chord when the mascot arrives. */
 const AURORA: Note[] = [
@@ -57,7 +57,7 @@ interface Figure {
 const SCREENS: Record<Exclude<SoundKind, Tone | Effect>, Figure> = {
   // The opening screen (#192), in its own window: nothing else plays there.
   opening: { rank: 0, cutoff: 2400, notes: AURORA },
-  // After an update there is no assembly: only the chord, when the mascot springs out.
+  // After an update there is no assembly: only the chord, when the parcel opens.
   arrival: { rank: 0, cutoff: 2400, notes: AURORA.filter(([, at]) => at >= ARRIVAL).map(([f, at, ...rest]): Note => [f, at - ARRIVAL + PARCEL, ...rest]) },
   // "Time to work!": the screen goes.
   done: { rank: 0, notes: [[146.83, 0, 0.5, "triangle", 0.3], [220, 0, 0.7, "sine", 0.14]] },

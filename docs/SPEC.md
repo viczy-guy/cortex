@@ -418,8 +418,11 @@ The same window shows the updates (#127):
   novelty (picture, title, one sentence), the fixes
   folded, and each version skipped before it in a folded section of its own,
   the last 5 at most. A card can end in **See where it is ›**: it opens the
-  Settings page or the island's tab where the novelty lives (the tab as a
-  click on it would, without the keyboard) and closes the list. It stays until **Let's get to work** or the X: no
+  Settings page or the island's tab where the novelty lives (Notices or
+  Agents, the tabs always there), and the list goes. The island opens on
+  that tab as a click on it would, but without taking the keyboard: on
+  Windows and Linux it stays until a click in it, as with the first steps.
+  The list stays until **Let's get to work** or the X: no
   timer, no click elsewhere, and it never takes the keyboard. The island
   appears as it grows, so cards keep coming. Settings → About → **What's
   new** opens the same list (unless an

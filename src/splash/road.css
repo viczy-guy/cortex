@@ -178,7 +178,8 @@
 @keyframes road-spin { to { transform: rotate(360deg); } }
 @keyframes road-hazard { 50% { opacity: 0.15; } }
 @keyframes road-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
-@keyframes road-up { from { opacity: 0; transform: translateY(8px); } }
+/* Its own end: the arrival's light and buttons stand at 0 until they rise. */
+@keyframes road-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* ---- At dawn, after the update (#265) -------------------------------------
    The new version comes back on the same road as the sun comes up: the car
@@ -252,7 +253,8 @@
   .arrival.play .wheel { animation: road-spin 0.42s linear 3; }
   .arrival.play .lid { animation: road-lid 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) 1.35s both; }
   .arrival.play .light { animation: road-up 0.4s ease-out 1.4s both; }
-  .arrival.play .glint { animation: road-glint 0.7s ease-out 1.4s both; }
+  /* `forwards`: before the parcel opens there are no sparks. */
+  .arrival.play .glint { animation: road-glint 0.7s ease-out 1.4s forwards; }
   .arrival.play .stamp { animation: road-pop 0.35s cubic-bezier(0.2, 1.5, 0.4, 1) 1.5s both; }
   .arrival.play .say { animation: road-pop 0.35s cubic-bezier(0.2, 1.5, 0.4, 1) 2.6s both; }
   .arrival.play .acts { animation: road-up 0.3s ease-out 2.8s both; }

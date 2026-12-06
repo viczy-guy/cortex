@@ -58,8 +58,12 @@ async function news(root: HTMLElement, releases: Release[]): Promise<void> {
     api.splashDone().catch(() => { /* Rust closes the splash if IPC fails. */ });
   };
   const goTo = (where: NonNullable<Release["items"][number]["where"]>): void => {
+    // Once: a second click would open it again and close the window twice.
+    root.inert = true;
     const opened = "settings" in where ? api.openSettings(where.settings) : api.islandShow(where.island);
-    opened.then(done).catch(() => { /* It stays; the X still closes it. */ });
+    opened.then(done).catch(() => {
+      root.inert = false; // It stays, and can be tried again.
+    });
   };
   const [latest, ...older] = releases;
   const head = el("header", "news-head");

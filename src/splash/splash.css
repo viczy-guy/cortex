@@ -49,6 +49,8 @@ body {
 }
 
 .news-head .m-host { flex: none; }
+/* At rest in the brand's color or the text's, as in the opening and in Settings. */
+.news-head .m3d { color: var(--mascot-rest, var(--text)); }
 .news-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .news-title b { font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.015em; }
 .news-title small, .news-version small { color: var(--text-3); font-size: var(--text-sm); font-weight: 400; }

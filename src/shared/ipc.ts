@@ -638,7 +638,7 @@ export const api = {
   islandGazeOrigin: (x: number, y: number) => invoke<void>("island_gaze_origin", { x, y }),
   autostartStatus: () => invoke<AutostartStatus>("autostart_status"),
   autostartSet: (enabled: boolean) => invoke<AutostartStatus>("autostart_set", { enabled }),
-  /** `landed`: the opening shrank toward the island, which then lands (#192). */
+  /** `landed`: the opening's own way out ran (the assembly shrank, the arrival's car drove off), and the island lands (#192, #265). */
   splashDone: (landed = false) => invoke<void>("splash_done", { landed }),
   /** The opening drew and waits for a click (#192). */
   splashWaits: () => invoke<void>("splash_waits"),

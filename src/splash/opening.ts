@@ -281,10 +281,12 @@ function arrival(root: HTMLElement, mascot: Mascot | null, text: string, acts: H
   });
   const drawn = [el("div", "light"), ...glints, el("div", "stamp", t("opening.new"))];
   for (const node of drawn) node.setAttribute("aria-hidden", "true");
-  scene.root.append(...drawn, el("div", "say", text), acts);
-  // The road is a drawing; the balloon and the buttons are in the windows' look.
+  const say = el("div", "say", text);
+  // The road is a drawing, its driver too; the balloon and the buttons are in the windows' look.
+  say.dataset.scheme = "system";
+  acts.dataset.scheme = "system";
+  scene.root.append(...drawn, say, acts);
   root.className = "arrival";
-  root.dataset.scheme = "system";
   root.replaceChildren(scene.root);
   let smiling: number | undefined;
   return {

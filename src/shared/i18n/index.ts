@@ -90,6 +90,8 @@ const FROM_RUST: Record<string, string> = {
   "Unknown switch.": "Chave desconhecida.",
   "Unknown layout.": "Disposição desconhecida.",
   "Unknown place.": "Lugar desconhecido.",
+  "Unknown tab.": "Aba desconhecida.",
+  "No island.": "A ilha não está aberta.",
   "Too dark to show on the island.": "Escura demais para aparecer na ilha.",
   "Unknown language.": "Idioma desconhecido.",
   "Answer the waiting cards first.": "Responda antes os cartões que estão esperando.",
