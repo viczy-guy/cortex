@@ -197,54 +197,11 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
     })
 }
 
-/// The Recycle Bin. One too big for it is deleted for good only if you say
-/// so in the system's own question.
+/// The Recycle Bin: an item it would not take stays where it is.
 #[cfg(windows)]
-fn move_to_trash(path: &Path) -> Result<(), String> {
-    use std::ffi::c_void;
-    use std::os::windows::ffi::OsStrExt;
-    // SHFILEOPSTRUCTW, as shellapi.h lays it out (packed on 32-bit Windows).
-    #[cfg_attr(target_arch = "x86", repr(C, packed(1)))]
-    #[cfg_attr(not(target_arch = "x86"), repr(C))]
-    struct FileOp {
-        hwnd: *mut c_void,
-        func: u32,
-        from: *const u16,
-        to: *const u16,
-        flags: u16,
-        aborted: i32,
-        mappings: *mut c_void,
-        title: *const u16,
-    }
-    #[link(name = "shell32")]
-    extern "system" {
-        fn SHFileOperationW(op: *mut FileOp) -> i32;
-    }
-    const FO_DELETE: u32 = 3;
-    // Silent, no confirmation, to the Recycle Bin (ALLOWUNDO), no error
-    // dialog, but asking before deleting for good (WANTNUKEWARNING).
-    const FLAGS: u16 = 0x0004 | 0x0010 | 0x0040 | 0x0400 | 0x4000;
-    // A list of paths, each ended by a NUL and the list by another.
-    let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
-    let mut op = FileOp {
-        hwnd: std::ptr::null_mut(),
-        func: FO_DELETE,
-        from: from.as_ptr(),
-        to: std::ptr::null(),
-        flags: FLAGS,
-        aborted: 0,
-        mappings: std::ptr::null_mut(),
-        title: std::ptr::null(),
-    };
-    // SAFETY: a documented Win32 call; `op` is laid out as it expects and
-    // `from`, a double-NUL-ended list, outlives the call.
-    let code = unsafe { SHFileOperationW(&mut op) };
-    let aborted = op.aborted;
-    if code != 0 || aborted != 0 {
-        return Err(format!("SHFileOperationW: {code}"));
-    }
-    Ok(())
-}
+mod recycle_bin;
+#[cfg(windows)]
+use recycle_bin::move_to_trash;
 
 /// The desktop's Trash, through GLib's `gio`, which never deletes.
 #[cfg(all(unix, not(target_os = "macos")))]

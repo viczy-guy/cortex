@@ -65,6 +65,11 @@ jobs:
       - name: Rust — tests
         run: cargo test --workspace
 
+      # Left out of a local run: they use the machine's own Recycle Bin and C$ share.
+      - name: Rust — the Recycle Bin (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test -p cortex-app --lib recycle_bin -- --ignored
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest

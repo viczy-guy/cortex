@@ -632,8 +632,10 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   still (not a link), and stopped: not at work in Ferlo, nor written to in
   the last minute (an agent at work with no hook). It goes to the system's
   Trash, never deleted: Finder's on macOS (with Put Back), the Recycle Bin
-  on Windows (one too big for it is deleted for good only if you say so in
-  Windows' own question), the desktop's on Linux through `gio trash`. With a
+  on Windows (one it would not take, on a drive without one, too big for
+  it or with the bin set to delete at once, stays where it is, refused
+  before Windows deletes anything), the desktop's on Linux through `gio
+  trash`. With a
   Claude Code conversation goes its `<id>` folder beside the file (its
   helpers' conversations, the outputs it kept aside).
 
