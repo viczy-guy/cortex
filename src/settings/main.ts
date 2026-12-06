@@ -211,7 +211,7 @@ function showSuggestion(): void {
 function showProblem(): void {
   showSuggestion();
   api.updatesFailure().then((failure) => {
-    if (failure) draftSuggestion("broken", t("suggest.updateFailed", failure.from, failure.to ?? "?", fromRust(failure.message)));
+    if (failure) draftSuggestion("broken", t("suggest.updateFailed", failure.from, failure.to, fromRust(failure.message)));
   }).catch(() => { /* An empty suggestion, then. */ });
 }
 const at = new URLSearchParams(window.location.search).get("at");

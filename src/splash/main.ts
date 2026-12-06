@@ -2,7 +2,7 @@ import { getVersion } from "@tauri-apps/api/app";
 
 import { button, copy, el } from "../shared/dom";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
-import { api, releaseNotesUrl, UPDATE_CARDS, UPDATE_STARTED } from "../shared/ipc";
+import { api, releaseNotesUrl, UPDATE_CARDS, UPDATE_GONE, UPDATE_STARTED } from "../shared/ipc";
 import { applyLook } from "../shared/look";
 import { mascotSvg } from "../shared/mascots";
 import { playSound, setSoundPrefs } from "../shared/sounds";
@@ -172,9 +172,9 @@ function updating(root: HTMLElement): void {
       await api.updatesInstall();
     } catch (error) {
       // A package dropped from the disk is downloaded again and offered again
-      // on the island: nothing to retry from here.
-      const status = await api.updatesStatus().catch(() => null);
-      failed(String(error), status?.state === "ready");
+      // on the island: nothing to retry from here. Unread, a retry is harmless.
+      const ready = await api.updatesStatus().then((status) => status.state === "ready", () => true);
+      failed(String(error), ready);
       return;
     }
     // Installed: Rust restarts once the car is gone (`CAR_LEAVES`).
@@ -183,8 +183,8 @@ function updating(root: HTMLElement): void {
   }
 
   function failed(error: string, retry: boolean): void {
-    // A refusal (something started, a card waits): nothing broke, nothing to report.
-    const refused = error === UPDATE_STARTED ? t("splash.started") : error === UPDATE_CARDS ? t("splash.cards") : null;
+    // A refusal (something started, a card waits, the package went): nothing broke, nothing to report.
+    const refused = [UPDATE_STARTED, UPDATE_CARDS, UPDATE_GONE].includes(error);
     scene.stop(!retry);
     panel = el("div", "panel");
     panel.dataset.scheme = "system";
@@ -192,7 +192,7 @@ function updating(root: HTMLElement): void {
     panel.setAttribute("aria-label", t("splash.oops"));
     const head = el("div", "phead");
     head.append(el("span", "uicon", "!"), el("b", undefined, t("splash.oops")));
-    const said = refused ?? (retry ? t("splash.stopped") : `${t("splash.lost")} ${t("splash.again")}`);
+    const said = error === UPDATE_STARTED ? t("splash.started") : error === UPDATE_CARDS ? t("splash.cards") : retry ? t("splash.stopped") : `${t("splash.lost")} ${t("splash.again")}`;
     const row = el("div", "prow");
     const go = button("", t("splash.continue"), () => {
       api.splashDone().catch(() => { /* Rust closes the splash if IPC fails. */ });
@@ -200,9 +200,10 @@ function updating(root: HTMLElement): void {
     const again = retry ? button("btn-primary", t("splash.retry"), () => void install()) : null;
     row.append(go, ...(again ? [again] : []));
     panel.append(head, el("p", undefined, said), row);
-    if (refused === null) {
+    if (!refused) {
+      // This screen stays on top: Settings shows once it goes, as with "Continue".
       row.append(el("span", "sp"), button("link", t("splash.report"), () => {
-        api.openSettings("problem").catch(() => { /* Settings is a nicety here. */ });
+        api.openSettings("problem").then(() => api.splashDone()).catch(() => { /* It stays; "Continue" still goes. */ });
       }));
       const text = [fromRust(error), versions.textContent].filter(Boolean).join("\n");
       const details = el("details", "udet");

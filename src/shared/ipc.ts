@@ -399,16 +399,17 @@ export interface UpdateStatus {
 /** The last install that failed (#265): what "Report the problem" writes in the suggestion. */
 export interface UpdateFailure {
   from: string;
-  to: string | null;
+  to: string;
   message: string;
 }
 
 export const UPDATES_EVENT = "cortex://updates";
 /** Updating now would stop the island's conversations: the island asks first (#265). */
 export const UPDATE_ASK_EVENT = "cortex://update-ask";
-/** The install's refusals (`updates::STARTED`, `updates::CARDS`): something of the island's started while the update screen showed, or a card waits for an answer. */
+/** The install's refusals (`updates::STARTED`, `CARDS`, `GONE`): something of the island's started while the update screen showed, a card waits for an answer, the package went. */
 export const UPDATE_STARTED = "started";
 export const UPDATE_CARDS = "cards";
+export const UPDATE_GONE = "gone";
 export const OPENING_CLOSED_EVENT = "cortex://opening-closed";
 /** Nobody is looking (`true`: locked, idle ten minutes, asleep) or somebody is back (#157). */
 export const AWAY_EVENT = "cortex://away";

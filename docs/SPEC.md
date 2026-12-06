@@ -390,8 +390,9 @@ The same window shows the updates (#127):
   to show). The install starts after about a second, so the screen is
   seen. Installed, the car speeds off to the right, with a short "vrum"
   when the opening's sound is on, and Ferlo restarts once it is gone (1.25
-  seconds; on Windows the installer closes the app at once). Always night,
-  in both themes; with Reduce motion nothing moves.
+  seconds, in which nothing of the island's starts, not even a conversation
+  waiting its turn or a review; on Windows the installer closes the app at
+  once). Always night, in both themes; with Reduce motion nothing moves.
 - **After an update** the new copy shows the short opening at its first
   launch, even at login or after a recovery restart (an update restart keeps
   the old arguments): no journey, a parcel drops where the mascot stands and
@@ -426,10 +427,11 @@ The same window shows the updates (#127):
   island offers it once ready). **Report the problem ›** opens Settings'
   suggestion as "Something doesn't work" with the versions and Rust's
   message written in (only into an empty field; nothing is sent without
-  the user's click); **Details** shows the same, with **Copy**. A refusal
-  is no failure: something of the island's started while the screen
-  showed, or a card waits for an answer; the panel says which, with no
-  report. Only this screen can install; the 10-second fallback does not
+  the user's click), and the screen goes, as with **Continue without
+  updating**; **Details** shows the same, with **Copy**. A refusal is no
+  failure: something of the island's started while the screen showed, a
+  card waits for an answer, or the package went; the panel says so, with
+  no report. Only this screen can install; the 10-second fallback does not
   close it once its page answered.
 
 ## Sessions
