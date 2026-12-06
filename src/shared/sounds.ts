@@ -4,7 +4,7 @@ import type { IslandPrefs, SoundFamily } from "./ipc";
 type Tone = "green" | "atlantis" | "blue" | "amber" | "red" | "pink" | "join";
 /** The mascot's reactions to a click (#254). */
 type Effect = "happy" | "dizzy" | "angry" | "startle";
-type SoundKind = Tone | Effect | "opening" | "arrival" | "done";
+type SoundKind = Tone | Effect | "opening" | "arrival" | "done" | "vrum";
 /**
  * Frequency (Hz), start and duration (s), waveform, peak volume (> 0: an exponential ramp cannot reach 0),
  * for a note that swells, how long it takes to get there (s), and its shape (#259).
@@ -61,6 +61,8 @@ const SCREENS: Record<Exclude<SoundKind, Tone | Effect>, Figure> = {
   arrival: { rank: 0, cutoff: 2400, notes: AURORA.filter(([, at]) => at >= ARRIVAL).map(([f, at, ...rest]): Note => [f, at - ARRIVAL + PARCEL, ...rest]) },
   // "Time to work!": the screen goes.
   done: { rank: 0, notes: [[146.83, 0, 0.5, "triangle", 0.3], [220, 0, 0.7, "sine", 0.14]] },
+  // Updated, the road's car speeds off (#265): short and low, the prototype's, checked by ear at the end.
+  vrum: { rank: 0, notes: [[70, 0, 0.75, "sawtooth", 0.1, 0.03, { to: 190, lp: 520 }], [140, 0.04, 0.6, "triangle", 0.05, 0.03, { to: 380 }]] },
 };
 
 // The notices' notes before #259, each played once in "C": "Alerta", three

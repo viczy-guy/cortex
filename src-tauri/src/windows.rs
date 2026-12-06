@@ -11,7 +11,9 @@ use crate::{macos, server};
 /// reviewer's block (#86), from the box's "Adjust…", the suggestion box in
 /// About (#250), from the menu-bar item, and the Overview and Personalization,
 /// from the island's first steps (#264).
-pub(crate) const SETTINGS_PLACES: [&str; 4] = ["reviewer", "suggestion", "overview", "look"];
+/// "problem": a suggestion with the failed update written in it (#265).
+pub(crate) const SETTINGS_PLACES: [&str; 5] =
+    ["reviewer", "suggestion", "overview", "look", "problem"];
 /// An open Settings window hears where to go.
 pub(crate) const SETTINGS_AT_EVENT: &str = "cortex://settings-at";
 

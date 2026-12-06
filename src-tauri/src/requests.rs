@@ -570,6 +570,12 @@ pub fn requests_stop(app: AppHandle, id: String) -> bool {
     true
 }
 
+/// An update installed and Ferlo restarts in a moment (#265): nothing of
+/// the island's starts any more, not what waits its turn, not a review.
+pub fn closing(app: &AppHandle) {
+    app.state::<RequestsState>().lock().closing = true;
+}
+
 /// Ferlo is closing: every request ends with it (ADR 0006), the ones being
 /// started too.
 pub fn stop_all(app: &AppHandle) {

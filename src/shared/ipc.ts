@@ -396,9 +396,20 @@ export interface UpdateStatus {
   waiting: boolean;
 }
 
+/** The last install that failed (#265): what "Report the problem" writes in the suggestion. */
+export interface UpdateFailure {
+  from: string;
+  to: string;
+  message: string;
+}
+
 export const UPDATES_EVENT = "cortex://updates";
 /** Updating now would stop the island's conversations: the island asks first (#265). */
 export const UPDATE_ASK_EVENT = "cortex://update-ask";
+/** The install's refusals (`updates::STARTED`, `CARDS`, `GONE`): something of the island's started while the update screen showed, a card waits for an answer, the package went. */
+export const UPDATE_STARTED = "started";
+export const UPDATE_CARDS = "cards";
+export const UPDATE_GONE = "gone";
 export const OPENING_CLOSED_EVENT = "cortex://opening-closed";
 /** Nobody is looking (`true`: locked, idle ten minutes, asleep) or somebody is back (#157). */
 export const AWAY_EVENT = "cortex://away";
@@ -535,8 +546,10 @@ export const api = {
   updatesStart: (now = false) => invoke<void>("updates_start", { now }),
   /** "When they finish", or its × (#265). */
   updatesWait: (on: boolean) => invoke<void>("updates_wait", { on }),
-  /** The update screen only: install and restart; rejects with why it failed. */
+  /** The update screen only: install; Rust restarts once the car has left (#265). Rejects with why it failed. */
   updatesInstall: () => invoke<void>("updates_install"),
+  /** Settings only: the last install that failed, for "Report the problem" (#265). */
+  updatesFailure: () => invoke<UpdateFailure | null>("updates_failure"),
   githubStatus: () => invoke<GithubStatus>("github_status"),
   /** The people's photos as `data:` URLs, by login in lower case (#90). */
   githubPhotos: () => invoke<Record<string, string>>("github_photos"),
@@ -633,7 +646,7 @@ export const api = {
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
   awayNow: () => invoke<boolean>("away_now"),
   /** `at`: the mini reviewer's block, from the box's "Adjust…"; the Overview or Personalization, from the first steps (#264). */
-  openSettings: (at?: "reviewer" | "overview" | "look") => invoke<void>("open_settings", { at: at ?? null }),
+  openSettings: (at?: "reviewer" | "overview" | "look" | "problem") => invoke<void>("open_settings", { at: at ?? null }),
   quit: () => invoke<void>("quit"),
   snapshot: () => invoke<Snapshot>("snapshot"),
   /** `true` once answered and, for Always, its rule written down (#256). */

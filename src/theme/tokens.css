@@ -88,6 +88,19 @@
   --crimson-500: #ef4444;
   --gray-700: #374151;
   --blue-500: #3b82f6;
+  /* The update's road at night (#265): the sky, the town, the moon. */
+  --night-975: #070b1d;
+  --night-950: #0b0e20;
+  --night-925: #10142b;
+  --night-900: #141c44;
+  --night-875: #1b2040;
+  --night-800: #2c2d5e;
+  --honey-200: #ffe3a3;
+  --honey-300: #ffd27a;
+  --moon-100: #fffbe6;
+  --moon-200: #f1e9c4;
+  --moon-300: #d9cf9f;
+  --steel-700: #3d4252;
 
   /* ---- Scales: four times (#244), eases, sizes --------------------------- */
   /* rápido: hover, press, a color; base: "Saved ✓", a tab, a menu; ilha: open,
@@ -164,6 +177,46 @@
   --brand-hill: var(--teal-400);
   --brand-ground: var(--teal-700);
   --brand-road: var(--teal-800);
+  /* The road while Ferlo updates (#265): always night, in both themes, for
+     it is a drawing; the car's paint is the brand's. */
+  --road-sky-1: var(--night-975);
+  --road-sky-2: var(--night-900);
+  --road-sky-3: var(--night-800);
+  --road-star: var(--white);
+  --road-moon-1: var(--moon-100);
+  --road-moon-2: var(--moon-200);
+  --road-moon-3: var(--moon-300);
+  --road-moon-glow: rgba(255, 244, 200, 0.55);
+  --road-moon-haze: rgba(255, 244, 200, 0.2);
+  --road-city: var(--night-875);
+  --road-window: var(--honey-300);
+  --road-hill: var(--night-925);
+  --road-tree: var(--night-950);
+  --road-post: var(--ink-800);
+  --road-lamp: var(--cream-100);
+  --road-lamp-glow: var(--honey-200);
+  --road-asphalt-1: var(--ink-800);
+  --road-asphalt-2: var(--ink-850);
+  --road-curb: var(--steel-700);
+  --road-dash: var(--cream-100);
+  --road-shadow: rgba(0, 0, 0, 0.45);
+  --road-glass: var(--dusk-800);
+  --road-glare: rgba(255, 255, 255, 0.13);
+  --road-bumper: var(--ink-800);
+  --road-headlight: var(--cream-100);
+  --road-taillight: var(--scarlet-500);
+  --road-parcel: var(--ink-800);
+  --road-tire: var(--ink-875);
+  --road-rim: var(--zinc-300);
+  --road-spoke: var(--steel-400);
+  --road-hub: var(--steel-600);
+  --road-beam: rgba(255, 240, 190, 0.42);
+  --road-whoosh: rgba(255, 255, 255, 0.6);
+  --road-hazard: var(--amber-400);
+  --road-warn: var(--crimson-500);
+  --road-warn-mark: var(--ink-900);
+  --road-ink: var(--fog-100);
+  --road-ink-dim: rgba(238, 240, 246, 0.7);
 
   /* One meaning per color, on the mascot and the border (#78). */
   --tone-green: var(--emerald-400);

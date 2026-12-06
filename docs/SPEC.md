@@ -380,10 +380,19 @@ launches do not show it, and Settings does not open by itself.
 
 The same window shows the updates (#127):
 
-- **Updating…**: a click on the island's **↑ 0.3.2** or Settings' **Update
-  and restart** (see "Updates") opens it with the mascot, a moving bar (the package is already downloaded
-  and checked: there is no percentage to show) and "0.3.1 → 0.3.2". The
-  install starts after about a second, so the screen is seen.
+- **Updating Ferlo** (#265): a click on the island's **↑ 0.3.2** or
+  Settings' **Update and restart** (see "Updates") opens it: a small car
+  drives at night with the new version's parcel on its roof, the user's
+  mascot at the wheel ("No mascot" drives as the Sticker), while the town,
+  the hills, the lamps and the lane go by. Over the sky: "Updating Ferlo",
+  "0.3.1 → 0.3.2" and "It takes a few seconds; it opens again by itself."
+  (the package is already downloaded and checked: there is no percentage
+  to show). The install starts after about a second, so the screen is
+  seen. Installed, the car speeds off to the right, with a short "vrum"
+  when the opening's sound is on, and Ferlo restarts once it is gone (1.25
+  seconds, in which nothing of the island's starts, not even a conversation
+  waiting its turn or a review; on Windows the installer closes the app at
+  once). Always night, in both themes; with Reduce motion nothing moves.
 - **After an update** the new copy shows the short opening at its first
   launch, even at login or after a recovery restart (an update restart keeps
   the old arguments): no journey, a parcel drops where the mascot stands and
@@ -408,11 +417,22 @@ The same window shows the updates (#127):
   version's release notes, shown when the list starts with that version. The
   texts and pictures ship inside the app, in English and Portuguese
   (`src/splash/news.ts`); nothing downloaded is shown.
-- **Oops, something got in the way.**: the install failed. The mascot turns
-  amber, with **Try again** and **Continue without updating**: a failed
-  update never keeps the user from working. The package is kept, so the
-  island still offers the update. Only this screen can install; the 10-second
-  fallback does not close it once its page answered.
+- **Oops, something got in the way.**: the install failed. The car stops
+  where it was, hazard lights on, a warning triangle on the lane, the
+  mascot's eyes wide, and a panel in the windows' look (dark or light as
+  the system) offers **Continue without updating** and **Try again**: a
+  failed update never keeps the user from working. The package is kept, so
+  the island still offers the update; one unusable on disk is dropped (the
+  parcel fell off the roof: no **Try again**; it downloads again and the
+  island offers it once ready). **Report the problem ›** opens Settings'
+  suggestion as "Something doesn't work" with the versions and Rust's
+  message written in (only into an empty field; nothing is sent without
+  the user's click), and the screen goes, as with **Continue without
+  updating**; **Details** shows the same, with **Copy**. A refusal is no
+  failure: something of the island's started while the screen showed, a
+  card waits for an answer, or the package went; the panel says so, with
+  no report. Only this screen can install; the 10-second fallback does not
+  close it once its page answered.
 
 ## Sessions
 
