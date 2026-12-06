@@ -69,7 +69,7 @@ import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLo
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
 import { closeHistory, historyDrawn, historyItems, historyOpen } from "./history/history";
-import { allEscape, allItems, agentsView, showNow, viewSwitch } from "./history/list";
+import { allEscape, allItems, agentsView, isListed, showNow, staleAll, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
 import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
@@ -81,7 +81,7 @@ import { fullOrder, keyedTab, openingView, placed, TAB_PANEL, tabDragging, tabEm
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
 const OPEN_SIZE: [number, number] = [460, 440];
-/** With the terminal drawn taller (its ⤢) or a mode or model menu open, it may take this much more. */
+/** With the box open (#263), it may take this much more: the list stays in sight under it. */
 const TALL_EXTRA = 160;
 /** `MAX_OPEN` in cortex-core's placement: the grip drags it this large at most, the screen first. */
 const MAX_OPEN = 1600;
@@ -176,8 +176,10 @@ let revealed = false;
 let awayDrawn = false;
 /** Opened by a click (the Atlantis sign, an Atlantis notice): open until a click outside (#173). */
 let pinned = false;
-/** The island was pinned by the box or the fan: closed (Esc, ×, a pick sent), it unpins. */
+/** The island was pinned by the box or the fan: closed (Esc, Close, a pick sent), it unpins. */
 let pinnedByBox = false;
+/** The request the box just sent (#263): its conversation is outlined in the list until the box opens again or the island folds. */
+let justSent: string | null = null;
 /** The open island's tab, and whether its list is open (#255); `null` while folded. */
 let view: TabView | null = null;
 /** Opened by the user (the pointer, a click), not by a card alone: its tab was worked out then. */
@@ -842,7 +844,7 @@ function listenForDrags(): void {
   }, { capture: true });
 }
 
-/** The size shown: the one kept, within the screen the island is on now, with room left for the taller terminal or a menu. */
+/** The size shown: the one kept, within the screen the island is on now, with room left for the box open (#263). */
 function shownSize(): [number, number] {
   const fit = (value: number, base: number, room: number): number => Math.round(Math.max(base, Math.min(value, room)));
   return [fit(openSize[0], OPEN_SIZE[0], window.screen.availWidth), fit(openSize[1], OPEN_SIZE[1], window.screen.availHeight - TALL_EXTRA)];
@@ -1301,22 +1303,19 @@ function onMascot(event: Event): boolean {
   return event.target instanceof Element && event.target.closest(".mascot, .brand-dot") !== null;
 }
 
-/** The box opens on your click, and the island stays open until a click elsewhere; with the fan, the icons come out first, unless something waits on you. */
+/** The box opens on your click, at the top of the Agents tab (#263), and the island stays open until a click elsewhere; with the fan, the icons come out first, unless something waits on you. */
 function openBox(picked?: FanPick): void {
-  // Open already: the mascot's click keeps it as it is (Reply's conversation, the trust question).
-  if (askOpen() && picked === undefined) return;
-  if (!pinned) pinnedByBox = true;
-  if (picked === undefined && askLayout() === "fan" && nothingWaits()) {
+  if (picked === undefined && !askOpen() && askLayout() === "fan" && nothingWaits()) {
+    if (!pinned) pinnedByBox = true;
     if (fanOpen()) closeFan();
     else openFan();
     setPinned(fanOpen());
     render();
     return;
   }
-  openAsk(undefined, undefined, picked);
-  setPinned(true);
-  hovered = true;
-  render();
+  // Open already: the mascot's click keeps it as it is (the trust question), in sight.
+  if (!askOpen() || picked !== undefined) openAsk(undefined, undefined, picked);
+  showBox();
 }
 
 /** "Go on here" on a conversation: the box again, in it; "Ask to fix" fills it with the reviewer's points. */
@@ -1324,10 +1323,21 @@ function replyTo(record: RequestRecord, draft?: string, mode?: RequestMode): voi
   const chat = chatOf(record.id);
   if (!chat?.session) return;
   openAsk({ chat: chat.id, agent: chat.agent, folder: chat.folder }, draft, undefined, mode);
+  showBox();
+}
+
+/** The box open over the Agents tab's list (#263), not over a conversation's history: the island stays open on it until a click elsewhere. */
+function showBox(): void {
   if (!pinned) pinnedByBox = true;
   setPinned(true);
-  render();
+  hovered = true;
+  justSent = null;
+  if (historyOpen()) closeHistory(false);
+  showTab("agents");
 }
+
+/** The conversation of the request the box just sent: Claude Code's takes the request's id until its session is told. */
+const justSession = (): string | null => (justSent ? (requestById(justSent)?.session ?? justSent) : null);
 
 /** A click on the island, not on one of its buttons, is a poke for the mascot. */
 function pokeUnlessButton(event: Event): void {
@@ -1357,6 +1367,7 @@ function foldAway(): void {
   if (askPicking()) return;
   closeAsk();
   closeFan();
+  justSent = null;
   if (snapshot.approvals.length === 0 && !pinned) return;
   for (const approval of snapshot.approvals) dismissed.add(approval.request_id);
   setPinned(false);
@@ -1573,11 +1584,6 @@ function panelContent(tabs: Tabs): HTMLElement[] {
     ];
   }
   const question = askingUpdates(updates) ? [updatesQuestion((enabled) => void answerUpdates(enabled), updatesError)] : [];
-  // The box (#86): a card waiting still comes first.
-  if (askOpen()) {
-    const folders = [...new Set(snapshot.sessions.map((s) => s.cwd).filter((c): c is string => Boolean(c)))];
-    return [...question, ...cardsInView(), askBox(requestsView(), folders)];
-  }
   // The tabs (#255), under the cards: on the user's hover or click; a card alone shows them closed.
   if (!(hovered || pinned) && snapshot.approvals.length === 0) return question;
   const shown = view ?? { tab: "notices", list: false };
@@ -1677,9 +1683,9 @@ function tabItems(tab: IslandTab, tabs: Tabs): HTMLElement[] {
   }
 }
 
-/** The Agents tab: the ones at work now, or every conversation on this computer (#262). */
+/** The Agents tab: the box to start a conversation (#263), over the ones at work now or every conversation on this computer (#262). */
 function agentItems(count: number): HTMLElement[] {
-  const top = viewSwitch(count, render);
+  const just = justSession();
   if (agentsView() === "all") {
     const live = new Map(snapshot.sessions.map((s) => [s.key.session_id, { tone: toneOf(s), label: stateLabel(s.state) }]));
     // A conversation opened: its history, in place of the list ("‹ All" goes back).
@@ -1687,21 +1693,29 @@ function agentItems(count: number): HTMLElement[] {
       showNow();
       render();
     }, render);
-    return [top, ...allItems(live, render)];
+    return [box(), viewSwitch(count, render), ...allItems(live, render, just)];
   }
-  if (count === 0) return [top, tabEmpty("agents", mascot)];
+  const top = [box(), viewSwitch(count, render)];
+  if (count === 0) return [...top, tabEmpty("agents", mascot)];
   return [
-    top,
+    ...top,
     ...byUrgency(snapshot.sessions, toneOf).map((session) => {
       const tone = toneOf(session);
       const ago = waited(new Date(session.last_event_ms).toISOString());
       const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
+      if (session.key.session_id === just) row.classList.add("agent-just");
       if (session.helpers.length === 0) return row;
       const group = el("div", `agent-group tone-${tone}`);
       group.append(row, helperRows(session, sessionKey(session), mascot, render));
       return group;
     }),
   ];
+}
+
+/** The box, with the folders the agents at work are in to pick from. */
+function box(): HTMLElement {
+  const folders = [...new Set(snapshot.sessions.map((s) => s.cwd).filter((c): c is string => Boolean(c)))];
+  return askBox(requestsView(), folders);
 }
 
 /** The Conversations tab (#225): the open one shows its requests. */
@@ -1783,8 +1797,8 @@ async function fitWindow(size: Size): Promise<void> {
 
 const fitSize = (rect: { width: number; height: number }): Size => ({
   width: Math.ceil(rect.width),
-  // The taller terminal, and the mode and model menus while open (#219), may take more.
-  height: Math.min(shownSize()[1] + (document.querySelector(".ask-term-block.big, .ask-menu--modes, .ask-menu--models") ? TALL_EXTRA : 0), Math.ceil(rect.height)),
+  // The box open, the list under it (#263), may take more.
+  height: Math.min(shownSize()[1] + (document.querySelector(".ask") ? TALL_EXTRA : 0), Math.ceil(rect.height)),
 });
 /** The last fit held the fan (#86): the next one does not ease from it. */
 let fanFit = false;
@@ -2080,7 +2094,7 @@ async function start(): Promise<void> {
     const inView = root.querySelector<HTMLElement>(".permission")?.dataset.card ?? null;
     if (!askOpen() && !fanOpen() && cardKey(event, inView)) return;
     const loose = event.target === document.body || event.target === document.documentElement;
-    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !askOpen() && !fanOpen()) {
+    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && loose && pinned && view && !root.querySelector(".ask") && !fanOpen()) {
       const strip = root.querySelector<HTMLElement>(".tabs");
       const tab = strip ? keyedTab(strip, view.tab, event.key) : null;
       if (tab) {
@@ -2098,8 +2112,8 @@ async function start(): Promise<void> {
       render();
       return;
     }
-    // A field's Esc is its own (a question's free answer).
-    if (!pinned || askOpen() || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
+    // A field's Esc is its own (a question's free answer); the box's, in it, too.
+    if (!pinned || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
     event.preventDefault();
     // In a conversation's history, Esc goes back to the list first (#262).
     if (view?.tab === "agents" && agentsView() === "all" && historyOpen()) {
@@ -2111,6 +2125,15 @@ async function start(): Promise<void> {
     if (view?.tab === "agents" && agentsView() === "all" && allEscape()) {
       render();
       return;
+    }
+    // Then the box open over the list (#263), what you wrote kept; out of sight (another tab), it closes with the island.
+    if (askOpen()) {
+      const inSight = root.querySelector(".ask") !== null;
+      closeAsk();
+      if (inSight) {
+        render();
+        return;
+      }
     }
     setPinned(false);
     hovered = false;
@@ -2148,17 +2171,24 @@ async function start(): Promise<void> {
   setReviewHooks(render, () => setPinned(true));
   setReplyHooks(render, () => setPinned(true));
   setAskHooks(render, (id) => {
-    // Sent: the island stays open on the request, until a click elsewhere.
+    // Sent: the island stays open on the list, the new conversation outlined in it (#263), until a click elsewhere.
     pinnedByBox = false;
-    requestOpen = id;
-    view = { tab: "chats", list: true };
+    justSent = id;
+    staleAll();
+    view = { tab: "agents", list: true };
     userOpen = true;
-  });
+  }, showBox);
   await listen<RequestsView>(REQUESTS_EVENT, ({ payload }) => {
     setRequestsView(payload);
+    // All reads again until it lists the conversation just started, so it comes at its top (#263); not once it ended (it may have failed with none).
+    const just = justSession();
+    const state = justSent ? requestById(justSent)?.state : undefined;
+    if (just && (state === "waiting" || state === "running") && !isListed(just)) staleAll();
     render();
   });
   await listen<RequestRecord>(REQUEST_DONE_EVENT, ({ payload }) => {
+    // Its conversation is written by now: All reads once more, past the last event that asked it to.
+    if (payload.id === justSent) staleAll();
     const view = doneNotice(payload);
     if (view) {
       requestNotices.set(view.key, view);

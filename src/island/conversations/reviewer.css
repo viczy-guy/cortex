@@ -38,7 +38,6 @@
   vertical-align: 1px;
 }
 .ask-reviewer-pick.on::before { background: var(--reviewer); }
-.ask-reviewer-pick::after { content: ""; }
 .req-review {
   display: flex;
   flex-direction: column;
