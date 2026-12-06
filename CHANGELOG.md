@@ -33,7 +33,8 @@ follows [Semantic Versioning](https://semver.org).
   Ferlo (its files stay as they are) or deletes it: once it is stopped,
   after a question, its file goes to the Trash, with 5 s to undo first;
   never deleted for good: one the Recycle Bin would not take on Windows (a
-  drive without one, a file too big for it) stays where it is. Select
+  drive without one, a file too big for it, a bin set to delete at once)
+  stays where it is. Select
   hides or deletes several at once; "Show hidden" brings the hidden ones
   back into the list (#262).
 - **The mascot has volume:** its face slides toward the mouse over a

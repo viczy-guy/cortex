@@ -631,13 +631,15 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   a conversation found by its id among those read for the list, a file
   still (not a link), and stopped: not at work in Ferlo, nor written to in
   the last minute (an agent at work with no hook). It goes to the system's
-  Trash, never deleted: Finder's on macOS (with Put Back), the Recycle Bin
-  on Windows (one it would not take, on a drive without one, too big for
-  it or with the bin set to delete at once, stays where it is, refused
-  before Windows deletes anything), the desktop's on Linux through `gio
-  trash`. With a
-  Claude Code conversation goes its `<id>` folder beside the file (its
-  helpers' conversations, the outputs it kept aside).
+  Trash, never deleted: Finder's on macOS (with Put Back); the Recycle Bin
+  on Windows, where one it would not take (on a drive without one, too big
+  for it, or with the bin set to delete at once) is refused before Windows
+  deletes anything and stays where it is, and should Windows still ask to
+  delete one for good, its own question decides; the desktop's on Linux,
+  through `gio trash`. With a Claude Code conversation goes its `<id>`
+  folder beside the file (its helpers' conversations, the outputs it kept
+  aside), first: should the file then be refused, the folder is in the
+  Trash and the conversation stays, said so.
 
 ## Approvals
 

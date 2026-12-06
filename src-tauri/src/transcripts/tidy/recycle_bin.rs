@@ -55,6 +55,7 @@ const CLSCTX_ALL: u32 = 0x17;
 const FLAGS: u32 = 0x0004 | 0x0010 | 0x0040 | 0x0400 | 0x4000 | 0x0008_0000;
 /// TRANSFER_SOURCE_FLAGS: the shell will put the item in the Recycle Bin.
 const TSF_DELETE_RECYCLE_IF_POSSIBLE: u32 = 0x80;
+const REFUSED: &str = "the Recycle Bin would not take it: nothing deleted";
 
 #[link(name = "ole32")]
 extern "system" {
@@ -84,20 +85,31 @@ pub(super) fn move_to_trash(path: &Path) -> Result<(), String> {
     let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     // A thread of its own: IFileOperation wants a single-threaded apartment,
     // which a pool's thread may have set up otherwise.
-    std::thread::spawn(move || recycle(&path))
+    std::thread::Builder::new()
+        .spawn(move || recycle(&path))
+        .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "the Recycle Bin's thread stopped".to_owned())?
 }
 
 fn recycle(path: &[u16]) -> Result<(), String> {
     let init = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE;
-    // SAFETY: COM is set up on this new thread, used, and taken down on it;
-    // `path` ends with a NUL.
+    // SAFETY: COM is set up on this new thread, used, and taken down on it
+    // once every object `delete` held is released; `path` ends with a NUL.
     unsafe {
         check("CoInitializeEx", CoInitializeEx(std::ptr::null(), init))?;
-        let result = delete(path);
-        CoUninitialize();
-        result
+        let _apartment = Apartment;
+        delete(path)
+    }
+}
+
+/// COM on this thread, taken down when dropped, a panic included.
+struct Apartment;
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        // SAFETY: on the thread whose CoInitializeEx succeeded.
+        unsafe { CoUninitialize() };
     }
 }
 
@@ -133,7 +145,7 @@ unsafe fn delete(path: &[u16]) -> Result<(), String> {
     let mut aborted = 0;
     let asked = operation.call::<GetAnyOperationsAborted>(22)(operation.0, &mut aborted);
     if (*sink.0.cast::<Sink>()).refused.load(Ordering::SeqCst) {
-        return Err("the Recycle Bin would not take it: nothing deleted".to_owned());
+        return Err(REFUSED.to_owned());
     }
     check("PerformOperations", performed)?;
     check("GetAnyOperationsAborted", asked)?;
@@ -309,34 +321,58 @@ fine! {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use std::process::Command;
     use std::time::Duration;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ferlo-bin-{name}-{}", std::process::id()));
+    /// A file in a folder of its own, named so it can be found in the Recycle Bin.
+    fn conversation(name: &str) -> (PathBuf, PathBuf) {
+        let id = std::process::id();
+        let dir = std::env::temp_dir().join(format!("ferlo-bin-{name}-{id}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        let file = dir.join(format!("ferlo-{name}-{id}.jsonl"));
+        std::fs::write(&file, "{}\n").unwrap();
+        (dir, file)
+    }
+
+    /// The Recycle Bin of `file`'s drive holds it: one of its `$I` files
+    /// names where an item came from.
+    fn in_the_bin(file: &Path) -> bool {
+        let name: Vec<u8> = file
+            .file_name()
+            .unwrap()
+            .encode_wide()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let drive = &file.to_str().unwrap()[..2];
+        let Ok(users) = std::fs::read_dir(format!(r"{drive}\$Recycle.Bin")) else {
+            return false;
+        };
+        users
+            .flatten()
+            .filter_map(|user| std::fs::read_dir(user.path()).ok())
+            .flatten()
+            .flatten()
+            .filter(|item| item.file_name().to_string_lossy().starts_with("$I"))
+            .filter_map(|item| std::fs::read(item.path()).ok())
+            .any(|info| info.windows(name.len()).any(|bytes| bytes == name))
     }
 
     #[test]
     #[ignore = "moves a file to this computer's Recycle Bin: CI runs it"]
     fn a_file_goes_to_the_recycle_bin() {
-        let dir = scratch("moved");
-        let file = dir.join("conversation.jsonl");
-        std::fs::write(&file, "{}\n").unwrap();
+        let (dir, file) = conversation("moved");
         move_to_trash(&file).unwrap();
         assert!(!file.exists());
+        assert!(in_the_bin(&file), "gone, but not in the Recycle Bin");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     #[ignore = "reaches this computer's own C$ share: CI runs it"]
-    fn one_the_recycle_bin_cannot_take_stays_where_it_is() {
-        let dir = scratch("kept");
-        let file = dir.join("conversation.jsonl");
-        std::fs::write(&file, "{}\n").unwrap();
-        // The same file through the network, where there is no Recycle Bin:
-        // Windows would delete it for good.
+    fn one_on_a_drive_without_a_recycle_bin_stays_where_it_is() {
+        let (dir, file) = conversation("shared");
+        // The same file through the network, where there is no Recycle Bin.
         let local = std::fs::canonicalize(&file).unwrap();
         let local = local.to_str().unwrap().trim_start_matches(r"\\?\");
         let shared = PathBuf::from(format!(r"\\localhost\{}${}", &local[..1], &local[2..]));
@@ -346,8 +382,93 @@ mod tests {
         let result = answer
             .recv_timeout(Duration::from_secs(60))
             .expect("no answer within 60 s: a dialog waits?");
-        assert!(result.is_err(), "{result:?}");
+        assert_eq!(result, Err(REFUSED.to_owned()));
         assert!(file.is_file());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "sets this computer's Recycle Bin to delete at once for a moment: CI runs it alone"]
+    fn one_on_a_drive_set_to_delete_at_once_stays_where_it_is() {
+        let (dir, file) = conversation("at-once");
+        let result = {
+            let _set = DeleteAtOnce::on(&file);
+            move_to_trash(&file)
+        };
+        // Ok and in the bin: the setting was not read; Ok and not: deleted for good.
+        assert_eq!(
+            result,
+            Err(REFUSED.to_owned()),
+            "in the bin: {}",
+            in_the_bin(&file)
+        );
+        assert!(file.is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Don't move files to the Recycle Bin" on `file`'s drive, as the
+    /// bin's properties set it; put back as it was when dropped.
+    struct DeleteAtOnce {
+        key: String,
+        was: Option<u32>,
+    }
+
+    impl DeleteAtOnce {
+        fn on(file: &Path) -> Self {
+            let drive = format!(r"{}\", &file.to_str().unwrap()[..2]);
+            let listed = Command::new("mountvol")
+                .args([drive.as_str(), "/L"])
+                .output()
+                .unwrap();
+            let listed = String::from_utf8_lossy(&listed.stdout);
+            let (start, end) = (listed.find('{').unwrap(), listed.find('}').unwrap());
+            let key = format!(
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{}",
+                &listed[start..=end]
+            );
+            let query = Command::new("reg")
+                .args(["query", &key, "/v", "NukeOnDelete"])
+                .output()
+                .unwrap();
+            let was = query.status.success().then(|| {
+                let text = String::from_utf8_lossy(&query.stdout);
+                let hex = text
+                    .split_whitespace()
+                    .last()
+                    .unwrap()
+                    .trim_start_matches("0x");
+                u32::from_str_radix(hex, 16).unwrap()
+            });
+            assert!(
+                nuke_on_delete(&key, Some(1)),
+                "reg could not set NukeOnDelete"
+            );
+            Self { key, was }
+        }
+    }
+
+    impl Drop for DeleteAtOnce {
+        fn drop(&mut self) {
+            nuke_on_delete(&self.key, self.was);
+        }
+    }
+
+    fn nuke_on_delete(key: &str, value: Option<u32>) -> bool {
+        let mut reg = Command::new("reg");
+        match value {
+            Some(value) => reg.args([
+                "add",
+                key,
+                "/v",
+                "NukeOnDelete",
+                "/t",
+                "REG_DWORD",
+                "/d",
+                &value.to_string(),
+                "/f",
+            ]),
+            None => reg.args(["delete", key, "/v", "NukeOnDelete", "/f"]),
+        };
+        reg.status().is_ok_and(|status| status.success())
     }
 }
