@@ -11,11 +11,37 @@ use crate::{macos, server};
 /// reviewer's block (#86), from the box's "Adjust…", the suggestion box in
 /// About (#250), from the menu-bar item, and the Overview and Personalization,
 /// from the island's first steps (#264).
-/// "problem": a suggestion with the failed update written in it (#265).
-pub(crate) const SETTINGS_PLACES: [&str; 5] =
-    ["reviewer", "suggestion", "overview", "look", "problem"];
+/// "problem": a suggestion with the failed update written in it (#265); any
+/// page's name opens that page (What's new's "See where it is", #265).
+pub(crate) const SETTINGS_PLACES: [&str; 12] = [
+    "reviewer",
+    "suggestion",
+    "problem",
+    "overview",
+    "agents",
+    "skills",
+    "island",
+    "look",
+    "notices",
+    "github",
+    "general",
+    "about",
+];
 /// An open Settings window hears where to go.
 pub(crate) const SETTINGS_AT_EVENT: &str = "cortex://settings-at";
+/// The island hears which tab to open on (#265).
+pub(crate) const ISLAND_SHOW_EVENT: &str = "cortex://island-show";
+
+/// What's new's "See where it is" on one of the island's features (#265):
+/// the island opens on its tab, as a click on it would.
+#[tauri::command]
+pub(crate) fn island_show(app: AppHandle, tab: String) -> Result<(), String> {
+    if !cortex_core::prefs::ISLAND_TABS.contains(&tab.as_str()) {
+        return Err("Unknown tab.".into());
+    }
+    app.emit_to("island", ISLAND_SHOW_EVENT, tab)
+        .map_err(|e| e.to_string())
+}
 
 #[tauri::command]
 pub(crate) async fn open_settings(app: AppHandle, at: Option<String>) -> Result<(), String> {

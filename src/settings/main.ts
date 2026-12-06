@@ -5,7 +5,7 @@ import { el } from "../shared/dom";
 import { fromRust, type Language, setLanguage, t } from "../shared/i18n";
 import {
   type AlwaysRule, api, GITHUB_EVENT, type GithubStatus, githubShown, HOOKS_EVENT, type HooksStatus, ISLAND_PREFS_EVENT, ISLAND_SCREENS_EVENT,
-  type IslandPrefs, REQUESTS_EVENT, type RequestsView, RULES_EVENT, SETTINGS_AT_EVENT, UPDATES_EVENT, type UpdateStatus,
+  type IslandPrefs, REQUESTS_EVENT, type RequestsView, RULES_EVENT, SETTINGS_AT_EVENT, SETTINGS_PAGES, UPDATES_EVENT, type UpdateStatus,
 } from "../shared/ipc";
 import { badge, fold, icon, searchField, setBadge } from "../shared/ui/kit";
 import { lookAgain, momentMascot } from "../shared/mascot-moments";
@@ -215,11 +215,14 @@ function showProblem(): void {
   }).catch(() => { /* An empty suggestion, then. */ });
 }
 const at = new URLSearchParams(window.location.search).get("at");
+function isPage(place: string | null): place is PageId {
+  return (SETTINGS_PAGES as readonly (string | null)[]).includes(place);
+}
 if (at === "reviewer") showReviewer();
 if (at === "suggestion") showSuggestion();
 if (at === "problem") showProblem();
-// The island's first steps (#264): GitHub's "Sign in ›" (the Overview's step turns it on) and the mascot's "Change".
-if (at === "overview" || at === "look") go(at);
+// A page: the island's first steps (#264), GitHub's "Sign in ›" and the mascot's "Change"; What's new's "See where it is" (#265).
+if (isPage(at)) go(at);
 // Opened again (another language), it goes back to the page it was on, not here.
 if (at) history.replaceState(null, "", window.location.pathname + window.location.hash);
 
@@ -275,7 +278,7 @@ async function start(): Promise<void> {
     if (payload === "reviewer") showReviewer();
     if (payload === "suggestion") showSuggestion();
     if (payload === "problem") showProblem();
-    if (payload === "overview" || payload === "look") go(payload);
+    if (isPage(payload)) go(payload);
   });
   // Only macOS reports a screen change; elsewhere the list is read again
   // whenever Settings comes forward. A settings file that could not be

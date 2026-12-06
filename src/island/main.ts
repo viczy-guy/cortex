@@ -25,6 +25,8 @@ import {
   ISLAND_CUTOUT_EVENT,
   type IslandCutout,
   ISLAND_PREFS_EVENT,
+  ISLAND_SHOW_EVENT,
+  ISLAND_TABS,
   type IslandPosition,
   type IslandPrefs,
   type IslandTab,
@@ -2115,6 +2117,12 @@ async function start(): Promise<void> {
   });
   // Settings' Update and restart over the island's conversations: the island asks (#265).
   await listen(UPDATE_ASK_EVENT, askBeforeUpdating);
+  // What's new's "See where it is" (#265): open on that tab, as a click would, but without the keys.
+  await listen<IslandTab>(ISLAND_SHOW_EVENT, ({ payload }) => {
+    if (!ISLAND_TABS.includes(payload)) return;
+    setPinned(true);
+    showTab(payload);
+  });
   let updatesChanged = false;
   await listen<UpdateStatus>(UPDATES_EVENT, (event) => {
     updatesChanged = true;

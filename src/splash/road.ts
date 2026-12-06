@@ -4,14 +4,15 @@
  * city, the hills, the lamps and the lane go by, each at its own pace.
  * Installed, it speeds off to the right and Ferlo restarts; on an error it
  * stops where it was, hazard lights on, a triangle on the lane, the mascot's
- * eyes wide. Always night, in both themes: it is a drawing. Its times are in
- * road.css; with Reduce motion it all stands still.
+ * eyes wide. Always night, in both themes: it is a drawing. After the update,
+ * the new version comes back on the same road at dawn (`dawn`): the world
+ * stands still and the opening (opening.ts) brings the car in. Its times are
+ * in road.css; with Reduce motion it all stands still.
  */
 
-import { el } from "../shared/dom";
+import { el, shape } from "../shared/dom";
 import { momentMascot, setBase } from "../shared/mascot-moments";
 import type { Mascot } from "../shared/mascots";
-import { shape } from "./opening";
 
 /** The scene's width: the city, the hills and the lamps repeat at it, drawn twice to scroll. */
 const W = 460;
@@ -150,6 +151,8 @@ const warning = (): SVGElement =>
 
 export interface Road {
   root: HTMLElement;
+  /** The user's mascot at the wheel. */
+  driver: HTMLElement;
   /** Its words while it drives: what it does, the versions, how long. */
   hud: HTMLElement;
   /** Stopped where it was (an error); `lost`: the parcel fell off, the roof is empty. */
@@ -160,8 +163,8 @@ export interface Road {
   leave(): void;
 }
 
-export function road(mascot: Mascot | null): Road {
-  const root = el("div", "road");
+export function road(mascot: Mascot | null, dawn = false): Road {
+  const root = el("div", dawn ? "road dawn" : "road");
   const car = el("div", "car");
   car.append(el("div", "beam"), el("i", "whoosh"), el("i", "whoosh"), el("i", "whoosh"));
   // The user's mascot, any of them; "No mascot" drives as the Sticker, as the opening's.
@@ -172,11 +175,12 @@ export function road(mascot: Mascot | null): Road {
   chassis.append(art(CAR, null, shape("ellipse", { class: "cshadow", cx: 88, cy: 95, rx: 78, ry: 5 }), shape("path", { class: "glass", d: WINDOW })), seat, body());
   car.append(chassis, art(CAR, null, wheel(44), wheel(134)));
   const hud = el("div", "hud");
-  root.append(el("div", "rsky"), stars(), el("div", "moon"), city(), hills(), lamps(), el("div", "asphalt"), el("div", "dash"), car, warning(), hud);
+  root.append(el("div", "rsky"), stars(), el("div", dawn ? "sun" : "moon"), city(), hills(), lamps(), el("div", "asphalt"), el("div", "dash"), car, warning(), hud);
   for (const node of root.children) if (node !== hud) node.setAttribute("aria-hidden", "true");
 
   return {
     root,
+    driver,
     hud,
     stop(lost) {
       root.classList.add("stop");

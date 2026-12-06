@@ -15,7 +15,7 @@ import { aim, endReaction, type LayerOptions, type Layered, layeredMascot, play,
 import type { Mascot } from "./mascots";
 import { playSound } from "./sounds";
 
-export type Moment = "brand" | "hero" | "about" | "empty" | "done" | "gallery" | "pill" | "island" | "opening" | "road";
+export type Moment = "brand" | "hero" | "about" | "empty" | "done" | "gallery" | "pill" | "island" | "opening" | "road" | "news";
 type Mood = "happy" | "wide" | "dizzy" | "angry" | "asleep";
 
 interface Look extends LayerOptions {
@@ -38,6 +38,8 @@ const LOOK: Record<Moment, Look> = {
   opening: { w: 168, float: "always", floatPx: 6, floatS: 3.6, shine: true, shadow: true, poke: true, follow: true },
   // At the wheel of the update's car (#265): it looks ahead, down the road.
   road: { w: 48, turn: 0.5, poke: false, follow: false },
+  // What's new (#265): smiling over the list.
+  news: { w: 46, turn: 0.7, poke: true, follow: true, mood: "happy" },
 };
 
 interface Live {

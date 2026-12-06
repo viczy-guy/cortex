@@ -55,6 +55,7 @@ const COMMANDS: &[&str] = &[
     "opening_shown",
     "away_now",
     "open_settings",
+    "island_show",
     "suggestion_about",
     "suggestion_send",
     "suggestion_browser",

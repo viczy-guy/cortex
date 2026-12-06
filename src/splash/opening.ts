@@ -1,26 +1,28 @@
 /**
  * The opening (#192): an assembly in 3D (#264), the tools Ferlo follows
- * coming in, turning and becoming the user's mascot; after an update, a
- * parcel the mascot springs out of. It then waits for a click, a minute at
- * most, and never takes the keyboard. The assembly's frames are in
- * `timeline.ts`, drawn here one per animation frame; the parcel is the
- * markup in `splash.html`, its times in `splash.css`. The Aurora sound
- * follows both.
+ * coming in, turning and becoming the user's mascot; after an update, the
+ * update's road at dawn (#265), the car coming in and its parcel opening. It
+ * then waits for a click, a minute at most, and never takes the keyboard.
+ * The assembly's frames are in `timeline.ts`, drawn here one per animation
+ * frame; the arrival's times are in `road.css`. The Aurora sound follows
+ * both.
  */
 
-import { button, el } from "../shared/dom";
+import { button, el, shape } from "../shared/dom";
 import { t } from "../shared/i18n";
 import { api, type IslandPosition } from "../shared/ipc";
 import { hop, momentMascot, smile } from "../shared/mascot-moments";
 import type { Mascot } from "../shared/mascots";
 import { playSound, stopSound } from "../shared/sounds";
+import { road } from "./road";
 import { CENTER, END, type Piece, type Pose, pose, SMILE, SPARKS } from "./timeline";
 
-/** The mascots drawn as stickers (`cast-*` in splash.html): the parcel's; any other springs out as the Sticker. */
-const CAST = ["sticker", "bandana", "bolt", "ferret", "pixel", "neon", "cursor", "monogram", "firefly"] as const satisfies readonly Mascot[];
-/** When the animation has shown its buttons, and the parcel's (splash.css). */
+/** When the animation has shown its buttons, and the arrival's (road.css). */
 const PLAY_MS = END * 1000;
-const PLAY_UPDATED_MS = 3600;
+const PLAY_ARRIVAL_MS = 3400;
+/** The arrival: the mascot smiles as its parcel opens; leaving, the car takes a second (road.css). */
+const SMILE_ARRIVAL_MS = 1500;
+const CAR_GOES_MS = 1000;
 /** How long it waits for a click: `OPENING_WAIT_SECS` in src-tauri/src/windows.rs. */
 const WAIT_MS = 60_000;
 /** The hop, then the scene shrinking toward the island (splash.css). */
@@ -56,8 +58,10 @@ const TOOLS: readonly [color: string, kind: "" | "solid" | "pixel", path: string
 ];
 
 export interface Opening {
-  /** After an update: the parcel, and the offer to see what is new. */
+  /** After an update: the road at dawn, and the offer to see what is new. */
   updated: boolean;
+  /** The version that came, for the balloon after an update; unknown, it says no number. */
+  version: string | null;
   /** The island's mascot. */
   mascot: Mascot | null;
   position: IslandPosition;
@@ -69,14 +73,14 @@ export interface Opening {
   news: (() => void) | null;
 }
 
-/** A scene: its animation runs, it stops on its last frame, its mascot hops before leaving. */
+/** A scene: its animation runs, it stops on its last frame, it goes (how long it takes, in ms). */
 interface Scene {
   play(): void;
   rest(): void;
-  leave(): void;
+  leave(): number;
 }
 
-export function opening(root: HTMLElement, { updated, mascot, position, sound, still, news }: Opening): void {
+export function opening(root: HTMLElement, { updated, version, mascot, position, sound, still, news }: Opening): void {
   const calm = still || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let timer: number | undefined;
   let leaving = false;
@@ -85,16 +89,14 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, s
   };
 
   const acts = el("div", "acts");
-  const [plain, main] = updated ? ["st", "st go"] : ["", "btn-primary"];
-  if (updated && news) acts.append(button(plain, t("opening.later"), work), button(main, t("opening.see"), show));
-  else if (news) acts.append(button(plain, t("opening.news"), show), button(main, t("opening.work"), work));
-  else acts.append(button(main, t("opening.work"), work));
+  if (updated && news) acts.append(button("", t("opening.later"), work), button("btn-primary", t("opening.see"), show));
+  else if (news) acts.append(button("", t("opening.news"), show), button("btn-primary", t("opening.work"), work));
+  else acts.append(button("btn-primary", t("opening.work"), work));
   // Not there yet for the eye: not there for a pointer or a screen reader either.
   acts.inert = true;
 
-  const scene = updated
-    ? parcel(root, mascot, t(news ? "opening.updated" : "splash.updated"), acts, still)
-    : assembly(root, mascot, t("opening.today"), acts);
+  const arrived = version ? t(news ? "opening.arrived" : "opening.arrivedWork", version) : t(news ? "opening.updated" : "splash.updated");
+  const scene = updated ? arrival(root, mascot, arrived, acts) : assembly(root, mascot, t("opening.today"), acts);
   const [x, y] = FLY[position];
   root.style.setProperty("--fly-x", x);
   root.style.setProperty("--fly-y", y);
@@ -113,7 +115,7 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, s
     root.classList.add("play");
     scene.play();
     ring(updated ? "arrival" : "opening");
-    timer = window.setTimeout(rest, updated ? PLAY_UPDATED_MS : PLAY_MS);
+    timer = window.setTimeout(rest, updated ? PLAY_ARRIVAL_MS : PLAY_MS);
   }
 
   function rest(): void {
@@ -135,7 +137,7 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, s
     news();
   }
 
-  /** "Time to work!": a hop, the scene shrinks toward the island, and the island arrives. */
+  /** "Time to work!" (or "Not now"): the scene goes, and the island arrives. */
   function work(): void {
     if (leaving) return;
     leaving = true;
@@ -145,24 +147,12 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, s
       api.splashDone(!calm).catch(() => { /* Rust closes the splash if IPC fails. */ });
     };
     if (calm) return done();
-    scene.leave();
-    ring("done");
-    window.setTimeout(() => root.classList.add("closing"), HOP_MS);
-    window.setTimeout(done, HOP_MS + FLY_MS);
+    ring(updated ? "vrum" : "done");
+    window.setTimeout(done, scene.leave());
   }
 }
 
 // ---- The assembly (#264): in the windows' look, dark or light as the system --
-
-const SVG = "http://www.w3.org/2000/svg";
-
-/** An SVG element, with its attributes and children: the drawings of the splash (the road's too). */
-export function shape(tag: keyof SVGElementTagNameMap, attrs: Record<string, string | number>, ...children: SVGElement[]): SVGElement {
-  const node = document.createElementNS(SVG, tag);
-  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
-  node.append(...children);
-  return node;
-}
 
 /** The deploy's rocket, pointing right, its flame at the back. */
 const rocketArt = (): SVGElement =>
@@ -264,38 +254,50 @@ function assembly(root: HTMLElement, mascot: Mascot | null, text: string, acts: 
       draw(frame(END));
       hero.inert = false;
     },
+    // A hop, then the scene shrinks toward the island.
     leave() {
       hero.inert = true;
       hop(host);
+      window.setTimeout(() => root.classList.add("closing"), HOP_MS);
+      return HOP_MS + FLY_MS;
     },
   };
 }
 
-// ---- The parcel, after an update (until the road of #265) ------------------
+// ---- After an update (#265): the update's road, at dawn ----------------------
 
-const stamp = (id: string): DocumentFragment | null => {
-  const template = document.getElementById(id);
-  return template instanceof HTMLTemplateElement ? template.content.cloneNode(true) as DocumentFragment : null;
-};
+/** The sparks that leave the opened parcel. */
+const GLINTS = 6;
 
-function layer(className: string, ...templates: string[]): HTMLElement {
-  const node = el("div", className);
-  node.setAttribute("aria-hidden", "true");
-  for (const id of templates) node.append(stamp(id) ?? "");
-  return node;
-}
-
-function parcel(root: HTMLElement, mascot: Mascot | null, text: string, acts: HTMLElement, still: boolean): Scene {
-  const lead = CAST.find((member) => member === mascot) ?? "sticker";
-  const sky = el("div", "sky");
-  sky.setAttribute("aria-hidden", "true");
-  sky.append(layer("brand", "opening-brand"));
-  const front = el("div", "lead");
-  front.append(stamp(`cast-${lead}`) ?? "");
-  const cast = el("div", "cast");
-  cast.append(front);
-  root.className = `opening${still ? " still" : ""}`;
-  root.replaceChildren(sky, layer("ring"), el("div", "bubble", text), cast, acts, layer("box", "opening-box"), el("div", "badge", t("opening.new")));
-  // Its times are in splash.css, on the classes the opening sets.
-  return { play: () => undefined, rest: () => undefined, leave: () => root.classList.add("happy") };
+/** The car comes in and stops, its parcel opens: NEW, and the balloon with the version over the buttons. */
+function arrival(root: HTMLElement, mascot: Mascot | null, text: string, acts: HTMLElement): Scene {
+  const scene = road(mascot, true);
+  const glints = Array.from({ length: GLINTS }, (_, i) => {
+    const glint = el("i", "glint");
+    const angle = (i / GLINTS) * 2 * Math.PI - Math.PI / 2;
+    glint.style.setProperty("--gx", `${(Math.cos(angle) * 30).toFixed(1)}px`);
+    glint.style.setProperty("--gy", `${(Math.sin(angle) * 22 - 10).toFixed(1)}px`);
+    return glint;
+  });
+  const drawn = [el("div", "light"), ...glints, el("div", "stamp", t("opening.new"))];
+  for (const node of drawn) node.setAttribute("aria-hidden", "true");
+  scene.root.append(...drawn, el("div", "say", text), acts);
+  // The road is a drawing; the balloon and the buttons are in the windows' look.
+  root.className = "arrival";
+  root.dataset.scheme = "system";
+  root.replaceChildren(scene.root);
+  let smiling: number | undefined;
+  return {
+    play() {
+      smiling = window.setTimeout(() => smile(scene.driver), SMILE_ARRIVAL_MS);
+    },
+    // Skipped to the end, it just sits there.
+    rest() {
+      window.clearTimeout(smiling);
+    },
+    leave() {
+      scene.leave();
+      return CAR_GOES_MS;
+    },
+  };
 }

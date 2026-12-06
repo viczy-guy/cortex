@@ -4,7 +4,7 @@ import { button, copy, el } from "../shared/dom";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { api, releaseNotesUrl, UPDATE_CARDS, UPDATE_GONE, UPDATE_STARTED } from "../shared/ipc";
 import { applyLook } from "../shared/look";
-import { mascotSvg } from "../shared/mascots";
+import { momentMascot } from "../shared/mascot-moments";
 import { playSound, setSoundPrefs } from "../shared/sounds";
 import { type Release, RELEASES } from "./news";
 import { opening } from "./opening";
@@ -36,6 +36,7 @@ else if (root) {
   const fresh = params.has("new");
   opening(root, {
     updated,
+    version: current,
     mascot: prefs?.mascot ?? null,
     position: prefs?.position ?? "top",
     sound: Boolean(prefs?.sound && prefs.opening_sound),
@@ -44,27 +45,21 @@ else if (root) {
   });
 }
 
-/** The selected mascot, the dot as a fallback, nothing for "No mascot". */
-function mascotBox(): HTMLElement {
-  const mascot = el("div", "mascot");
-  mascot.setAttribute("aria-hidden", "true");
-  if (!prefs) {
-    mascot.append(el("span", "mascot-dot"));
-  } else {
-    const svg = mascotSvg(prefs.mascot, "splash-mascot");
-    if (svg) mascot.append(svg); // "No mascot": nothing jumps there.
-  }
-  return mascot;
-}
-
 /**
  * What's new (#180): the newest version open, the ones skipped before it
  * folded. It stays until "Let's get to work" or the X, and never takes the
- * keyboard; the island appears meanwhile.
+ * keyboard; the island appears meanwhile. In the windows' look, dark or
+ * light as the system, the mascot smiling (#265). "See where it is ›" on a
+ * card opens that page of Settings or that tab of the island, and the list
+ * goes: it stays on top.
  */
 async function news(root: HTMLElement, releases: Release[]): Promise<void> {
   const done = (): void => {
     api.splashDone().catch(() => { /* Rust closes the splash if IPC fails. */ });
+  };
+  const goTo = (where: NonNullable<Release["items"][number]["where"]>): void => {
+    const opened = "settings" in where ? api.openSettings(where.settings) : api.islandShow(where.island);
+    opened.then(done).catch(() => { /* It stays; the X still closes it. */ });
   };
   const [latest, ...older] = releases;
   const head = el("header", "news-head");
@@ -76,16 +71,18 @@ async function news(root: HTMLElement, releases: Release[]): Promise<void> {
   close.title = t("news.close");
   close.setAttribute("aria-label", t("news.close"));
   close.addEventListener("click", done);
-  head.append(mascotBox(), title, close);
+  // "No mascot": nothing smiles there.
+  if (prefs?.mascot !== "none") head.append(momentMascot("news", prefs?.mascot ?? null));
+  head.append(title, close);
 
   const body = el("div", "news-body");
-  if (latest) body.append(...release(latest, latest.items.length === 0));
+  if (latest) body.append(...release(latest, latest.items.length === 0, goTo));
   for (const r of older) {
     const section = el("details", "news-version");
     const summary = el("summary", undefined, `v${r.version} `);
     summary.append(el("small", undefined, `· ${day(r.date)}`));
     const items = el("div", "news-items");
-    items.append(...release(r, true));
+    items.append(...release(r, true, goTo));
     section.append(summary, items);
     body.append(section);
   }
@@ -94,13 +91,14 @@ async function news(root: HTMLElement, releases: Release[]): Promise<void> {
   // `open_url` takes the running version's notes only: shown when they are the list's.
   if (current && latest?.version === current) {
     const notes = releaseNotesUrl(current);
-    foot.append(button("btn-neutral", t("news.github"), () => {
+    foot.append(button("", t("news.github"), () => {
       api.openUrl(notes).catch(() => { /* Nothing to undo. */ });
     }));
   }
-  foot.append(button("btn-allow", t("news.go"), done));
+  foot.append(button("btn-primary", t("news.go"), done));
   // Laid out hidden at the final width, so the window grows to what it holds.
   root.className = "news news--measuring";
+  root.dataset.scheme = "system";
   root.replaceChildren(head, body, foot);
   // The pictures' heights count: measured once they are in.
   await Promise.all([...root.querySelectorAll("img")].map((image) => image.decode().catch(() => { /* Measured without it. */ })));
@@ -111,7 +109,7 @@ async function news(root: HTMLElement, releases: Release[]): Promise<void> {
 }
 
 /** A version's cards, then its fixes, folded unless `fixesOpen`. */
-function release(r: Release, fixesOpen: boolean): HTMLElement[] {
+function release(r: Release, fixesOpen: boolean, goTo: (where: NonNullable<Release["items"][number]["where"]>) => void): HTMLElement[] {
   const lang = language();
   const nodes = r.items.map((item) => {
     const card = el("article", "news-item");
@@ -123,6 +121,8 @@ function release(r: Release, fixesOpen: boolean): HTMLElement[] {
     }
     const text = el("div", "news-text");
     text.append(el("b", undefined, item.title[lang]), el("span", undefined, item.text[lang]));
+    const where = item.where;
+    if (where) text.append(button("where", t("news.where"), () => goTo(where)));
     card.append(text);
     return card;
   });

@@ -4,11 +4,11 @@
  * `changed()`. And how a page changes a setting (`apply`).
  */
 
-import type { AlwaysRule, AutostartStatus, GithubStatus, HooksStatus, IslandPrefs, UpdateStatus } from "../shared/ipc";
+import type { AlwaysRule, AutostartStatus, GithubStatus, HooksStatus, IslandPrefs, SettingsPage, UpdateStatus } from "../shared/ipc";
 import { fromRust } from "../shared/i18n";
 import { saved, setText } from "../shared/ui/kit";
 
-export type PageId = "overview" | "agents" | "skills" | "island" | "look" | "notices" | "github" | "general" | "about";
+export type PageId = SettingsPage;
 
 /** Each part, and why it could not be read (`…Error`, as shown: already in the user's language). */
 export const S = {

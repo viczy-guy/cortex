@@ -938,6 +938,8 @@ export const pt: Messages = {
   "opening.updated": "Tivemos uma atualização! Quer ver o que há de novo?",
   "opening.later": "Agora não",
   "opening.see": "Ver o que há de novo",
+  "opening.arrived": (version: string) => `Chegou a ${version}! Quer ver o que há de novo?`,
+  "opening.arrivedWork": (version: string) => `Chegou a ${version}! Vamos trabalhar?`,
   "opening.new": "NOVO",
   "splash.updated": "Atualização finalizada, vamos trabalhar?",
   "splash.updating": "Atualizando o Ferlo",
@@ -956,6 +958,7 @@ export const pt: Messages = {
   "splash.again": "O Ferlo está baixando a atualização de novo e avisa quando ela estiver pronta.",
 
   "news.title": (version: string) => `Novidades da v${version}`,
+  "news.where": "Ver onde fica ›",
   "news.fixes": "Correções",
   "news.github": "Ver no GitHub",
   "news.go": "Vamos trabalhar",

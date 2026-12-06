@@ -264,6 +264,7 @@ pub fn run() {
             windows::opening_shown,
             away::away_now,
             windows::open_settings,
+            windows::island_show,
             suggestion::suggestion_about,
             suggestion::suggestion_send,
             suggestion::suggestion_browser,

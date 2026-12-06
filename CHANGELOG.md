@@ -198,6 +198,13 @@ follows [Semantic Versioning](https://semver.org).
   go on with the version you have, try again, see the details, or **Report
   the problem**, which opens a suggestion with what happened already
   written in (#265).
+- **After an update, the car arrives at dawn:** on the same road, your
+  mascot brings the new version in, the parcel opens and **NEW** pops out;
+  the bubble says which version came ("0.12.0 is here!"). **Not now** and
+  the car drives off as the island arrives (#265).
+- **What's new follows the system, dark or light,** with your mascot smiling
+  by the title, and a card can end in **See where it is ›**, which opens the
+  Settings page or the island's tab where that novelty lives (#265).
 
 ### Fixed
 

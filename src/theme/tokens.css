@@ -101,6 +101,15 @@
   --moon-200: #f1e9c4;
   --moon-300: #d9cf9f;
   --steel-700: #3d4252;
+  /* ...and at dawn, after the update. */
+  --indigo-800: #22306a;
+  --plum-500: #7a4f8f;
+  --apricot-400: #f39a6e;
+  --mauve-700: #4a4372;
+  --mauve-800: #3b3561;
+  --mauve-900: #2c2551;
+  --mauve-950: #221c42;
+  --mustard-600: #b59a08;
 
   /* ---- Scales: four times (#244), eases, sizes --------------------------- */
   /* rápido: hover, press, a color; base: "Saved ✓", a tab, a menu; ilha: open,
@@ -155,8 +164,7 @@
   --mascot-steel: var(--steel-600);
   --mascot-fur: var(--brown-600);
   --mascot-fur-light: var(--brown-400);
-  /* The scene after an update (#192): the paper of its bubble, buttons and stamp. */
-  --opening-paper: var(--white);
+  /* The NEW stamp after an update (#192, #265). */
   --opening-stamp: var(--yellow-300);
   /* The opening's assembly (#264): the tools in their colors; their tiles,
      dark in both themes as an app's icon; the deploy's rocket. */
@@ -172,11 +180,6 @@
   --rocket-window: var(--ink-850);
   --rocket-fire: var(--amber-400);
   --rocket-fire-core: var(--cream-100);
-  /* The brand's color in shade: the hills, ground and road of the scene after
-     an update. `applyLook` mixes them again from a picked main color (#194). */
-  --brand-hill: var(--teal-400);
-  --brand-ground: var(--teal-700);
-  --brand-road: var(--teal-800);
   /* The road while Ferlo updates (#265): always night, in both themes, for
      it is a drawing; the car's paint is the brand's. */
   --road-sky-1: var(--night-975);
@@ -217,6 +220,24 @@
   --road-warn-mark: var(--ink-900);
   --road-ink: var(--fog-100);
   --road-ink-dim: rgba(238, 240, 246, 0.7);
+  /* The same road at dawn, after the update: the sky, the town, the sun,
+     the opened parcel's light and its NEW. */
+  --road-dawn-sky-1: var(--indigo-800);
+  --road-dawn-sky-2: var(--plum-500);
+  --road-dawn-sky-3: var(--apricot-400);
+  --road-dawn-city: var(--mauve-800);
+  --road-dawn-window: var(--mauve-700);
+  --road-dawn-hill: var(--mauve-900);
+  --road-dawn-tree: var(--mauve-950);
+  --road-dawn-lamp: var(--steel-500);
+  --road-sun-1: var(--cream-100);
+  --road-sun-2: var(--peach-300);
+  --road-sun-3: var(--apricot-400);
+  --road-sun-glow: rgba(255, 190, 120, 0.75);
+  --road-light: rgba(255, 236, 160, 0.75);
+  --road-glint: var(--cream-100);
+  --road-stamp-edge: var(--mustard-600);
+  --road-stamp-ink: var(--ink-950);
 
   /* One meaning per color, on the mascot and the border (#78). */
   --tone-green: var(--emerald-400);

@@ -318,6 +318,9 @@ export const NOTICE_SWITCH: Partial<Record<GithubNotice["kind"], NoticeSwitch>> 
 };
 /** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
 export type IslandTab = "notices" | "agents" | "prs" | "atlantis";
+/** Settings' pages, in the sidebar's order: each one a place to open Settings at (`SETTINGS_PLACES`). */
+export const SETTINGS_PAGES = ["overview", "agents", "skills", "island", "look", "notices", "github", "general", "about"] as const;
+export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 /** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
 export const ISLAND_TABS: readonly IslandTab[] = ["notices", "agents", "prs", "atlantis"];
 /** What an agent has installed (#227), by name and what for: only shown. */
@@ -406,6 +409,8 @@ export interface UpdateFailure {
 export const UPDATES_EVENT = "cortex://updates";
 /** Updating now would stop the island's conversations: the island asks first (#265). */
 export const UPDATE_ASK_EVENT = "cortex://update-ask";
+/** The island opens on this tab (`island_show`, #265). */
+export const ISLAND_SHOW_EVENT = "cortex://island-show";
 /** The install's refusals (`updates::STARTED`, `CARDS`, `GONE`): something of the island's started while the update screen showed, a card waits for an answer, the package went. */
 export const UPDATE_STARTED = "started";
 export const UPDATE_CARDS = "cards";
@@ -646,7 +651,9 @@ export const api = {
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
   awayNow: () => invoke<boolean>("away_now"),
   /** `at`: the mini reviewer's block, from the box's "Adjust…"; the Overview or Personalization, from the first steps (#264). */
-  openSettings: (at?: "reviewer" | "overview" | "look" | "problem") => invoke<void>("open_settings", { at: at ?? null }),
+  openSettings: (at?: "reviewer" | "problem" | SettingsPage) => invoke<void>("open_settings", { at: at ?? null }),
+  /** The splash only: the island opens on a tab, as a click would (What's new's "See where it is", #265). */
+  islandShow: (tab: IslandTab) => invoke<void>("island_show", { tab }),
   quit: () => invoke<void>("quit"),
   snapshot: () => invoke<Snapshot>("snapshot"),
   /** `true` once answered and, for Always, its rule written down (#256). */
