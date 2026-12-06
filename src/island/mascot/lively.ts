@@ -161,7 +161,7 @@ export function stir(): void {
   lastBusy = Date.now();
   if (!napping) return;
   if (live()) wakeUp();
-  else stirred = true;
+  else if (!awake) stirred = true;
 }
 
 /** "Mascot at work" (#226): while an agent works, the eyes read; the mouse near still draws them. Not lively, they read too, and go back ahead. */
