@@ -36,10 +36,9 @@ pub struct IslandPrefs {
     pub main_picked: bool,
     /// The app's own colors: the first of each row in Personalization.
     pub own_colors: OwnColors,
-    /// The opening's animation, its sound and its mascot swap.
+    /// The opening's animation and its sound.
     pub opening: bool,
     pub opening_sound: bool,
-    pub opening_swap: bool,
     /// How the box appears (#86): "row", "field" or "fan".
     pub box_layout: String,
     /// The open island's size dragged by its grip (#221); `None` is as it comes.
@@ -99,7 +98,6 @@ impl From<&Prefs> for IslandPrefs {
             },
             opening: prefs.opening.unwrap_or(true),
             opening_sound: prefs.opening_sound.unwrap_or(true),
-            opening_swap: prefs.opening_swap.unwrap_or(true),
             box_layout: prefs.box_layout.as_deref().unwrap_or("row").to_owned(),
             size: prefs.island_size,
             working: prefs.working.as_deref().unwrap_or("ring").to_owned(),
@@ -244,13 +242,12 @@ pub fn look_set_color(app: AppHandle, which: String, color: Option<String>) -> R
     Ok(())
 }
 
-/// Personalization (#194): the opening's animation, its sound, its mascot swap.
+/// Personalization (#194): the opening's animation and its sound.
 #[tauri::command]
 pub fn look_set_opening(app: AppHandle, which: String, enabled: bool) -> Result<(), String> {
     let prefs = match which.as_str() {
         "animation" => update(|p| p.opening = Some(enabled)),
         "sound" => update(|p| p.opening_sound = Some(enabled)),
-        "swap" => update(|p| p.opening_swap = Some(enabled)),
         _ => return Err("Unknown switch.".into()),
     }?;
     emit(&app, IslandPrefs::from(&prefs));

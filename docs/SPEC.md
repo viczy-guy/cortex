@@ -306,31 +306,35 @@ notice's sound.
 
 ## Opening screen
 
-On manual launch, a small centered window (460 × 300 points) plays the
-opening (#192): the Earth in its real colors, a zoom into it, a flight
-straight ahead along a road (mountains, trees, then a city pass by on both
-sides), a cloud that covers the screen, a flying saucer, and the mascot
-landing in the middle of the road. Only then the app's color takes the
-scene, spreading in a circle from the mascot. The other mascots line up
-behind it, and after about 7 seconds a bubble asks "What are we doing
-today?" over two buttons: **What's new?** (the list below, in the same
-window) and **Time to work!**.
+On manual launch, a small centered window (460 × 300 points), in the
+windows' look and dark or light as the system, plays the opening, an
+assembly in 3D (#264): in the dark the two eyes come up small, blink and
+grow, with a glow in the main color; the tools Ferlo follows come in
+turning, one by one, on a tilted ring around them (a pull request for
+GitHub, a loop for CI/CD, a cloud with an arrow for the deploy, + and −
+for Atlantis, the checks, and the three agents' glyphs of the island:
+drawn by us, no maker's logo); the ring speeds up into a whirl that pulls
+everything into the middle as the deploy's rocket hits it from below; a
+flash, a wave and sparks in the tools' colors, and the mascot is there.
+Its name, "Ferlo", comes under it and, after about 7 seconds, a bubble
+asks "What are we doing today?" over two buttons: **What's new?** (the
+list below, in the same window) and **Time to work!**; on a new install
+only **Time to work!**, since everything is new to it.
 
-- **The mascots.** The one in front is the island's, when it is one of the
-  nine drawn as stickers; otherwise the Sticker stands there, and the
-  island's mascot stays as it is. A click on a follower brings it forward
-  and makes it the island's mascot, unless the swap is off in
-  Personalization.
-- **The sound** is "Aurora": a low bed that swells along the flight and one
-  long open chord when the mascot lands, played with a low-pass and a
+- **The mascot** is the island's with its volume, any of them ("None"
+  shows the Sticker): it smiles as it comes, floats, turns its face toward
+  the mouse and reacts to a click as in Settings, with its sounds.
+- **The sound** is "Aurora": a low bed that swells as the tools turn and
+  one long open chord when the mascot comes, played with a low-pass and a
   limiter (`src/shared/sounds.ts`), at the volume picked (#259). Silent
   with the sounds off, or with the opening's own sound off in
   Personalization.
 - **A click during the animation** skips to its last frame. The window never
   takes the keyboard.
 - **It waits for a click, a minute at most.** Then, or on **Time to work!**,
-  the mascots hop, the scene shrinks toward the island, the window closes
-  and the island lands with a small squash.
+  the mascot hops, the scene shrinks toward the island, the window closes
+  and the island lands with a small squash, its mascot smiling with a
+  heart when it is lively.
 - **Reduced motion**, or the opening turned off in Personalization (the
   screen after an update only: a manual launch then shows nothing): the last
   frame at once, no hop and no shrinking.
@@ -813,10 +817,10 @@ island, and it stands still with Reduce motion.
     body on the island is the dark one, whatever was picked, so the notice's
     color reads on it. A color from the picker is saved once the picker
     rests, and the rows are never redrawn under it.
-  - **Opening**: its animation, its sound and its mascot swap, each on or
-    off. With the animation off a manual launch shows no opening, and the
-    one after an update stands still; with the swap off the followers are
-    only there to be seen.
+  - **Opening**: its animation and its sound, each on or off. With the
+    animation off a manual launch shows no opening, and the one after an
+    update stands still. The mascot is changed here, no longer in the
+    opening (#264).
 - **Notices & sounds** turns the sounds on or off; picks how they sound,
   the family (picking one plays "Done" in it) and the volume; explains the
   colors, each with its sound to play; picks when they play ("Play a sound

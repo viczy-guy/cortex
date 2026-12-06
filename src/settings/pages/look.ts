@@ -10,14 +10,14 @@ import { api, type BoxLayout, type IslandPrefs, type LookColor, type OpeningSwit
 import { applyLook, PALETTES, restsInBrand } from "../../shared/look";
 import { type Mascot, mascotName, MASCOTS } from "../../shared/mascots";
 import { choices, errorLine, group, pageTitle, row, section, sectionFoot, setText, stackRow, switchRow, type SwitchRow } from "../../shared/ui/kit";
-import { momentMascot, setMascot } from "../mascot";
+import { momentMascot, setMascot } from "../../shared/mascot-moments";
 import { apply, S } from "../state";
 
 /** The two in front (#194): the Sticker, the app's face, and the Bolt. */
 const MAIN_MASCOTS: readonly Mascot[] = ["sticker", "bolt"];
 const GALLERY: readonly Mascot[] = [...MAIN_MASCOTS, ...MASCOTS.filter((m) => !MAIN_MASCOTS.includes(m))];
 const LOOK_COLORS: readonly LookColor[] = ["main", "body", "bandana"];
-const OPENING_SWITCHES: readonly OpeningSwitch[] = ["animation", "sound", "swap"];
+const OPENING_SWITCHES: readonly OpeningSwitch[] = ["animation", "sound"];
 const BOX_LAYOUTS: readonly BoxLayout[] = ["row", "field", "fan"];
 
 let draw: () => void = () => undefined;
@@ -182,7 +182,7 @@ export function lookPage(page: HTMLElement): void {
   const callSection = section(t("look.call"));
   callSection.append(group(stackRow(layouts.el, callAbout), callError));
 
-  // The opening: its animation, its sound and its mascot swap.
+  // The opening: its animation and its sound.
   const openingError = errorLine();
   const openings = new Map<OpeningSwitch, SwitchRow>(OPENING_SWITCHES.map((which) => [
     which,

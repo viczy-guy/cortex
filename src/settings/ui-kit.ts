@@ -11,7 +11,7 @@ import {
   badge, banner, choices, emptyState, errorLine, group, item, pageTitle, row, saved, searchField, section, sectionFoot, segmented, setText,
   stackRow, swatches, switchRow, textArea,
 } from "../shared/ui/kit";
-import { momentMascot } from "./mascot";
+import { momentMascot } from "../shared/mascot-moments";
 
 const nothing = (): void => undefined;
 

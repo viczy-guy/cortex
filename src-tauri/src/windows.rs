@@ -334,8 +334,9 @@ pub(crate) fn keep_splash() {
     SPLASH_TURN.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
 }
 
-/// The opening screen, or with `query` ("mode=updated", "mode=updating") one
-/// of the update screens (#127) in the same window; an open one is reused.
+/// The opening screen (with "new", a new install's), or with `query`
+/// ("mode=updated", "mode=updating") one of the update screens (#127) in the
+/// same window; an open one is reused.
 pub(crate) fn open_splash(app: &AppHandle, query: Option<&str>) -> Result<(), String> {
     let turn = SPLASH_TURN.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
     let shown = show_splash(app, query);

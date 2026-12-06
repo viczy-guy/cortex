@@ -62,7 +62,7 @@ import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./git
 import { photoKey, setPhotos } from "./github/faces";
 import { ownRows, ownTone, shownAccounts } from "./github/github";
 import { agentIcon, agentKnown, agentTag, byUrgency, prIcon, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
-import { livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
+import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
@@ -1973,10 +1973,11 @@ async function start(): Promise<void> {
   let openingDone = false;
   await listen<boolean>(OPENING_CLOSED_EVENT, ({ payload: landed }) => {
     openingDone = true;
-    // The opening's scene shrank toward the island: it lands here (#192).
+    // The opening's scene shrank toward the island: it lands here (#192), and its mascot smiles (#264).
     if (landed && !revealed) {
       document.body.classList.add("arrive");
       window.setTimeout(() => document.body.classList.remove("arrive"), 800);
+      window.setTimeout(greet, 350);
     }
     reveal();
   });

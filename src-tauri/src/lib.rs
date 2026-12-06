@@ -360,7 +360,8 @@ pub fn run() {
             FIRST_LAUNCH.store(first_launch && screen == OpeningScreen::Welcome, Release);
             OPENING.store(screen != OpeningScreen::Nothing, Release);
             let opened = match screen {
-                OpeningScreen::Welcome => open_splash(&handle, None),
+                // A new install sees only "Time to work!" (#264): to it, everything is new.
+                OpeningScreen::Welcome => open_splash(&handle, first_launch.then_some("new")),
                 OpeningScreen::Updated => open_splash(
                     &handle,
                     Some(&cortex_core::autostart::updated_query(

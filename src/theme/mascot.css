@@ -184,3 +184,9 @@
 .fx-vein .o { stroke: var(--fx-line); stroke-width: 2.6; }
 .fx-dots circle { fill: var(--fx-ink); }
 .fx-spiral path, .fx-brow path { fill: none; }
+
+/* ---- At its moments, in a window (src/shared/mascot-moments.ts) --------------- */
+.m-host { all: unset; display: inline-block; flex: none; line-height: 0; border-radius: 10px; cursor: pointer; }
+span.m-host { cursor: default; }
+.m-host:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
+.m-none { display: inline-block; width: 9px; height: 9px; margin: 7px; border-radius: 50%; background: var(--brand); }

@@ -22,6 +22,7 @@
   --ink-950: #0b0d11;
   --ink-900: #111318;
   --ink-850: #1a1c23;
+  --ink-800: #272c39;
   --gray-500: #6b7280;
   --zinc-300: #d4d4d8;
   --steel-600: #4a5162;
@@ -35,8 +36,6 @@
   --blue-300: #93c5fd;
   --blue-400: #60a5fa;
   --blue-450: #5b9dff;
-  --sky-100: #d6efff;
-  --sky-300: #6ebcf2;
   --sky-250: #7dd3fc;
   --cyan-300: #67e8f9;
   --cyan-450: #3fc1dc;
@@ -60,6 +59,7 @@
   --red-500: #ff2a2a;
   --rose-400: #ff5fa2;
   --gold-300: #ffd84d;
+  --cream-100: #fff3c4;
   /* The windows' grays (#244): a card, its texts, the light theme's surfaces. */
   --ink-875: #16181d;
   --steel-300: #a4a9b5;
@@ -142,13 +142,25 @@
   --mascot-steel: var(--steel-600);
   --mascot-fur: var(--brown-600);
   --mascot-fur-light: var(--brown-400);
-  /* The opening (#192): its sky, and the paper of its bubble, buttons and stamp. */
-  --opening-sky: var(--sky-300);
-  --opening-sky-low: var(--sky-100);
+  /* The scene after an update (#192): the paper of its bubble, buttons and stamp. */
   --opening-paper: var(--white);
   --opening-stamp: var(--yellow-300);
-  /* The brand's color in shade: the opening's hills, ground and road once the
-     mascot lands. `applyLook` mixes them again from a picked main color (#194). */
+  /* The opening's assembly (#264): the tools in their colors; their tiles,
+     dark in both themes as an app's icon; the deploy's rocket. */
+  --tool-github: var(--violet-400);
+  --tool-ci: var(--blue-450);
+  --tool-deploy: var(--amber-400);
+  --tool-atlantis: var(--tone-atlantis);
+  --tool-checks: var(--emerald-400);
+  --tool-face: var(--ink-800);
+  --tool-face-low: var(--ink-950);
+  --tool-edge: rgba(255, 255, 255, 0.16);
+  --rocket-body: var(--fog-200);
+  --rocket-window: var(--ink-850);
+  --rocket-fire: var(--amber-400);
+  --rocket-fire-core: var(--cream-100);
+  /* The brand's color in shade: the hills, ground and road of the scene after
+     an update. `applyLook` mixes them again from a picked main color (#194). */
   --brand-hill: var(--teal-400);
   --brand-ground: var(--teal-700);
   --brand-road: var(--teal-800);

@@ -8,7 +8,7 @@ import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { api, GITHUB_CLI_URL, GITHUB_DEVICE_URL, type GithubStatus, NOTICE_SWITCHES } from "../../shared/ipc";
 import { badge, banner, errorLine, group, item, pageTitle, row, saved, section, sectionFoot, setBadge, setText, switchRow, type Tone } from "../../shared/ui/kit";
-import { momentMascot } from "../mascot";
+import { momentMascot } from "../../shared/mascot-moments";
 import { changed, S } from "../state";
 
 let busy = false;

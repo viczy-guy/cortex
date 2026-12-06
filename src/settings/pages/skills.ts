@@ -8,7 +8,7 @@ import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import { type AgentExtensions, api, type ExtensionsView } from "../../shared/ipc";
 import { badge, emptyState, fold, group, pageTitle, row, searchField, section, sectionFoot, segmented, setText } from "../../shared/ui/kit";
-import { momentMascot } from "../mascot";
+import { momentMascot } from "../../shared/mascot-moments";
 
 type Who = "claude-code" | "codex";
 /** Rows of a group before "Show all". */
