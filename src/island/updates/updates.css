@@ -22,7 +22,7 @@
 }
 .btn.upd-pill:hover { background: color-mix(in srgb, var(--brand) 24%, transparent); }
 .upd-pill--wait { border-color: var(--border-strong); background: none; color: var(--text-dim); font-weight: 500; }
-.btn.upd-x { padding: 0 2px; border: 0; background: none; color: var(--text-dim); font-size: 13px; line-height: 1; }
+.btn.upd-x { padding: 0 2px; border: 0; background: none; color: var(--text-dim); font-size: var(--text-md); line-height: 1; }
 .btn.upd-x:hover { color: var(--text); }
 
 /* A ring as the other boxes have, in no tone of its own. */

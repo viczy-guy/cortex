@@ -12,8 +12,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
 pub const UPDATES_EVENT: &str = "cortex://updates";
-/// Updating now would stop the island's conversations: the island asks
-/// first, whichever window was clicked (#265).
+/// Updating now would stop the island's conversations, or close its
+/// Terminal: the island asks first, whichever window was clicked (#265).
 pub const UPDATE_ASK_EVENT: &str = "cortex://update-ask";
 /// While it waits for them, how often it looks whether they ended.
 const WAIT_EVERY: Duration = Duration::from_secs(1);
@@ -181,8 +181,9 @@ fn no_cards(board: &AppState) -> Result<(), String> {
 
 /// The user clicked **Update and restart** (or the island's "↑ 0.12.1"):
 /// show the update screen, which then installs (#127). With the island's
-/// conversations running, the island asks first (#265); `now` is its
-/// "Update now". Async: a window made in a sync command deadlocks on Windows.
+/// conversations running or its Terminal open, the island asks first
+/// (#265); `now` is its "Update now". Async: a window made in a sync
+/// command deadlocks on Windows.
 #[tauri::command]
 pub async fn updates_start(
     app: AppHandle,
@@ -192,17 +193,22 @@ pub async fn updates_start(
     requests: State<'_, RequestsState>,
 ) -> Result<(), String> {
     no_cards(&board)?;
-    if !now && requests.busy() {
+    if !now && (requests.busy() || crate::terminal::shell_open(&app)) {
         app.emit_to("island", UPDATE_ASK_EVENT, ())
             .map_err(|e| e.to_string())?;
         return Ok(());
     }
-    start(&app, &state)
+    start(&app, &state, None)
 }
 
-fn start(app: &AppHandle, state: &UpdateState) -> Result<(), String> {
+/// Arms and opens the update screen; from a wait, only if that wait still
+/// stands: its × may come between the look and this.
+fn start(app: &AppHandle, state: &UpdateState, wait: Option<u64>) -> Result<(), String> {
     {
         let mut inner = state.lock();
+        if wait.is_some_and(|turn| turn != inner.wait_turn || !inner.status.waiting) {
+            return Ok(());
+        }
         // Its screen is up already.
         if inner.installing {
             return Ok(());
@@ -222,8 +228,10 @@ fn start(app: &AppHandle, state: &UpdateState) -> Result<(), String> {
 }
 
 /// "When they finish" (`on`), or its × (#265). The wait ends with the
-/// update: once no conversation of the island runs or waits and no card
-/// waits, the update screen opens by itself; it never takes the keyboard.
+/// update: once nothing of the island's runs (its conversations, their
+/// reviews, "Explain") and no card waits, the update screen opens by
+/// itself; it never takes the keyboard. The island's Terminal does not
+/// count: it closes with the restart, as the question says.
 #[tauri::command]
 pub fn updates_wait(app: AppHandle, on: bool, state: State<'_, UpdateState>) -> Result<(), String> {
     let turn = {
@@ -262,10 +270,10 @@ async fn wait_for_conversations(app: AppHandle, turn: u64) {
                 return;
             }
         }
-        if app.state::<RequestsState>().busy() || no_cards(&app.state::<AppState>()).is_err() {
+        if !app.state::<RequestsState>().settled() || no_cards(&app.state::<AppState>()).is_err() {
             continue;
         }
-        if let Err(err) = start(&app, &state) {
+        if let Err(err) = start(&app, &state, Some(turn)) {
             eprintln!("cortex: update after the conversations: {err}");
         }
         return;
@@ -281,9 +289,14 @@ pub async fn updates_install(
     app: AppHandle,
     state: State<'_, UpdateState>,
     board: State<'_, AppState>,
+    requests: State<'_, RequestsState>,
 ) -> Result<(), String> {
     crate::windows::keep_splash();
     no_cards(&board)?;
+    // One started while the update screen showed: it is not cut unasked (#265).
+    if requests.busy() {
+        return Err("A conversation of the island started: update once it ends.".into());
+    }
     let (update, path, revision) = {
         let mut inner = state.lock();
         if !inner.armed || inner.installing {

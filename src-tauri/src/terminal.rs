@@ -324,6 +324,11 @@ pub fn terminal_reset(app: AppHandle) {
     }
 }
 
+/// A shell of the island's Terminal still runs: a restart closes it (#265).
+pub fn shell_open(app: &AppHandle) -> bool {
+    !lock(&app.state::<TerminalState>().shells).is_empty()
+}
+
 /// Ferlo is closing: every shell goes with it, at once, killed while not
 /// reaped. The shown one's pseudo-terminal is left to the system (closing a
 /// ConPTY may wait).

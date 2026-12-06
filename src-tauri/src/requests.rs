@@ -186,6 +186,21 @@ impl RequestsState {
         !inner.running.is_empty() || !inner.queue.is_empty()
     }
 
+    /// Nothing of the island's runs: no conversation, no review of one
+    /// that just ended (marked before its process starts), no "Explain".
+    /// What an update waits for (#265).
+    pub fn settled(&self) -> bool {
+        let inner = self.lock();
+        inner.running.is_empty()
+            && inner.queue.is_empty()
+            && inner.once.is_empty()
+            && !inner.saved.log.iter().any(|r| {
+                r.review
+                    .as_ref()
+                    .is_some_and(|v| v.state == ReviewState::Running)
+            })
+    }
+
     /// The agents' own ids of the conversations asked from the island (#262).
     pub fn own_sessions(&self) -> HashSet<String> {
         self.lock()
@@ -630,6 +645,30 @@ pub fn dev_ask(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_waits_for_a_review_marked_before_its_process_starts() {
+        let state = RequestsState {
+            inner: Mutex::new(Inner::default()),
+        };
+        assert!(!state.busy() && state.settled());
+        let mut record = Record::new("r1".into(), Agent::ClaudeCode, "", "/tmp", "hi", 1);
+        record.review = Some(Review {
+            state: ReviewState::Running,
+            points: Vec::new(),
+            error: None,
+            dismissed: false,
+        });
+        state.lock().saved.log.push(record);
+        // Its conversation ended: nothing to ask about, but an update still waits.
+        assert!(!state.busy());
+        assert!(!state.settled());
+        state.lock().saved.log[0].review = None;
+        state.lock().once.insert("r1".into(), 7);
+        assert!(!state.settled());
+        state.lock().once.clear();
+        assert!(state.settled());
+    }
 
     #[test]
     fn a_folder_is_an_existing_absolute_folder() {

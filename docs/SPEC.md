@@ -1208,13 +1208,17 @@ while one of the island's conversations runs or waits its turn, the click
 (on the island or in Settings) first opens the island on Notices with a
 question: "Updating now stops 2 island conversations", the list (agent, name,
 folder, since when), a word that the island's Terminal closes too when it is
-open, **Update now** and **When they finish** (the default). Asked from
-Settings, the island opens by itself, held open as for the first steps, and
-lets go once answered. With **When they finish**, the pill reads "Updates
-when they finish ×": once no conversation of the island runs or waits and no
-card waits, Rust opens the update screen by itself (it takes no keyboard);
-the × gives up. The question goes when the island folds, or when the
-conversations it named have all ended; the pill asks again.
+open, **Update now** and **When they finish** (the default). With only the
+Terminal open: "Updating now closes the island's Terminal", **Not now** or
+**Update now**. Asked from Settings, the island opens by itself, held open
+as for the first steps, and lets go once answered. With **When they
+finish**, the pill reads "Updates when they finish ×": once nothing of the
+island's runs (its conversations, their reviews, "Explain") and no card
+waits, Rust opens the update screen by itself (it takes no keyboard); the
+Terminal is not waited for; the × gives up. The question goes when the
+island folds, when what it named has ended, when the update goes or when a
+card comes first; the pill asks again. A conversation started while the
+update screen shows makes the install refuse, with why.
 
 On Linux,
 only the AppImage updates itself; `.deb` and `.rpm` installs show the setting as

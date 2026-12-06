@@ -94,6 +94,7 @@ const FROM_RUST: Record<string, string> = {
   "Unknown language.": "Idioma desconhecido.",
   "Answer the waiting cards first.": "Responda antes os cartões que estão esperando.",
   "No update is ready.": "Nenhuma atualização está pronta.",
+  "A conversation of the island started: update once it ends.": "Uma conversa da ilha começou: atualize quando ela terminar.",
   "has a question for you": "tem uma pergunta para você",
   "subagent started": "subagente começou",
   "subagent finished": "subagente terminou",

@@ -1045,8 +1045,8 @@ function render(): void {
     pinnedByBox = false;
     setPinned(false);
   }
-  // The conversations the update's question named all ended: nothing to ask anymore (#265).
-  if (updateAsk && runningChats().length === 0) updateAnswered();
+  // Nothing to ask anymore (#265): what it named all ended, the update went, or a card came first.
+  if (updateAsk && !updateAskable()) updateAnswered();
   // A card waits on the user: it cannot wait for the opening screen.
   if (snapshot.approvals.length > 0) reveal();
   const pending = new Set(snapshot.approvals.map((a) => a.request_id));
@@ -1550,9 +1550,15 @@ function updatePills(): HTMLElement[] {
   return [updatePill(updates, runningChats().length, updateClicked, () => void api.updatesWait(false).catch(() => { /* Still waiting: the × stays. */ }))];
 }
 
-/** The pill's click: over the island's own conversations it asks first, on your click; else the update screen. */
+/** The island's Terminal runs a shell: a restart closes it (#265). */
+const terminalOpen = (): boolean => ["starting", "on"].includes(terminalState());
+
+/** The question has something to ask about: a ready update, no card first, and conversations or the Terminal it would stop. */
+const updateAskable = (): boolean => updates?.state === "ready" && snapshot.approvals.length === 0 && (runningChats().length > 0 || terminalOpen());
+
+/** The pill's click: over the island's own conversations, or its Terminal, it asks first, on your click; else the update screen. */
 function updateClicked(): void {
-  if (runningChats().length > 0) {
+  if (updateAskable()) {
     pinByClick();
     updateAsk = true;
     showTab("notices");
@@ -1577,8 +1583,7 @@ function updateAnswered(): void {
 }
 
 function updateQuestionBox(): HTMLElement {
-  const terminal = terminalState();
-  return updateQuestion(runningChats(), terminal === "on" || terminal === "starting", {
+  return updateQuestion(runningChats(), terminalOpen(), {
     now: () => {
       updateAnswered();
       void startUpdate(true);
@@ -1587,6 +1592,10 @@ function updateQuestionBox(): HTMLElement {
     whenDone: () => {
       updateAnswered();
       void api.updatesWait(true).catch(() => { /* No update is ready anymore: the pill went with it. */ });
+      render();
+    },
+    notNow: () => {
+      updateAnswered();
       render();
     },
   });

@@ -3,7 +3,8 @@
  * tabs' row, not a notice (no sound, no number). With the island's own
  * conversations running, a click asks first: a restart stops them, and the
  * island's Terminal with them. "When they finish" (the default) waits for
- * the last one, and Rust then starts the update by itself.
+ * the last one, and Rust then starts the update by itself. The Terminal
+ * alone is not waited for: the question only says it closes.
  */
 
 import { button, el } from "../../shared/dom";
@@ -40,13 +41,14 @@ export function updatePill(status: UpdateStatus, runs: number, update: () => voi
 export interface QuestionActions {
   now: () => void;
   whenDone: () => void;
+  notNow: () => void;
 }
 
-/** Before updating over the island's conversations: which ones stop, and the Terminal if it is open. */
+/** Before updating over the island's conversations: which ones stop, and the Terminal if it is open; with the Terminal alone, Update now or Not now. */
 export function updateQuestion(runs: Run[], terminal: boolean, actions: QuestionActions): HTMLElement {
   const box = el("div", "box upd-ask");
   const head = el("div", "box-head");
-  head.append(el("b", undefined, t("updates.askTitle", runs.length)));
+  head.append(el("b", undefined, runs.length > 0 ? t("updates.askTitle", runs.length) : t("updates.askTerminalOnly")));
   box.append(head);
   for (const run of runs) {
     const row = el("div", "upd-run");
@@ -57,9 +59,10 @@ export function updateQuestion(runs: Run[], terminal: boolean, actions: Question
     );
     box.append(row);
   }
-  box.append(el("p", "upd-note", terminal ? `${t("updates.askTerminal")} ${t("updates.askNote")}` : t("updates.askNote")));
+  box.append(el("p", "upd-note", terminal && runs.length > 0 ? `${t("updates.askTerminal")} ${t("updates.askNote")}` : t("updates.askNote")));
   const acts = el("div", "actions");
-  acts.append(button("btn-neutral", t("updates.now"), actions.now), button("btn-allow", t("updates.whenDone", runs.length), actions.whenDone));
+  if (runs.length > 0) acts.append(button("btn-neutral", t("updates.now"), actions.now), button("btn-allow", t("updates.whenDone", runs.length), actions.whenDone));
+  else acts.append(button("btn-neutral", t("updates.notNow"), actions.notNow), button("btn-allow", t("updates.now"), actions.now));
   box.append(acts);
   return box;
 }
