@@ -61,7 +61,8 @@ async function news(root: HTMLElement, releases: Release[]): Promise<void> {
     // Once: a second click would open it again and close the window twice.
     root.inert = true;
     const opened = "settings" in where ? api.openSettings(where.settings) : api.islandShow(where.island);
-    opened.then(done).catch(() => {
+    // Its 10 s fallback ended as it grew: a failure anywhere gives the buttons back.
+    opened.then(() => api.splashDone()).catch(() => {
       root.inert = false; // It stays, and can be tried again.
     });
   };
