@@ -99,8 +99,9 @@ are doing.
   2.5 to 6 s, looks around now and then while the mouse rests, and naps
   after 10 minutes with no agent working, nothing new and no mouse
   movement, even under a notice left standing (eyes closed, a still "z").
-  The mouse coming near the island, an agent, a new notice or card, or a
-  click wakes it.
+  The mouse coming near the island, an agent, a new notice or card (one
+  that came while nobody looked, once somebody is back), or a click wakes
+  it.
   It has volume (#254): flat layers (a darker copy behind for the
   thickness, the body, the face) slide by different amounts toward the
   mouse, the face the most, and with the mouse near it floats a point.

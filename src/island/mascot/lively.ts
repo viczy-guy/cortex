@@ -150,6 +150,8 @@ function settle(): void {
 
 /** An agent at work: no nap, and a napping mascot wakes. */
 export function setBusy(on: boolean): void {
+  // The ten minutes count from when the last one stopped, not from the last check.
+  if (busyNow && !on) lastBusy = Date.now();
   busyNow = on;
   if (on) stir();
 }
