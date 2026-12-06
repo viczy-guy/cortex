@@ -13,7 +13,7 @@ import { api, type ConversationListed, type ConversationOrigin, type TrashedOne 
 import { shortFolder } from "../box/ask";
 import { agentIcon, agentName, type Tone } from "../notch";
 import { fieldText, textField } from "../notices/field";
-import { focusOnDraw, keepFocus, openHistory } from "./history";
+import { focusOnDraw, historyOpen, keepFocus, openHistory } from "./history";
 
 /** Read again, while shown, at most this often: Rust reads only what the agents added since. */
 const FRESH_MS = 15_000;
@@ -85,8 +85,9 @@ export function openListed(conversation: Named | null): void {
   if (waiting) staleAll();
 }
 
-/** Before All draws: the history a notice waits for opens once listed; one a reading since did not find is let go, and All shows. */
-export function openWaiting(redraw: () => void): void {
+/** Before All draws: the history a notice waits for opens once listed; one a reading since did not find is let go, and All shows. Gone on meanwhile (another history, the box): it waits no more. */
+export function openWaiting(redraw: () => void, boxOpen: boolean): void {
+  if (waiting && (boxOpen || historyOpen())) waiting = null;
   if (!waiting || !listed) return;
   const { agent, id, at } = waiting;
   const found = listed.find((c) => c.agent === agent && c.id === id);
@@ -330,6 +331,7 @@ function row(conversation: ConversationListed, live: Live | undefined, when: str
       menu = null;
       focusOnDraw(`conv menu ${key}`);
     } else {
+      waiting = null;
       openHistory(conversation, redraw);
     }
     redraw();

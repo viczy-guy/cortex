@@ -96,7 +96,8 @@ export function textField(key: string, options: FieldOptions, focus = false): HT
     events.addEventListener("keydown", (event) => {
       // Typing here moves nothing else on the island (its tabs, its cards).
       event.stopPropagation();
-      if (event.isComposing) return;
+      // WebKit ends a composition before the Enter that confirms it: that Enter comes as 229.
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey || made.options.line || (made.options.enterSends && !event.shiftKey))) {
         event.preventDefault();
         made.options.onSubmit();

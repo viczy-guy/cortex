@@ -444,7 +444,8 @@ function textField(): HTMLTextAreaElement {
       rerender();
     });
     node.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      // WebKit ends a composition before the Enter that confirms it: that Enter comes as 229.
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         void submit();
       }
@@ -563,7 +564,7 @@ function field(oneField: boolean): HTMLElement {
 }
 
 /** The reviewer on: its name, that it only reads, what it looks at; and what it misses to run. "Adjust…" opens its settings. */
-function reviewerBadge(view: RequestsView): HTMLElement {
+export function reviewerBadge(view: RequestsView): HTMLElement {
   const reviewer = view.reviewer;
   const runs = view.agents.some((a) => a.id === "claude-code" && a.path !== null);
   const badge = el("div", runs ? "ask-reviewer" : "ask-reviewer ask-reviewer--warn");
@@ -768,7 +769,7 @@ function agentOptions(view: RequestsView | null, agent: RequestAgent, open: stri
  * conversation's (another one is a new conversation); the model, the mode and
  * the reviewer are the box's, remembered for both. `open`: the reply's menu.
  */
-export function replyOptions(view: RequestsView | null, agent: RequestAgent, folder: string, open: Menu | null, setOpen: (menu: Menu | null) => void): HTMLElement[] {
+export function replyOptions(view: RequestsView | null, agent: RequestAgent, folder: string, open: Menu | null, setOpen: (menu: Menu | null, picked?: true) => void): HTMLElement[] {
   // Opened from a notice, before the box was ever drawn: the last choices still come first.
   seed(view, []);
   const line = el("div", "ask-line");
@@ -777,8 +778,8 @@ export function replyOptions(view: RequestsView | null, agent: RequestAgent, fol
   where.title = `${folder} · ${t("convs.replyFolder")}`;
   line.append(where, ...agentOptions(view, agent, open, (menu) => setOpen(open === menu ? null : menu)));
   const out: HTMLElement[] = [line];
-  if (open === "model") out.push(modelMenu(view, agent, () => setOpen(null)));
-  if (open === "mode") out.push(modeMenu(view, agent, () => setOpen(null)));
+  if (open === "model") out.push(modelMenu(view, agent, () => setOpen(null, true)));
+  if (open === "mode") out.push(modeMenu(view, agent, () => setOpen(null, true)));
   return out;
 }
 
@@ -808,6 +809,7 @@ export type Menu = "folder" | "model" | "mode";
 /** "Folder loja-web ▾": what it is, what is picked, its menu under the line. */
 function option(menu: Menu, word: string, value: string, open: string | null, toggle: (menu: Menu) => void): HTMLButtonElement {
   const node = button(`ask-pick ask-opt${open === menu ? " on" : ""}`, `${word} `, () => toggle(menu));
+  node.dataset.menu = menu;
   node.append(el("b", undefined, value));
   node.setAttribute("aria-expanded", String(open === menu));
   return node;
@@ -995,8 +997,7 @@ export function shortFolder(path: string): string {
   return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
 }
 
-/** What Rust answers when a request does not start, worded for you; anything else is the CLI's own. */
-/** A send's failure in words: the box's, or a reply's to `who` (#263). */
+/** What Rust answers when a request does not start, worded for you (the box's, or a reply's to `who`, #263); anything else is the CLI's own. */
 export function errorText(code: string, who: Who = state.who): string {
   switch (code) {
     case "missing-agent":
