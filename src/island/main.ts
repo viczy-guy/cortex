@@ -2125,8 +2125,9 @@ async function start(): Promise<void> {
   // What's new's "See where it is" (#265): open on that tab, as a click would, but without the keys.
   await listen<IslandTab>(ISLAND_SHOW_EVENT, ({ payload }) => {
     if (!ISLAND_TABS.includes(payload)) return;
-    // A fan out would keep the island closed over the tab.
+    // A fan out would keep the island closed over the tab; a pin the fan made would be let go with it.
     closeFan();
+    pinnedByBox = false;
     setPinned(true);
     // The user's now: the update question or the first steps closing no longer let it go.
     pinnedByItself = false;
