@@ -8,8 +8,7 @@
  * (`src/shared/sounds.ts`) keeps the same marks: its chord falls at ARRIVAL.
  */
 
-/** The tools on the ring, and the sparks of the hit. */
-export const TOOLS = 8;
+/** The sparks of the hit. */
 export const SPARKS = 16;
 /** The mascot comes, on the chord; it smiles; the bubble; the buttons are up. */
 export const ARRIVAL = 4.9;
@@ -55,7 +54,8 @@ const outBack = (u: number): number => 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) **
 const turn = (t: number): number => 0.9 + 1.1 * Math.max(0, t - 1.35) + 3.2 * Math.max(0, t - 3.6) ** 2;
 const HIDDEN: Piece = { opacity: 0, transform: "" };
 
-export function pose(t: number): Pose {
+/** The frame at `t` seconds, with `tools` tiles spread around the ring. */
+export function pose(t: number, tools: number): Pose {
   // 1 · The eyes come up small and grow, blink twice and look around; in the whirl they squeeze.
   const eyesIn = outCubic(span(t, 0.15, 0.95));
   const whirl = span(t, 3.6, 4.75);
@@ -67,11 +67,11 @@ export function pose(t: number): Pose {
   // 2 · The tools come in one by one, turn around it and, at the end, are pulled into the middle.
   const angle = turn(t);
   const radius = 168 * (1 - whirl) ** 1.4;
-  const tiles = Array.from({ length: TOOLS }, (_, i): Tile => {
+  const tiles = Array.from({ length: tools }, (_, i): Tile => {
     const from = 1.35 + i * 0.2;
     if (t < from || t >= 4.75) return { ...HIDDEN, front: false };
     const u = outCubic(span(t, from, from + 0.9));
-    const th = angle + (i * Math.PI) / 4;
+    const th = angle + (i * 2 * Math.PI) / tools;
     const depth = Math.sin(th);
     const r = lerp(560, radius, u);
     const x = CX + Math.cos(th) * r;

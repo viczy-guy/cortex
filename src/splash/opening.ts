@@ -238,28 +238,29 @@ function assembly(root: HTMLElement, mascot: Mascot | null, text: string, acts: 
     put(say, p.bubble);
     put(acts, p.acts);
   };
-  draw(pose(0));
+  const frame = (at: number): Pose => pose(at, TOOLS.length);
+  draw(frame(0));
 
-  let frame = 0;
+  let request = 0;
   return {
     play() {
       const start = performance.now();
       let smiled = false;
       const step = (now: number): void => {
         const at = (now - start) / 1000;
-        draw(pose(at));
+        draw(frame(at));
         // It smiles once, a moment after it comes; skipped to the end, it just stands there.
         if (!smiled && at >= SMILE) {
           smiled = true;
           smile(host);
         }
-        frame = requestAnimationFrame(step);
+        request = requestAnimationFrame(step);
       };
-      frame = requestAnimationFrame(step);
+      request = requestAnimationFrame(step);
     },
     rest() {
-      cancelAnimationFrame(frame);
-      draw(pose(END));
+      cancelAnimationFrame(request);
+      draw(frame(END));
       hero.inert = false;
     },
     leave() {

@@ -218,7 +218,7 @@ details.news-fixes, details.news-version {
 /* A tool: a tile with a face and a back, dark in both themes as an app's
    icon. Its opacity goes on them (`--o`): on the tile it would flatten the 3D. */
 .assembly .tile { left: 0; top: 0; width: 44px; height: 44px; transform-style: preserve-3d; }
-.assembly .tile i { position: absolute; inset: 0; border-radius: 12px; opacity: var(--o, 0); }
+.assembly .tile i { position: absolute; inset: 0; border-radius: var(--radius-card); opacity: var(--o, 0); }
 .assembly .tile-back { background: color-mix(in srgb, var(--c) 34%, var(--tool-face-low)); transform: translateZ(-7px); }
 .assembly .tile-face { display: grid; place-items: center; border: 1px solid var(--tool-edge); background: linear-gradient(160deg, var(--tool-face), var(--tool-face-low) 70%); box-shadow: 0 3px 0 color-mix(in srgb, var(--c) 40%, var(--tool-face-low)), 0 0 16px color-mix(in srgb, var(--c) 38%, transparent); color: var(--c); }
 .assembly .tile svg { width: 24px; height: 24px; overflow: visible; }
@@ -246,18 +246,18 @@ details.news-fixes, details.news-version {
 .assembly .hero { left: 146px; top: 64px; z-index: 4; display: grid; justify-items: center; width: 168px; opacity: 0; transform-origin: 50% 60%; }
 .assembly .hero .m3d { color: var(--mascot-rest, var(--text)); }
 .assembly .word {
-  left: 0; right: 0; top: 188px; z-index: 4; font-size: 27px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; text-align: center; opacity: 0;
+  left: 0; right: 0; top: 188px; z-index: 4; font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.02em; line-height: 1; text-align: center; opacity: 0;
   text-shadow: 0 1px 0 color-mix(in srgb, var(--brand) 55%, var(--black)), 0 2px 0 color-mix(in srgb, var(--brand) 45%, var(--black)), 0 3px 0 color-mix(in srgb, var(--brand) 35%, var(--black)), 0 10px 22px color-mix(in srgb, var(--brand) 40%, transparent);
 }
-.assembly .say { left: 50%; top: 14px; z-index: 6; padding: 7px 14px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-card-solid); box-shadow: var(--shadow-pop); font-size: 14px; font-weight: 600; white-space: nowrap; opacity: 0; transform: translateX(-50%); }
+.assembly .say { left: 50%; top: 14px; z-index: 6; padding: 7px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-card-solid); box-shadow: var(--shadow-pop); font-size: var(--text-lg); font-weight: 600; white-space: nowrap; opacity: 0; transform: translateX(-50%); }
 .assembly .acts { left: 0; right: 0; bottom: 16px; z-index: 6; display: flex; justify-content: center; gap: 10px; opacity: 0; }
-.assembly .btn { padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text); font-size: 12.5px; font-weight: 500; }
+.assembly .btn { padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text); font-size: var(--text-sm); font-weight: 500; }
 .assembly .btn:hover { background: var(--bg-hover); filter: none; }
 .assembly .btn-primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 600; box-shadow: var(--glow); }
 .assembly .btn-primary:hover { background: var(--accent); filter: brightness(1.08); }
 .assembly .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
-  .assembly .fire { animation: assembly-flicker 0.08s steps(2) infinite alternate; }
+  .assembly.play .fire { animation: assembly-flicker 0.08s steps(2) infinite alternate; }
 }
 @keyframes assembly-flicker { to { transform: scaleX(0.65); } }
 

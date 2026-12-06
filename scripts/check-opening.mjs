@@ -5,9 +5,17 @@
 // `npm run check`; Node strips the types of the file it imports.
 import assert from "node:assert/strict";
 
-import { ARRIVAL, END, pose, SPARKS, TOOLS } from "../src/splash/timeline.ts";
+import { ARRIVAL, END, pose as at, SPARKS } from "../src/splash/timeline.ts";
 
+// The opening's eight tools (src/splash/opening.ts).
+const pose = (t) => at(t, 8);
 const shown = (p) => [p.halo, p.eyes, ...p.tiles, p.rocket, ...p.sparks, p.hero, p.word, p.bubble, p.acts];
+// Finite numbers, and no NaN or Infinity inside a transform (JSON would turn a NaN number into null).
+const drawable = (value, where) => {
+  if (typeof value === "number") assert.ok(Number.isFinite(value), where);
+  else if (typeof value === "string") assert.ok(!/NaN|Infinity/.test(value), `${where}: ${value}`);
+  else if (value && typeof value === "object") for (const [key, inner] of Object.entries(value)) drawable(inner, `${where}.${key}`);
+};
 
 // In the dark: nothing shows yet.
 for (const piece of shown(pose(0))) assert.equal(piece.opacity, 0, JSON.stringify(piece));
@@ -15,8 +23,8 @@ for (const piece of shown(pose(0))) assert.equal(piece.opacity, 0, JSON.stringif
 // Every frame is drawable: numbers only, opacities between 0 and 1.
 for (let t = 0; t <= END + 1; t += 1 / 60) {
   const p = pose(t);
-  assert.ok(!JSON.stringify(p).includes("NaN") && !JSON.stringify(p).includes("Infinity"), `t=${t}`);
-  assert.equal(p.tiles.length, TOOLS);
+  drawable(p, `t=${t}`);
+  assert.equal(p.tiles.length, 8);
   assert.equal(p.sparks.length, SPARKS);
   for (const piece of [...shown(p), { opacity: p.flash }, p.wave]) assert.ok(piece.opacity >= 0 && piece.opacity <= 1, `t=${t}: ${piece.opacity}`);
 }

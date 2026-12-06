@@ -152,6 +152,7 @@ export function momentMascot(moment: Moment, own: Mascot | null = null, gaze: [n
     });
   }
   all.push(live);
+  if (!blinking) blinkSoon();
   draw(live);
   return host;
 }
@@ -236,8 +237,16 @@ document.addEventListener("scroll", queue, { capture: true, passive: true });
 export const lookAgain = queue;
 
 // ---- Blinks, only while the window is seen --------------------------------
+// They run while a mascot is on the page: none yet, or none left (What's new
+// took the opening's place), means no timer until the next one is drawn.
+let blinking = false;
 function blinkSoon(): void {
+  blinking = true;
   window.setTimeout(() => {
+    if (!all.some((live) => live.host.isConnected)) {
+      blinking = false;
+      return;
+    }
     if (!document.hidden) {
       for (const live of all) {
         const root = live.l?.root;
@@ -249,6 +258,5 @@ function blinkSoon(): void {
     blinkSoon();
   }, 2500 + Math.random() * 3500);
 }
-blinkSoon();
 
 document.addEventListener("visibilitychange", () => document.body.classList.toggle("hidden-page", document.hidden));
