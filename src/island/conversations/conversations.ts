@@ -177,8 +177,8 @@ function message(record: RequestRecord, actions: RequestActions): HTMLElement[] 
   return out;
 }
 
-/** What the mini reviewer found (ADR 0006, 12): its points, and what to do with them. */
-function reviewBlock(record: RequestRecord, actions: RequestActions): HTMLElement | null {
+/** What the mini reviewer found (ADR 0006, 12): its points, and what to do with them; under a reply too (#263). */
+export function reviewBlock(record: RequestRecord, actions: Pick<RequestActions, "fix" | "dismiss">): HTMLElement | null {
   const review = record.review;
   if (!review || review.dismissed) return null;
   const node = el("div", "req-review");

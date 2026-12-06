@@ -516,7 +516,20 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   agent's own window.
 - One at work now (in Now) is read again at most every 15 s while shown,
   with what it does at its end; it goes on in Now ("Running now: see it in
-  Now"), so it has nothing under it.
+  Now"), so it has nothing under it, but for one the island started.
+- **One the island started** (#263), while the island's log keeps it (its
+  last 10 conversations), goes on right under its history: a field
+  ("Continue the conversation…"; Enter sends, Shift+Enter breaks the line,
+  Esc leaves it, what you wrote kept). Its folder is the conversation's
+  (another folder is a new conversation); the model, the mode and the
+  reviewer are the box's, picked there or here and remembered for both.
+  One message at a time: while it still answers, Enter says so. Above the
+  field, why its last message failed and what the reviewer found (**Ask to
+  fix** puts its points in the field, above what you wrote); beside **Open
+  the folder**, **Stop** while it runs, and **Run the plan** after a Claude
+  Code plan (the field gets "Go ahead and carry out the plan.", in Manual). After
+  Enter the history reads it again. An older one goes on in the terminal,
+  as the others do.
 - **Under it:** the command that continues it from a terminal (`cd
   '<folder>' && claude --resume <id>`, `… && codex resume <id>`; on Windows
   PowerShell's `Set-Location -LiteralPath '<folder>' -ErrorAction Stop; …`:
@@ -525,7 +538,9 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   manager: a folder only, as the system resolves it; on macOS one with an
   extension, or an app's own layout, which may be a package such as an app
   or an installer, is shown selected in the folder it is in, never opened),
-  **Copy the command**, and **Continue**: the island's terminal starts the agent
+  **Copy the command**, **+ New in this folder** (under every history: back
+  to the list with the box open, with this conversation's agent and folder,
+  #263), and **Continue**: the island's terminal starts the agent
   itself, `claude --resume <id>` or `codex resume <id>`, in the
   conversation's folder. The id goes only when it cannot pass for an option
   (a letter or a digit first), the folder only when it is absolute and
@@ -687,7 +702,8 @@ invalid question among them. Anything else is left to the terminal.
   the agent's icon and what it does. A permission is a card marked "asked from
   the island", which waits up to 9 minutes; unanswered, it is a "no", with an
   amber notice. When the agent finishes, a green notice says so, with the
-  conversation's name.
+  conversation's name; a click opens its history, with its reply (#263), or
+  All while it has none (it failed before starting one).
 - **Conversations** (#225): each message from the box starts a new
   conversation (#263). **Go on here** in the Conversations tab opens the box
   in that one, its name and how many messages in the box's head, with

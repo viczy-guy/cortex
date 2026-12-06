@@ -19,6 +19,8 @@ export interface FieldOptions {
   onEscape: () => void;
   /** One line, for a search (#262): ↩ is `onSubmit` too. */
   line?: true;
+  /** ↩ is `onSubmit` and ⇧↩ breaks the line, as in the box: a conversation's reply (#263). */
+  enterSends?: true;
 }
 
 interface Field {
@@ -95,7 +97,7 @@ export function textField(key: string, options: FieldOptions, focus = false): HT
       // Typing here moves nothing else on the island (its tabs, its cards).
       event.stopPropagation();
       if (event.isComposing) return;
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey || made.options.line)) {
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey || made.options.line || (made.options.enterSends && !event.shiftKey))) {
         event.preventDefault();
         made.options.onSubmit();
       } else if (event.key === "Escape") {
@@ -112,6 +114,14 @@ export function textField(key: string, options: FieldOptions, focus = false): HT
   field.node.maxLength = options.max;
   if (focus) field.caret = { start: field.node.value.length, end: field.node.value.length };
   return field.node;
+}
+
+/** Words written for you ("Ask to fix", #263): the field's text, the caret at `caret`, the keys in it once drawn. */
+export function fillField(key: string, text: string, caret: number): void {
+  const field = fields.get(key);
+  if (!field) return;
+  field.node.value = text;
+  field.caret = { start: caret, end: caret };
 }
 
 /** Sent, or the box went for good: what was written goes. */

@@ -11,11 +11,13 @@ import { button, copy, el } from "../../shared/dom";
 import { language, t } from "../../shared/i18n";
 import { api, type ConversationHistory, type ConversationListed, type HistoryEntry } from "../../shared/ipc";
 import type { Mascot } from "../../shared/mascots";
-import { continueInTerminal, shortFolder } from "../box/ask";
+import { continueInTerminal, newIn, shortFolder } from "../box/ask";
 import { endTerminal } from "../box/terminal";
 import { sticker } from "../helpers/helpers";
 import { agentIcon } from "../notch";
+import { requestById } from "../conversations/conversations";
 import type { Live } from "./list";
+import { islandChat, replyItems, runPlan } from "./reply";
 
 /** Messages read at first, and how many more each "Show the earlier ones" brings. */
 const FIRST = 30;
@@ -91,8 +93,8 @@ export function closeHistory(back = true): void {
   open = null;
 }
 
-/** The history drawn: its head, its messages, and what goes on with it. `now`: Now's, by their ids. */
-export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toNow: () => void, redraw: () => void): HTMLElement[] {
+/** The history drawn: its head, its messages, and what goes on with it. `now`: Now's, by their ids; `dismiss`: a reviewer's points set aside. */
+export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toNow: () => void, dismiss: (id: string) => void, redraw: () => void): HTMLElement[] {
   const shown = open;
   if (!shown) return [];
   const live = now.get(shown.conversation.id);
@@ -139,7 +141,7 @@ export function historyItems(now: ReadonlyMap<string, Live>, mascot: Mascot, toN
   }
   // Nothing read yet (or no longer there): nothing to go on with.
   if (!history && !live) return [head, log];
-  return [head, log, foot(shown, live, toNow, redraw)];
+  return [head, log, foot(shown, live, toNow, dismiss, redraw)];
 }
 
 /** Called once the island drew: a history just opened shows its end, and earlier ones brought, their start; the keys go where they belong. */
@@ -257,10 +259,11 @@ function item(entry: HistoryEntry, agent: string, mascot: Mascot): HTMLElement[]
   }
 }
 
-/** Under the history: it runs (see it in Now), or the command, the folder, and Continue. */
-function foot(shown: Open, live: Live | undefined, toNow: () => void, redraw: () => void): HTMLElement {
+/** Under the history: one the island started goes on in its reply (#263); another runs (see it in Now), or the command, the folder, and Continue. */
+function foot(shown: Open, live: Live | undefined, toNow: () => void, dismiss: (id: string) => void, redraw: () => void): HTMLElement {
   const node = el("div", "hist-foot");
   const { conversation } = shown;
+  const chat = islandChat(conversation);
   if (live) {
     const line = el("p", "hist-runs");
     line.append(el("i", "hist-spin"), `${t("convs.runningNow")} `, button("hist-link", t("convs.now"), () => {
@@ -270,10 +273,18 @@ function foot(shown: Open, live: Live | undefined, toNow: () => void, redraw: ()
       toNow();
     }));
     node.append(line);
-    return node;
+    if (!chat) return node;
   }
-  const command = shown.history?.command ?? null;
-  if (command) node.append(el("code", "hist-command", command));
+  const command = chat ? null : (shown.history?.command ?? null);
+  if (chat) {
+    node.append(...replyItems(chat, conversation, dismiss, () => {
+      // Its new message shows as soon as the agent writes it.
+      shown.readAt = 0;
+      shown.scroll = "end";
+    }, redraw));
+  } else if (command) {
+    node.append(el("code", "hist-command", command));
+  }
   const actions = el("div", "hist-actions");
   actions.append(keepFocus(button("btn-neutral", t("convs.openFolder"), () => {
     api.conversationFolder(conversation.agent, conversation.id).then(() => {
@@ -289,7 +300,23 @@ function foot(shown: Open, live: Live | undefined, toNow: () => void, redraw: ()
         redraw();
       });
     }), "hist copy"));
-    actions.append(el("span", "hist-gap"), keepFocus(button("btn-allow", t("convs.continue"), () => {
+  }
+  actions.append(el("span", "hist-gap"));
+  const latest = chat ? requestById(chat.records.at(-1) ?? "") : undefined;
+  if (latest && (latest.state === "waiting" || latest.state === "running")) {
+    actions.append(keepFocus(button("btn-deny", t("req.stop"), () => void api.requestsStop(latest.id).catch(() => { /* It ends on its own, or with Ferlo. */ })), "hist stop"));
+  } else if (chat && latest?.agent === "claude-code" && latest.mode === "plan" && latest.state === "done") {
+    // A plan done: carrying it out is the next step (#219).
+    actions.append(keepFocus(button("btn-allow", t("req.runPlan"), () => {
+      runPlan(chat);
+      redraw();
+    }), "hist plan"));
+  }
+  actions.append(keepFocus(button("btn-neutral", t("convs.newHere"), () => {
+    newIn(chat?.agent ?? (conversation.agent === "claude" ? "claude-code" : "codex"), chat?.folder ?? conversation.folder);
+  }), "hist new"));
+  if (command) {
+    actions.append(keepFocus(button("btn-allow", t("convs.continue"), () => {
       shown.said = null;
       shown.busy = !continueInTerminal({ agent: conversation.agent, id: conversation.id });
       // Asked whether to end the terminal: the keys go to that question.

@@ -21,6 +21,13 @@ follows [Semantic Versioning](https://semver.org).
   pull request it opened and its errors, the last 30 messages first.
   **Continue** goes on with it in the island's terminal, in its folder;
   also Open the folder and Copy the command (#262).
+- **Reply to a conversation the island started, under its history:** a
+  field with the box's model, mode and reviewer, in the conversation's own
+  folder; above it, why the last message failed and what the reviewer
+  found (Ask to fix fills the field); Stop while it runs, Run the plan
+  after a plan. "+ New in this folder", under every history, opens the box
+  with that conversation's agent and folder. The notice that a request
+  ended opens its conversation's history (#263).
 - **Hide or delete a conversation:** "…" on a row in All hides it from
   Ferlo (its files stay as they are) or deletes it: once it is stopped,
   after a question, its file goes to the Trash, with 5 s to undo first.

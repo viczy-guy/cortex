@@ -78,6 +78,10 @@
 .hist-command { padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface-inset-soft); box-shadow: inset 0 0 0 1px var(--line-faint); color: var(--text-dim); font: var(--text-xs) / 1.5 var(--font-mono); overflow-wrap: anywhere; user-select: text; }
 .hist-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hist-gap { flex: 1; }
+/* One the island started goes on here (#263): the box's field and choices, in its agent's color. */
+.hist-reply { --ask-color: var(--agent-claude-code); display: flex; flex-direction: column; gap: 6px; }
+.hist-reply[data-who="codex"] { --ask-color: var(--agent-codex); }
+.hist-reply .box-field { flex: 1; min-width: 0; min-height: 0; padding: 0; border: none; line-height: 1.45; }
 .hist-busy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--text-xs); }
 .hist-busy > p { flex-basis: 100%; }
 .hist-said { color: var(--text-dim); font-size: var(--text-xs); }

@@ -162,6 +162,9 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
 .ask-pick b { color: var(--text-strong); font-weight: 600; }
 .ask-opt::after { content: " \25BE"; }
 .ask-pick:hover, .ask-pick.on { background: var(--fill-hover); color: var(--text); }
+/* A reply's folder: shown, not picked (#263). */
+.ask-fixed { cursor: default; }
+.ask-fixed:hover { background: var(--btn-neutral-bg); color: var(--text-dim); }
 .ask-hint { color: var(--text-faint); font-size: var(--text-xs); }
 .ask-menu {
   display: flex;
@@ -201,9 +204,9 @@ button.ask-lead:hover, button.ask-lead.on { background: var(--fill-hover); }
   stroke-linejoin: round;
 }
 .ask-menu--modes, .ask-menu--models { max-height: none; overflow: visible; }
-/* Open, the box needs room, the list in sight under it (#263), its menus and taller terminal too:
-   the panel grows, and the island's window takes 160 more then (`TALL_EXTRA`). */
-.panel:has(.ask) { max-height: calc(560px + var(--grow-h, 0px)); }
+/* Open, the box needs room, the list in sight under it (#263), its menus and taller terminal too;
+   a reply, its history above it: the panel grows, and the island's window takes 160 more then (`TALL_EXTRA`). */
+.panel:has(.ask, .hist-reply) { max-height: calc(560px + var(--grow-h, 0px)); }
 .ask-menu-title { padding: 2px 8px 4px; color: var(--text-faint); font-size: var(--text-xs); }
 .ask-menu-list { display: flex; flex-direction: column; gap: 2px; max-height: 214px; overflow-y: auto; }
 .ask-rich { display: flex; flex: none; align-items: center; gap: 8px; white-space: normal; }

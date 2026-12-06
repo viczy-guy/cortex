@@ -69,7 +69,7 @@ import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLo
 import { helperRows } from "./helpers/helpers";
 import { noticeBoxes } from "./notices/boxes";
 import { closeHistory, historyDrawn, historyItems, historyOpen } from "./history/history";
-import { allEscape, allItems, agentsView, isListed, showNow, staleAll, viewSwitch } from "./history/list";
+import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, showNow, staleAll, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
 import { agentNotice, awayLine, facedBy, githubNotice, joinKind, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
@@ -81,7 +81,7 @@ import { fullOrder, keyedTab, openingView, placed, TAB_PANEL, tabDragging, tabEm
 
 /** The open island as it comes: `OPEN_SIZE` in cortex-core's placement. */
 const OPEN_SIZE: [number, number] = [460, 440];
-/** With the box open (#263), it may take this much more: the list stays in sight under it. */
+/** With the box open (#263), it may take this much more: the list stays in sight under it; and a conversation's reply, its history above it. */
 const TALL_EXTRA = 160;
 /** `MAX_OPEN` in cortex-core's placement: the grip drags it this large at most, the screen first. */
 const MAX_OPEN = 1600;
@@ -699,9 +699,12 @@ function setClock(on: boolean): void {
 /** A click on one notice in the list: that one goes, and GitHub's open. */
 function actOn(notice: ViewNotice): void {
   if (requestNotices.delete(notice.key)) {
-    requestOpen = notice.key.replace(/^request(-wait|-review)?:/, "");
+    // Its conversation's history, with its reply (#263).
+    const record = requestById(notice.key.replace(/^request(-wait|-review)?:/, ""));
+    openListed(record?.session ? { agent: record.agent === "claude-code" ? "claude" : "codex", id: record.session } : null);
+    if (historyOpen()) closeHistory(false);
     setPinned(true);
-    showTab("chats");
+    showTab("agents");
     return;
   }
   if (notice.url) {
@@ -1689,10 +1692,11 @@ function agentItems(count: number): HTMLElement[] {
   if (agentsView() === "all") {
     const live = new Map(snapshot.sessions.map((s) => [s.key.session_id, { tone: toneOf(s), label: stateLabel(s.state) }]));
     // A conversation opened: its history, in place of the list ("‹ All" goes back).
+    openWaiting(render);
     if (historyOpen()) return historyItems(live, mascot, () => {
       showNow();
       render();
-    }, render);
+    }, dismissReview, render);
     return [box(), viewSwitch(count, render), ...allItems(live, render, just)];
   }
   const top = [box(), viewSwitch(count, render)];
@@ -1747,11 +1751,14 @@ function chatList(chats: RequestChat[]): HTMLElement {
     fix: (record) => replyTo(record, fixText(record)),
     // The plan goes on in the mode that asks before each action (#219).
     runPlan: (record) => replyTo(record, t("req.runPlan.text"), "manual"),
-    dismiss: (id) => {
-      requestNotices.delete(`request-review:${id}`);
-      void api.requestsDismissReview(id).catch(() => { /* It stays: a later click tries again. */ });
-    },
+    dismiss: dismissReview,
   });
+}
+
+/** A reviewer's points set aside: its notice goes too. */
+function dismissReview(id: string): void {
+  requestNotices.delete(`request-review:${id}`);
+  void api.requestsDismissReview(id).catch(() => { /* It stays: a later click tries again. */ });
 }
 
 /** The Atlantis tab (#173): a card per pull request, one open. */
@@ -1797,8 +1804,8 @@ async function fitWindow(size: Size): Promise<void> {
 
 const fitSize = (rect: { width: number; height: number }): Size => ({
   width: Math.ceil(rect.width),
-  // The box open, the list under it (#263), may take more.
-  height: Math.min(shownSize()[1] + (document.querySelector(".ask") ? TALL_EXTRA : 0), Math.ceil(rect.height)),
+  // The box open, the list under it (#263), may take more; a reply under its history too.
+  height: Math.min(shownSize()[1] + (document.querySelector(".ask, .hist-reply") ? TALL_EXTRA : 0), Math.ceil(rect.height)),
 });
 /** The last fit held the fan (#86): the next one does not ease from it. */
 let fanFit = false;
