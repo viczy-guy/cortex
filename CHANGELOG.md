@@ -31,9 +31,12 @@ follows [Semantic Versioning](https://semver.org).
   puts your message back in the box, with why (#263).
 - **Hide or delete a conversation:** "…" on a row in All hides it from
   Ferlo (its files stay as they are) or deletes it: once it is stopped,
-  after a question, its file goes to the Trash, with 5 s to undo first.
-  Select hides or deletes several at once; "Show hidden" brings the hidden
-  ones back into the list (#262).
+  after a question, its file goes to the Trash, with 5 s to undo first;
+  never deleted for good: one the Recycle Bin would not take on Windows (a
+  drive without one, a file too big for it, a bin set to delete at once)
+  stays where it is. Select
+  hides or deletes several at once; "Show hidden" brings the hidden ones
+  back into the list (#262).
 - **The mascot has volume:** its face slides toward the mouse over a
   thicker body, and it floats a point with the mouse near. Clicks make it
   happy, dizzy (blue, spiral eyes) or, going on, angry (red, steam), then

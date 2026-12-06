@@ -65,6 +65,16 @@ jobs:
       - name: Rust — tests
         run: cargo test --workspace
 
+      # Left out of a local run: they use the machine's own Recycle Bin, its C$
+      # share and, alone in a process of its own, its setting to delete at once.
+      - name: Rust — the Recycle Bin (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test -p cortex-app --lib recycle_bin -- --ignored --skip at_once
+
+      - name: Rust — the Recycle Bin set to delete at once (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test -p cortex-app --lib at_once -- --ignored
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest
