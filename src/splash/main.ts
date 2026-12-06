@@ -1,7 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 
 import { button, el } from "../shared/dom";
-import { language, setLanguage, t } from "../shared/i18n";
+import { fromRust, language, setLanguage, t } from "../shared/i18n";
 import { api, releaseNotesUrl } from "../shared/ipc";
 import { applyLook } from "../shared/look";
 import { mascotSvg } from "../shared/mascots";
@@ -168,15 +168,16 @@ function updating(root: HTMLElement): void {
     await new Promise((resolve) => window.setTimeout(resolve, UPDATING_MIN_MS));
     try {
       await api.updatesInstall();
-    } catch {
+    } catch (error) {
       // A package dropped from the disk is downloaded again and offered again
       // on the island: nothing to retry from here.
       const status = await api.updatesStatus().catch(() => null);
-      failed(status?.state === "ready");
+      failed(status?.state === "ready", fromRust(String(error)));
     }
   }
 
-  function failed(retry: boolean): void {
+  /** `why`: Rust's message (an install refused because something started meanwhile, say). */
+  function failed(retry: boolean, why: string): void {
     root.classList.add("failed");
     const actions = el("div", "actions");
     actions.append(
@@ -188,6 +189,7 @@ function updating(root: HTMLElement): void {
     view.replaceChildren(
       mascot,
       el("p", "title", t("splash.oops")),
+      el("p", "dim why", why),
       el("p", "dim", t(retry ? "splash.whenever" : "splash.again")),
       actions,
     );

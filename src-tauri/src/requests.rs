@@ -186,19 +186,25 @@ impl RequestsState {
         !inner.running.is_empty() || !inner.queue.is_empty()
     }
 
-    /// Nothing of the island's runs: no conversation, no review of one
-    /// that just ended (marked before its process starts), no "Explain".
-    /// What an update waits for (#265).
-    pub fn settled(&self) -> bool {
+    /// Everything of the island's a restart would cut, by id: its
+    /// conversations, running or waiting their turn, the review of one that
+    /// just ended (marked before its process starts) and "Explain". An update
+    /// waits for none to be left, and is never started over a new one (#265).
+    pub fn live(&self) -> HashSet<String> {
         let inner = self.lock();
-        inner.running.is_empty()
-            && inner.queue.is_empty()
-            && inner.once.is_empty()
-            && !inner.saved.log.iter().any(|r| {
-                r.review
-                    .as_ref()
-                    .is_some_and(|v| v.state == ReviewState::Running)
-            })
+        let reviews = inner.saved.log.iter().filter(|r| {
+            r.review
+                .as_ref()
+                .is_some_and(|v| v.state == ReviewState::Running)
+        });
+        inner
+            .running
+            .keys()
+            .cloned()
+            .chain(inner.queue.iter().map(|job| job.id.clone()))
+            .chain(inner.once.keys().cloned())
+            .chain(reviews.map(|r| r.id.clone()))
+            .collect()
     }
 
     /// The agents' own ids of the conversations asked from the island (#262).
@@ -651,7 +657,7 @@ mod tests {
         let state = RequestsState {
             inner: Mutex::new(Inner::default()),
         };
-        assert!(!state.busy() && state.settled());
+        assert!(!state.busy() && state.live().is_empty());
         let mut record = Record::new("r1".into(), Agent::ClaudeCode, "", "/tmp", "hi", 1);
         record.review = Some(Review {
             state: ReviewState::Running,
@@ -662,12 +668,16 @@ mod tests {
         state.lock().saved.log.push(record);
         // Its conversation ended: nothing to ask about, but an update still waits.
         assert!(!state.busy());
-        assert!(!state.settled());
+        assert_eq!(state.live(), HashSet::from(["r1".to_string()]));
+        // Its process started: the same id, so an update that accepted the
+        // conversation accepts its review too.
         state.lock().saved.log[0].review = None;
         state.lock().once.insert("r1".into(), 7);
-        assert!(!state.settled());
+        assert_eq!(state.live(), HashSet::from(["r1".to_string()]));
+        state.lock().once.insert("explain:n".into(), 8);
+        assert_eq!(state.live().len(), 2);
         state.lock().once.clear();
-        assert!(state.settled());
+        assert!(state.live().is_empty());
     }
 
     #[test]

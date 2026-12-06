@@ -3,6 +3,7 @@
 use crate::{prefs, requests::RequestsState, state::AppState};
 use serde::Serialize;
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
     time::Duration,
@@ -56,11 +57,21 @@ struct Inner {
     revision: u64,
     /// The user clicked **Update and restart**: only then may the update
     /// screen install (the welcome screen shares its window and rights).
-    armed: bool,
+    armed: Option<Accepted>,
     /// An install runs: nothing checks, installs or restarts meanwhile.
     installing: bool,
     /// Bumped by every "When they finish" and its ×: one wait looks at a time.
     wait_turn: u64,
+}
+
+/// What a restart would cut when the update started, which its click (or
+/// the end of its wait) accepted: anything new since is not cut unasked
+/// (#265).
+struct Accepted {
+    /// [`RequestsState::live`] then.
+    runs: HashSet<String>,
+    /// The island's Terminal was open.
+    shell: bool,
 }
 
 impl Inner {
@@ -111,7 +122,7 @@ impl UpdateState {
                 },
                 ready: None,
                 revision: 0,
-                armed: false,
+                armed: None,
                 installing: false,
                 wait_turn: 0,
             }),
@@ -125,7 +136,7 @@ impl UpdateState {
 
     /// The update screen closed: installing needs a new click.
     pub fn disarm(&self) {
-        self.lock().armed = false;
+        self.lock().armed = None;
     }
 
     /// A restart now could leave the app half replaced. Asked by the macOS
@@ -156,7 +167,7 @@ pub fn updates_set_enabled(
     if !inner.installing {
         forget_package();
     }
-    inner.armed = false;
+    inner.armed = None;
     let status = &mut inner.status;
     status.enabled = Some(enabled);
     status.waiting = false;
@@ -204,6 +215,10 @@ pub async fn updates_start(
 /// Arms and opens the update screen; from a wait, only if that wait still
 /// stands: its × may come between the look and this.
 fn start(app: &AppHandle, state: &UpdateState, wait: Option<u64>) -> Result<(), String> {
+    let accepted = Accepted {
+        runs: app.state::<RequestsState>().live(),
+        shell: crate::terminal::shell_open(app),
+    };
     {
         let mut inner = state.lock();
         if wait.is_some_and(|turn| turn != inner.wait_turn || !inner.status.waiting) {
@@ -216,7 +231,7 @@ fn start(app: &AppHandle, state: &UpdateState, wait: Option<u64>) -> Result<(), 
         if inner.ready.is_none() {
             return Err("No update is ready.".into());
         }
-        inner.armed = true;
+        inner.armed = Some(accepted);
         // Started: nothing waits for the conversations anymore.
         if inner.status.waiting {
             inner.status.waiting = false;
@@ -270,7 +285,9 @@ async fn wait_for_conversations(app: AppHandle, turn: u64) {
                 return;
             }
         }
-        if !app.state::<RequestsState>().settled() || no_cards(&app.state::<AppState>()).is_err() {
+        if !app.state::<RequestsState>().live().is_empty()
+            || no_cards(&app.state::<AppState>()).is_err()
+        {
             continue;
         }
         if let Err(err) = start(&app, &state, Some(turn)) {
@@ -293,14 +310,18 @@ pub async fn updates_install(
 ) -> Result<(), String> {
     crate::windows::keep_splash();
     no_cards(&board)?;
-    // One started while the update screen showed: it is not cut unasked (#265).
-    if requests.busy() {
-        return Err("A conversation of the island started: update once it ends.".into());
-    }
+    let live = requests.live();
+    let shell = crate::terminal::shell_open(&app);
     let (update, path, revision) = {
         let mut inner = state.lock();
-        if !inner.armed || inner.installing {
-            return Err("No update is ready.".into());
+        let accepted = match &inner.armed {
+            Some(accepted) if !inner.installing => accepted,
+            _ => return Err("No update is ready.".into()),
+        };
+        // Started while the update screen showed (a conversation, a review,
+        // "Explain", the Terminal): it is not cut unasked (#265).
+        if !live.is_subset(&accepted.runs) || (shell && !accepted.shell) {
+            return Err("Something started on the island meanwhile: update once it ends.".into());
         }
         let Some((update, path)) = inner.ready.take() else {
             return Err("No update is ready.".into());
@@ -344,7 +365,7 @@ pub async fn updates_install(
         } else {
             let _ = std::fs::remove_file(&path);
             // The package found next is another one: it waits for its own click.
-            inner.armed = false;
+            inner.armed = None;
             if current {
                 inner.status.state = "error";
                 inner.status.version = None;

@@ -1217,8 +1217,11 @@ island's runs (its conversations, their reviews, "Explain") and no card
 waits, Rust opens the update screen by itself (it takes no keyboard); the
 Terminal is not waited for; the × gives up. The question goes when the
 island folds, when what it named has ended, when the update goes or when a
-card comes first; the pill asks again. A conversation started while the
-update screen shows makes the install refuse, with why.
+card comes first; the pill asks again. The click accepts what a restart
+cuts at that moment (with nothing asked about, reviews and "Explain" are cut
+as before): anything that starts while the update screen shows (a
+conversation, a review, "Explain", the Terminal) makes the install refuse,
+and the screen says why.
 
 On Linux,
 only the AppImage updates itself; `.deb` and `.rpm` installs show the setting as
