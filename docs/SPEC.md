@@ -393,23 +393,36 @@ The same window shows the updates (#127):
   seconds, in which nothing of the island's starts, not even a conversation
   waiting its turn or a review; on Windows the installer closes the app at
   once). Always night, in both themes; with Reduce motion nothing moves.
-- **After an update** the new copy shows the short opening at its first
-  launch, even at login or after a recovery restart (an update restart keeps
-  the old arguments): no journey, a parcel drops where the mascot stands and
-  it springs out with a **NEW** stamp, to the chord alone. The bubble says
-  "We got an update! Want to see what's new?" over **Not now** and **See
-  what's new**; with nothing to show for the versions since the one used
-  last, it says "Update complete, let's get to work?" over **Time to work!**
-  alone. It waits and closes as the opening does. Each launch saves its
+- **After an update** the new copy shows its arrival at its first launch,
+  even at login or after a recovery restart (an update restart keeps the old
+  arguments): the same road at dawn, the sun behind the town and nothing
+  going by. The car comes in and stops, the user's mascot at the wheel; the
+  parcel on its roof opens with a light and a few sparks, to the opening's
+  chord alone, and a **NEW** stamp pops out of it. Then a bubble, in the
+  windows' look (dark or light as the system), says the version: "0.3.2 is
+  here! Want to see what's new?" over **Not now** and **See what's new**;
+  with nothing to show for the versions since the one used last, "0.3.2 is
+  here! Let's get to work?" over **Time to work!** alone. A click skips to
+  the last frame, and Reduce motion or the opening turned off shows it at
+  once, as the opening does. It waits as the opening does; then, or on
+  **Not now**, the bubble and the stamp go, the car drives off to the right
+  (the "vrum", when the opening's sound is on) and the island lands. Each launch saves its
   version in the preferences (`last_version`); another one there means an
   update, however it was installed. 0.3.0 and 0.3.1 saved none: a saved
   "open at login" answer then tells an update from a new install.
 - **What's new in vX** (#180): the opening's **What's new?** and the
   update's **See what's new** grow the same window (560 points wide, as
   tall as its content up to 560, centered); it no longer opens by itself.
-  One card per novelty (picture, title, one sentence), the fixes
+  It is in the windows' look, dark or light as the system, the user's
+  mascot smiling by the title (none with "No mascot"). One card per
+  novelty (picture, title, one sentence), the fixes
   folded, and each version skipped before it in a folded section of its own,
-  the last 5 at most. It stays until **Let's get to work** or the X: no
+  the last 5 at most. A card can end in **See where it is ›**: it opens the
+  Settings page or the island's tab where the novelty lives (Notices or
+  Agents, the tabs always there), and the list goes. The island opens on
+  that tab as a click on it would, but without taking the keyboard: on
+  Windows and Linux it stays until a click in it, as with the first steps.
+  The list stays until **Let's get to work** or the X: no
   timer, no click elsewhere, and it never takes the keyboard. The island
   appears as it grows, so cards keep coming. Settings → About → **What's
   new** opens the same list (unless an

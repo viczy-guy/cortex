@@ -13,6 +13,14 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** An SVG element, with its attributes and children: the splash's drawings (the opening's, the road's). */
+export function shape(tag: keyof SVGElementTagNameMap, attrs: Record<string, string | number>, ...children: SVGElement[]): SVGElement {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  node.append(...children);
+  return node;
+}
+
 /** Copies a text; whether it went. */
 export async function copy(text: string): Promise<boolean> {
   try {

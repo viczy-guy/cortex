@@ -2,7 +2,8 @@
    Always night, in both themes: it is a drawing (its colors are `--road-*`).
    The camera follows the car, so the world goes by, each layer at its pace;
    `stop` (an error) freezes it where it was, `leave` stops the camera and the
-   car speeds off. With Reduce motion, nothing moves. */
+   car speeds off. At `dawn`, after the update, the world stands still and the
+   car comes in (below). With Reduce motion, nothing moves. */
 
 .road {
   position: absolute;
@@ -152,17 +153,17 @@
 .road.leave .whoosh { opacity: 1; transition: opacity 0.2s 0.15s; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .road .rstars circle:nth-child(3n) { animation: road-twinkle 2.6s ease-in-out infinite; }
-  .road .city { animation: road-scroll 40s linear infinite; }
-  .road .hills { animation: road-scroll 14s linear infinite; }
-  .road .lamps { animation: road-scroll 3.1s linear infinite; }
-  .road .dash { animation: road-dash 0.34s linear infinite; }
-  .road .chassis { animation: road-bob 0.42s ease-in-out infinite alternate; }
-  .road .wheel { animation: road-spin 0.42s linear infinite; }
+  .road:not(.dawn) .rstars circle:nth-child(3n) { animation: road-twinkle 2.6s ease-in-out infinite; }
+  .road:not(.dawn) .city { animation: road-scroll 40s linear infinite; }
+  .road:not(.dawn) .hills { animation: road-scroll 14s linear infinite; }
+  .road:not(.dawn) .lamps { animation: road-scroll 3.1s linear infinite; }
+  .road:not(.dawn) .dash { animation: road-dash 0.34s linear infinite; }
+  .road:not(.dawn) .chassis { animation: road-bob 0.42s ease-in-out infinite alternate; }
+  .road:not(.dawn) .wheel { animation: road-spin 0.42s linear infinite; }
   /* Stopped, the world and the wheels stay where they were; leaving, only the camera stops. */
   .road.stop :is(.strip, .dash, .chassis, .wheel),
   .road.leave :is(.strip, .dash) { animation-play-state: paused; }
-  .road.leave .wheel { animation-duration: 0.16s; }
+  .road.leave .wheel { animation: road-spin 0.16s linear infinite; }
   .road.stop :is(.hl, .tl) { animation: road-hazard 0.8s steps(1) infinite; }
   .road.stop .warn { animation: road-pop 0.3s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
   .road .panel { animation: road-up 0.25s ease-out both; }
@@ -177,4 +178,87 @@
 @keyframes road-spin { to { transform: rotate(360deg); } }
 @keyframes road-hazard { 50% { opacity: 0.15; } }
 @keyframes road-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
-@keyframes road-up { from { opacity: 0; transform: translateY(8px); } }
+/* Its own end: the arrival's light and buttons stand at 0 until they rise. */
+@keyframes road-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* ---- At dawn, after the update (#265) -------------------------------------
+   The new version comes back on the same road as the sun comes up: the car
+   comes in and stops, the parcel opens with the Aurora's chord, NEW, then
+   the balloon with the version over the buttons, in the windows' look.
+   `#splash.arrival` plays it (`play`) or shows its last frame (`rest`: a
+   click, Reduce motion, the opening turned off); `leave` drives the car off. */
+.road.dawn {
+  --road-sky-1: var(--road-dawn-sky-1);
+  --road-sky-2: var(--road-dawn-sky-2);
+  --road-sky-3: var(--road-dawn-sky-3);
+  --road-city: var(--road-dawn-city);
+  --road-window: var(--road-dawn-window);
+  --road-hill: var(--road-dawn-hill);
+  --road-tree: var(--road-dawn-tree);
+  --road-lamp: var(--road-dawn-lamp);
+}
+.road.dawn .rstars { opacity: 0.22; }
+.road.dawn :is(.lglow, .cone, .beam, .hud) { display: none; }
+.road .sun {
+  left: 24px;
+  top: 120px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--road-sun-1), var(--road-sun-2) 60%, var(--road-sun-3));
+  box-shadow: 0 0 46px var(--road-sun-glow);
+}
+.road .light { left: 172px; top: 158px; width: 60px; height: 40px; border-radius: 50%; background: radial-gradient(closest-side, var(--road-light), transparent); opacity: 0; }
+.road .glint { left: 198px; top: 186px; width: 6px; height: 6px; border-radius: 50%; background: var(--road-glint); box-shadow: 0 0 8px var(--opening-stamp); opacity: 0; }
+.road .stamp {
+  left: 214px;
+  top: 170px;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: var(--opening-stamp);
+  box-shadow: 0 2px 0 var(--road-stamp-edge), 0 6px 14px var(--road-shadow);
+  color: var(--road-stamp-ink);
+  font: 800 var(--text-xs) var(--font);
+  rotate: 10deg;
+  opacity: 0;
+}
+.road .say {
+  left: 0;
+  right: 0;
+  top: 18px;
+  width: max-content;
+  max-width: 420px;
+  margin-inline: auto;
+  padding: 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-card-solid);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  opacity: 0;
+}
+.road .acts { left: 0; right: 0; top: 80px; display: flex; justify-content: center; gap: 10px; opacity: 0; pointer-events: none; }
+.arrival.rest .road :is(.light, .stamp, .say, .acts) { opacity: 1; }
+.arrival.rest .road .acts { pointer-events: auto; }
+.arrival.rest .road .lid { transform: rotate(-38deg); }
+/* Leaving, what stands in the air goes as the car does: only the car drives off. */
+.arrival.rest .road.leave :is(.light, .stamp, .say, .acts) { opacity: 0; transition: opacity 0.25s; }
+.arrival.play { cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) {
+  .arrival.play .car { animation: road-in 1.2s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+  .arrival.play .wheel { animation: road-spin 0.42s linear 3; }
+  .arrival.play .lid { animation: road-lid 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) 1.35s both; }
+  .arrival.play .light { animation: road-up 0.4s ease-out 1.4s both; }
+  /* `forwards`: before the parcel opens there are no sparks. */
+  .arrival.play .glint { animation: road-glint 0.7s ease-out 1.4s forwards; }
+  .arrival.play .stamp { animation: road-pop 0.35s cubic-bezier(0.2, 1.5, 0.4, 1) 1.5s both; }
+  .arrival.play .say { animation: road-pop 0.35s cubic-bezier(0.2, 1.5, 0.4, 1) 2.6s both; }
+  .arrival.play .acts { animation: road-up 0.3s ease-out 2.8s both; }
+}
+@keyframes road-in { from { transform: translateX(-330px); } }
+@keyframes road-lid { 40% { transform: translateY(-7px) rotate(-20deg); } to { transform: rotate(-38deg); } }
+@keyframes road-glint { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate(var(--gx), var(--gy)) scale(0.4); } }

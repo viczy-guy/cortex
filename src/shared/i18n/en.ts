@@ -947,6 +947,8 @@ export const en = {
   "opening.updated": "We got an update! Want to see what's new?",
   "opening.later": "Not now",
   "opening.see": "See what's new",
+  "opening.arrived": (version: string) => `${version} is here! Want to see what's new?`,
+  "opening.arrivedWork": (version: string) => `${version} is here! Let's get to work?`,
   "opening.new": "NEW",
   "splash.updated": "Update complete, let's get to work?",
   "splash.updating": "Updating Ferlo",
@@ -966,6 +968,7 @@ export const en = {
 
   // What's new, after an update and from Settings → About (#180).
   "news.title": (version: string) => `What's new in v${version}`,
+  "news.where": "See where it is ›",
   "news.fixes": "Fixes",
   "news.github": "See it on GitHub",
   "news.go": "Let's get to work",

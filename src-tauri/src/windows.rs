@@ -11,11 +11,41 @@ use crate::{macos, server};
 /// reviewer's block (#86), from the box's "Adjust…", the suggestion box in
 /// About (#250), from the menu-bar item, and the Overview and Personalization,
 /// from the island's first steps (#264).
-/// "problem": a suggestion with the failed update written in it (#265).
-pub(crate) const SETTINGS_PLACES: [&str; 5] =
-    ["reviewer", "suggestion", "overview", "look", "problem"];
+/// "problem": a suggestion with the failed update written in it (#265); any
+/// page's name opens that page (What's new's "See where it is", #265).
+pub(crate) const SETTINGS_PLACES: [&str; 12] = [
+    "reviewer",
+    "suggestion",
+    "problem",
+    "overview",
+    "agents",
+    "skills",
+    "island",
+    "look",
+    "notices",
+    "github",
+    "general",
+    "about",
+];
 /// An open Settings window hears where to go.
 pub(crate) const SETTINGS_AT_EVENT: &str = "cortex://settings-at";
+/// The island hears which tab to open on (#265).
+pub(crate) const ISLAND_SHOW_EVENT: &str = "cortex://island-show";
+
+/// What's new's "See where it is" on one of the island's features (#265):
+/// the island opens on its tab, as a click on it would.
+#[tauri::command]
+pub(crate) fn island_show(app: AppHandle, tab: String) -> Result<(), String> {
+    if !cortex_core::prefs::ISLAND_TABS.contains(&tab.as_str()) {
+        return Err("Unknown tab.".into());
+    }
+    // An event with nobody to hear it is no error: What's new would close for nothing.
+    if app.get_webview_window("island").is_none() {
+        return Err("No island.".into());
+    }
+    app.emit_to("island", ISLAND_SHOW_EVENT, tab)
+        .map_err(|e| e.to_string())
+}
 
 #[tauri::command]
 pub(crate) async fn open_settings(app: AppHandle, at: Option<String>) -> Result<(), String> {
@@ -191,8 +221,9 @@ pub(crate) fn spawn_open_settings(app: AppHandle) {
     });
 }
 
-/// `landed`: the opening's scene shrank toward the island (#192), which
-/// then lands; any other screen just goes.
+/// `landed`: the opening's own way out ran (the assembly shrank toward the
+/// island, or the arrival's car drove off: #192, #265), and the island
+/// lands; any other screen just goes.
 #[tauri::command]
 pub(crate) fn splash_done(app: AppHandle, landed: Option<bool>) {
     LANDED.store(landed == Some(true), std::sync::atomic::Ordering::Release);

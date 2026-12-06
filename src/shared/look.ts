@@ -34,11 +34,6 @@ export function applyLook(prefs: IslandPrefs): void {
   // Read by the mascot alone (island.css, splash.css): `--mascot` stays what else is drawn with.
   if (restsInBrand(prefs, prefs.mascot)) style.setProperty("--mascot-rest", "var(--brand)");
   else style.removeProperty("--mascot-rest");
-  // The brand's shades: the app's own as drawn, a picked color mixed toward black.
-  for (const [token, share] of [["--brand-hill", 88], ["--brand-ground", 60], ["--brand-road", 45]] as const) {
-    if (prefs.main_picked) style.setProperty(token, `color-mix(in srgb, ${prefs.color_main} ${share}%, var(--notch))`);
-    else style.removeProperty(token);
-  }
   style.setProperty("--mascot-body", prefs.body_shown);
   style.setProperty("--mascot-bandana", prefs.color_bandana);
 }
