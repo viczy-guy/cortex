@@ -18,6 +18,12 @@ pub const UPDATES_EVENT: &str = "cortex://updates";
 pub const UPDATE_ASK_EVENT: &str = "cortex://update-ask";
 /// While it waits for them, how often it looks whether they ended.
 const WAIT_EVERY: Duration = Duration::from_secs(1);
+/// The install's refusals, which the update screen words (#265): something
+/// of the island's started while it showed, or a card waits for an answer.
+pub const STARTED: &str = "started";
+pub const CARDS: &str = "cards";
+/// Installed, the update screen's car speeds off before Ferlo restarts (#265).
+const CAR_LEAVES: Duration = Duration::from_millis(1250);
 // shortcut: every minute while the maintainer tests releases (24/11/2026);
 // back to 6 hours when the testing phase ends (#158).
 const CHECK_EVERY: Duration = Duration::from_secs(60);
@@ -62,6 +68,16 @@ struct Inner {
     installing: bool,
     /// Bumped by every "When they finish" and its ×: one wait looks at a time.
     wait_turn: u64,
+    /// The last install that failed, for "Report the problem" (#265).
+    failure: Option<UpdateFailure>,
+}
+
+/// An install that failed: the versions and Rust's message (#265).
+#[derive(Clone, Serialize)]
+pub struct UpdateFailure {
+    from: String,
+    to: Option<String>,
+    message: String,
 }
 
 /// What a restart would cut when the update started, which its click (or
@@ -126,6 +142,7 @@ impl UpdateState {
                 armed: None,
                 installing: false,
                 wait_turn: 0,
+                failure: None,
             }),
             wake: Notify::new(),
         }
@@ -329,10 +346,12 @@ async fn wait_for_conversations(app: AppHandle, turn: u64, named: HashSet<u64>) 
     }
 }
 
-/// Install the downloaded update and restart; called by the update screen.
-/// A failed install of a good package keeps it, so the screen can try again
-/// and the island keeps offering it; a package unusable on disk is dropped,
-/// downloaded again and offered again, for a new click.
+/// Install the downloaded update; called by the update screen. Installed,
+/// Ferlo restarts once the screen's car has left (#265). A failed install of
+/// a good package keeps it, so the screen can try again and the island keeps
+/// offering it; a package unusable on disk is dropped, downloaded again and
+/// offered again, for a new click. A failure (not a refusal: something
+/// started, a card waits) is kept for "Report the problem".
 #[tauri::command]
 pub async fn updates_install(
     app: AppHandle,
@@ -340,8 +359,35 @@ pub async fn updates_install(
     board: State<'_, AppState>,
     requests: State<'_, RequestsState>,
 ) -> Result<(), String> {
+    let to = state.lock().status.version.clone();
+    let installed = install(app.clone(), &state, &board, &requests).await;
+    if let Err(message) = &installed {
+        if message != STARTED && message != CARDS {
+            state.lock().failure = Some(UpdateFailure {
+                from: app.package_info().version.to_string(),
+                to,
+                message: message.clone(),
+            });
+        }
+    }
+    installed
+}
+
+/// The last install that failed (#265): Settings writes it into the
+/// suggestion "Report the problem" opens.
+#[tauri::command]
+pub fn updates_failure(state: State<'_, UpdateState>) -> Option<UpdateFailure> {
+    state.lock().failure.clone()
+}
+
+async fn install(
+    app: AppHandle,
+    state: &UpdateState,
+    board: &AppState,
+    requests: &RequestsState,
+) -> Result<(), String> {
     crate::windows::keep_splash();
-    no_cards(&board)?;
+    no_cards(board).map_err(|_| CARDS.to_owned())?;
     // From `installing` on, nothing new of the island's starts. What started
     // while the update screen showed (a conversation, a review, "Explain", a
     // shell) is not cut unasked (#265). Never looked at under this lock: the
@@ -368,7 +414,7 @@ pub async fn updates_install(
                 forget_package();
             }
             return Err(if started {
-                "Something started on the island meanwhile: update once it ends."
+                STARTED
             } else {
                 "No update is ready."
             }
@@ -426,8 +472,13 @@ pub async fn updates_install(
     // Windows never gets here (its installer exits the app): the next
     // launch removes the package.
     let _ = std::fs::remove_file(&path);
-    crate::server::release_endpoint();
-    app.restart()
+    // The screen's car leaves first; `installing` stays set until the end.
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(CAR_LEAVES).await;
+        crate::server::release_endpoint();
+        app.restart();
+    });
+    Ok(())
 }
 
 /// Checks at launch and every `CHECK_EVERY` while on; a found update is

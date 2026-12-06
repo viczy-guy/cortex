@@ -18,7 +18,7 @@ import { drawLook, lookPage } from "./pages/look";
 import { drawNotices, noticesPage } from "./pages/notices";
 import { drawOverview, overviewPage } from "./pages/overview";
 import { extensionsWaiting, loadExtensions, skillsPage } from "./pages/skills";
-import { focusSuggestion } from "./pages/suggestion";
+import { draftSuggestion, focusSuggestion } from "./pages/suggestion";
 import { changed, go, onChange, type PageId, S, setGo } from "./state";
 
 // The language first: every text below is drawn in it (#154).
@@ -207,9 +207,17 @@ function showSuggestion(): void {
   show("about");
   focusSuggestion();
 }
+/** The update screen's "Report the problem" (#265): the suggestion, "Something doesn't work", with the failed install written. */
+function showProblem(): void {
+  showSuggestion();
+  api.updatesFailure().then((failure) => {
+    if (failure) draftSuggestion("broken", t("suggest.updateFailed", failure.from, failure.to ?? "?", fromRust(failure.message)));
+  }).catch(() => { /* An empty suggestion, then. */ });
+}
 const at = new URLSearchParams(window.location.search).get("at");
 if (at === "reviewer") showReviewer();
 if (at === "suggestion") showSuggestion();
+if (at === "problem") showProblem();
 // The island's first steps (#264): GitHub's "Sign in ›" (the Overview's step turns it on) and the mascot's "Change".
 if (at === "overview" || at === "look") go(at);
 // Opened again (another language), it goes back to the page it was on, not here.
@@ -266,6 +274,7 @@ async function start(): Promise<void> {
   await listen<string>(SETTINGS_AT_EVENT, ({ payload }) => {
     if (payload === "reviewer") showReviewer();
     if (payload === "suggestion") showSuggestion();
+    if (payload === "problem") showProblem();
     if (payload === "overview" || payload === "look") go(payload);
   });
   // Only macOS reports a screen change; elsewhere the list is read again

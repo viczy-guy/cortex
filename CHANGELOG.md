@@ -192,6 +192,12 @@ follows [Semantic Versioning](https://semver.org).
   corner counts what you have not seen, in the color of the most urgent:
   green, blue and turquoise leave the island's edge once their phrase ends,
   amber and red stay until you act (#258).
+- **Updating is a short drive at night:** your mascot drives the new
+  version home, its parcel on the roof; installed, the car speeds off and
+  Ferlo opens again. If it fails, the car stops with its hazard lights on:
+  go on with the version you have, try again, see the details, or **Report
+  the problem**, which opens a suggestion with what happened already
+  written in (#265).
 
 ### Fixed
 

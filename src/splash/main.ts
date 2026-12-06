@@ -1,13 +1,14 @@
 import { getVersion } from "@tauri-apps/api/app";
 
-import { button, el } from "../shared/dom";
+import { button, copy, el } from "../shared/dom";
 import { fromRust, language, setLanguage, t } from "../shared/i18n";
-import { api, releaseNotesUrl } from "../shared/ipc";
+import { api, releaseNotesUrl, UPDATE_CARDS, UPDATE_STARTED } from "../shared/ipc";
 import { applyLook } from "../shared/look";
 import { mascotSvg } from "../shared/mascots";
-import { setSoundPrefs } from "../shared/sounds";
+import { playSound, setSoundPrefs } from "../shared/sounds";
 import { type Release, RELEASES } from "./news";
 import { opening } from "./opening";
+import { road } from "./road";
 import { shown } from "./versions";
 
 /** How long "Updating…" shows before the install starts, so it is seen at all. */
@@ -144,27 +145,28 @@ function day(date: string): string {
 }
 
 /**
- * "Updating…" while Rust installs; on success the app restarts and this page
- * goes with it. A failure never keeps the user from working: they can try
- * again or go on with the version they have.
+ * "Updating…" (#265): the road at night while Rust installs. Installed, the
+ * car leaves, with a short "vrum" when the opening's sounds are on, and Rust
+ * restarts once it is gone. A failure never keeps the user from working: the
+ * car stops, and a panel offers to go on with the version they have, to try
+ * again, the details and to report it.
  */
 function updating(root: HTMLElement): void {
-  root.classList.add("update");
-  const view = el("div", "stack");
-  root.append(view);
-  const versions = el("p", "dim");
-  const mascot = mascotBox();
+  const scene = road(prefs?.mascot ?? null);
+  root.className = "update";
+  root.replaceChildren(scene.root);
+  const versions = el("span");
+  scene.hud.append(el("b", undefined, t("splash.updating")), versions, el("small", undefined, t("splash.takes")));
   Promise.all([getVersion(), api.updatesStatus()]).then(([from, status]) => {
     if (status.version) versions.textContent = `${from} → ${status.version}`;
   }).catch(() => { /* The versions are a nicety. */ });
+  let panel: HTMLElement | null = null;
 
   void install();
 
   async function install(): Promise<void> {
-    root.classList.remove("failed");
-    const track = el("span", "track");
-    track.append(el("i"));
-    view.replaceChildren(mascot, el("p", "title", t("splash.updating")), track, versions);
+    panel?.remove();
+    scene.drive();
     await new Promise((resolve) => window.setTimeout(resolve, UPDATING_MIN_MS));
     try {
       await api.updatesInstall();
@@ -172,26 +174,47 @@ function updating(root: HTMLElement): void {
       // A package dropped from the disk is downloaded again and offered again
       // on the island: nothing to retry from here.
       const status = await api.updatesStatus().catch(() => null);
-      failed(status?.state === "ready", fromRust(String(error)));
+      failed(String(error), status?.state === "ready");
+      return;
     }
+    // Installed: Rust restarts once the car is gone (`CAR_LEAVES`).
+    scene.leave();
+    if (prefs?.sound && prefs.opening_sound) playSound("vrum", true);
   }
 
-  /** `why`: Rust's message (an install refused because something started meanwhile, say). */
-  function failed(retry: boolean, why: string): void {
-    root.classList.add("failed");
-    const actions = el("div", "actions");
-    actions.append(
-      button("btn-neutral", t("splash.continue"), () => {
-        api.splashDone().catch(() => { /* Rust closes the splash if IPC fails. */ });
-      }),
-    );
-    if (retry) actions.append(button("btn-allow", t("splash.retry"), () => void install()));
-    view.replaceChildren(
-      mascot,
-      el("p", "title", t("splash.oops")),
-      el("p", "dim why", why),
-      el("p", "dim", t(retry ? "splash.whenever" : "splash.again")),
-      actions,
-    );
+  function failed(error: string, retry: boolean): void {
+    // A refusal (something started, a card waits): nothing broke, nothing to report.
+    const refused = error === UPDATE_STARTED ? t("splash.started") : error === UPDATE_CARDS ? t("splash.cards") : null;
+    scene.stop(!retry);
+    panel = el("div", "panel");
+    panel.dataset.scheme = "system";
+    panel.setAttribute("role", "alertdialog");
+    panel.setAttribute("aria-label", t("splash.oops"));
+    const head = el("div", "phead");
+    head.append(el("span", "uicon", "!"), el("b", undefined, t("splash.oops")));
+    const said = refused ?? (retry ? t("splash.stopped") : `${t("splash.lost")} ${t("splash.again")}`);
+    const row = el("div", "prow");
+    const go = button("", t("splash.continue"), () => {
+      api.splashDone().catch(() => { /* Rust closes the splash if IPC fails. */ });
+    });
+    const again = retry ? button("btn-primary", t("splash.retry"), () => void install()) : null;
+    row.append(go, ...(again ? [again] : []));
+    panel.append(head, el("p", undefined, said), row);
+    if (refused === null) {
+      row.append(el("span", "sp"), button("link", t("splash.report"), () => {
+        api.openSettings("problem").catch(() => { /* Settings is a nicety here. */ });
+      }));
+      const text = [fromRust(error), versions.textContent].filter(Boolean).join("\n");
+      const details = el("details", "udet");
+      const copyIt = button("link copy", t("splash.copy"), () => {
+        void copy(text).then((copied) => {
+          copyIt.textContent = copied ? t("splash.copied") : t("splash.copy");
+        });
+      });
+      details.append(el("summary", undefined, t("splash.details")), el("pre", undefined, text), copyIt);
+      panel.append(details);
+    }
+    scene.root.append(panel);
+    (again ?? go).focus();
   }
 }

@@ -15,7 +15,7 @@ import { aim, endReaction, type LayerOptions, type Layered, layeredMascot, play,
 import type { Mascot } from "./mascots";
 import { playSound } from "./sounds";
 
-export type Moment = "brand" | "hero" | "about" | "empty" | "done" | "gallery" | "pill" | "island" | "opening";
+export type Moment = "brand" | "hero" | "about" | "empty" | "done" | "gallery" | "pill" | "island" | "opening" | "road";
 type Mood = "happy" | "wide" | "dizzy" | "angry" | "asleep";
 
 interface Look extends LayerOptions {
@@ -36,6 +36,8 @@ const LOOK: Record<Moment, Look> = {
   pill: { w: 26, island: true, turn: 0.8, poke: false, follow: false },
   island: { w: 30, island: true, float: "near", floatPx: 1, turn: 0.8, poke: true, follow: true },
   opening: { w: 168, float: "always", floatPx: 6, floatS: 3.6, shine: true, shadow: true, poke: true, follow: true },
+  // At the wheel of the update's car (#265): it looks ahead, down the road.
+  road: { w: 48, turn: 0.5, poke: false, follow: false },
 };
 
 interface Live {
@@ -165,10 +167,13 @@ export function setMascot(mascot: Mascot): void {
 }
 
 /** At rest, smiling (all done) or not. */
-export function setHappy(host: HTMLElement, happy: boolean): void {
+export const setHappy = (host: HTMLElement, happy: boolean): void => setBase(host, happy ? "happy" : null);
+
+/** Its mood at rest: smiling (all done), eyes wide (the road's car stopped, #265), or none. */
+export function setBase(host: HTMLElement, mood: "happy" | "wide" | null): void {
   const live = all.find((l) => l.host === host);
-  if (!live || (live.base === "happy") === happy) return;
-  live.base = happy ? "happy" : null;
+  if (!live || live.base === mood) return;
+  live.base = mood;
   if (!live.l?.reaction) feel(live, live.base);
 }
 

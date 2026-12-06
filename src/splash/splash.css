@@ -34,53 +34,9 @@ body {
   background: currentColor;
 }
 
-/* ---- While updating (#127) ------------------------------------------- */
+/* ---- While updating (#265): the road, in road.css ----------------------- */
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 0 28px;
-  text-align: center;
-}
-
-.dim {
-  color: var(--text-faint);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.failed .mascot { color: var(--tone-amber); }
-/* Rust's reason, which can be long (an OS error): three lines at most. */
-.why { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.stack .actions { margin-top: 8px; }
-
-/* No real progress to show (the package is already downloaded and checked):
-   a bar that keeps moving says "working on it" without pretending a percent. */
-.track {
-  position: relative;
-  width: 160px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--surface-border);
-}
-
-.track i {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 40%;
-  border-radius: inherit;
-  background: var(--brand);
-  animation: progress 1100ms ease-in-out infinite;
-}
-
-@keyframes progress {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(250%); }
-}
+#splash.update { display: block; overflow: hidden; }
 
 /* ---- What's new (#180) ----------------------------------------------- */
 
@@ -253,11 +209,12 @@ details.news-fixes, details.news-version {
 }
 .assembly .say { left: 50%; top: 14px; z-index: 6; padding: 7px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-card-solid); box-shadow: var(--shadow-pop); font-size: var(--text-lg); font-weight: 600; white-space: nowrap; opacity: 0; transform: translateX(-50%); }
 .assembly .acts { left: 0; right: 0; bottom: 16px; z-index: 6; display: flex; justify-content: center; gap: 10px; opacity: 0; }
-.assembly .btn { padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text); font-size: var(--text-sm); font-weight: 500; }
-.assembly .btn:hover { background: var(--bg-hover); filter: none; }
-.assembly .btn-primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 600; box-shadow: var(--glow); }
-.assembly .btn-primary:hover { background: var(--accent); filter: brightness(1.08); }
-.assembly .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The windows' buttons: here and on the update screen's error (road.css). */
+:is(.assembly, .panel) .btn { padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text); font-size: var(--text-sm); font-weight: 500; }
+:is(.assembly, .panel) .btn:hover { background: var(--bg-hover); filter: none; }
+:is(.assembly, .panel) .btn-primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 600; box-shadow: var(--glow); }
+:is(.assembly, .panel) .btn-primary:hover { background: var(--accent); filter: brightness(1.08); }
+:is(.assembly, .panel) .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .assembly.play .fire { animation: assembly-flicker 0.08s steps(2) infinite alternate; }
 }

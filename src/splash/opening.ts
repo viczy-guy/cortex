@@ -156,7 +156,8 @@ export function opening(root: HTMLElement, { updated, mascot, position, sound, s
 
 const SVG = "http://www.w3.org/2000/svg";
 
-function shape(tag: "svg" | "g" | "path" | "circle", attrs: Record<string, string | number>, ...children: SVGElement[]): SVGElement {
+/** An SVG element, with its attributes and children: the drawings of the splash (the road's too). */
+export function shape(tag: keyof SVGElementTagNameMap, attrs: Record<string, string | number>, ...children: SVGElement[]): SVGElement {
   const node = document.createElementNS(SVG, tag);
   for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
   node.append(...children);

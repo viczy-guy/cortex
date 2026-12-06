@@ -1,0 +1,180 @@
+/* ---- The road, while updating (#265) --------------------------------------
+   Always night, in both themes: it is a drawing (its colors are `--road-*`).
+   The camera follows the car, so the world goes by, each layer at its pace;
+   `stop` (an error) freezes it where it was, `leave` stops the camera and the
+   car speeds off. With Reduce motion, nothing moves. */
+
+.road {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  color: var(--road-ink);
+  font: 400 var(--text-sm) var(--font);
+}
+.road > * { position: absolute; }
+
+.road .rsky { inset: 0; background: linear-gradient(var(--road-sky-1), var(--road-sky-2) 45%, var(--road-sky-3) 80%); }
+.road .rstars { left: 0; top: 0; width: 460px; height: 150px; }
+.road .rstars circle { fill: var(--road-star); }
+.road .moon {
+  right: 34px;
+  top: 22px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 36%, var(--road-moon-1), var(--road-moon-2) 60%, var(--road-moon-3));
+  box-shadow: 0 0 18px var(--road-moon-glow), 0 0 50px var(--road-moon-haze);
+}
+
+.road .strip { left: 0; width: 920px; }
+.road .strip svg { display: block; width: 920px; height: 100%; }
+.road .city { top: 92px; height: 134px; }
+.road .hills { top: 164px; height: 62px; }
+.road .lamps { top: 128px; height: 98px; }
+.road .bld { fill: var(--road-city); }
+.road .wl { fill: var(--road-window); }
+.road .hill { fill: var(--road-hill); }
+.road .tree { fill: var(--road-tree); }
+.road .post { fill: var(--road-post); }
+.road .arm { fill: none; stroke: var(--road-post); stroke-width: 3; stroke-linecap: round; }
+.road .head { fill: var(--road-lamp); }
+.road .glow-in { stop-color: var(--road-lamp-glow); stop-opacity: 0.6; }
+.road .cone-in { stop-color: var(--road-lamp-glow); stop-opacity: 0.28; }
+.road .glow-out { stop-color: var(--road-lamp-glow); stop-opacity: 0; }
+
+.road .asphalt { left: 0; right: 0; top: 226px; bottom: 0; background: linear-gradient(var(--road-asphalt-1), var(--road-asphalt-2)); box-shadow: 0 -3px 0 var(--road-curb); }
+.road .dash { left: 0; top: 254px; width: 524px; height: 4px; background: repeating-linear-gradient(90deg, var(--road-dash) 0 30px, transparent 30px 64px); opacity: 0.85; }
+
+/* The car: the user's mascot drives, the parcel rides on the roof. */
+.road .car { left: 112px; top: 178px; width: 176px; height: 112px; transition: transform 1s cubic-bezier(0.55, 0, 0.85, 0.35); }
+.road :is(.car, .chassis) > svg,
+.road .chassis { position: absolute; left: 0; top: 0; width: 176px; height: 112px; overflow: visible; }
+.road .drv { position: absolute; left: 76px; top: 30px; --mascot-hole: var(--road-glass); }
+.road .cshadow { fill: var(--road-shadow); }
+.road .glass { fill: var(--road-glass); }
+.road .glare { fill: var(--road-glare); }
+.road .paint-top { stop-color: color-mix(in srgb, var(--brand) 82%, var(--white)); }
+.road .paint-low { stop-color: color-mix(in srgb, var(--brand) 60%, var(--black)); }
+.road .body { fill: url(#road-paint); stroke: var(--white); stroke-width: 2.4; stroke-linejoin: round; }
+.road .trim { fill: none; stroke: color-mix(in srgb, var(--brand) 45%, var(--black)); stroke-width: 1.6; stroke-linecap: round; }
+.road .bumper { fill: var(--road-bumper); }
+.road .hl { fill: var(--road-headlight); }
+.road .tl { fill: var(--road-taillight); }
+.road .pbox { fill: var(--road-parcel); stroke: var(--white); stroke-width: 1.2; }
+.road :is(.rib, .bow) { fill: var(--brand); }
+.road .lid { transform-box: fill-box; transform-origin: 0 100%; }
+.road .tire { fill: var(--road-tire); }
+.road .rim { fill: var(--road-rim); }
+.road .spoke { fill: none; stroke: var(--road-spoke); stroke-width: 2; }
+.road .hub { fill: var(--road-hub); }
+.road .wheel { transform-box: fill-box; transform-origin: center; }
+.road .beam { position: absolute; left: 166px; top: 50px; width: 190px; height: 70px; background: linear-gradient(90deg, var(--road-beam), transparent); clip-path: polygon(0 22%, 100% 0, 100% 100%, 0 34%); }
+.road .whoosh { position: absolute; left: -46px; width: 38px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, transparent, var(--road-whoosh)); opacity: 0; }
+.road .whoosh:nth-of-type(1) { top: 52px; }
+.road .whoosh:nth-of-type(2) { top: 66px; left: -60px; }
+.road .whoosh:nth-of-type(3) { top: 80px; }
+
+/* The error: hazard lights, the triangle on the lane; the parcel gone if it fell off. */
+.road.stop :is(.hl, .tl) { fill: var(--road-hazard); filter: drop-shadow(0 0 4px var(--road-hazard)); }
+.road.stop .beam { opacity: 0.25; }
+.road .warn { left: 50px; top: 238px; width: 30px; height: 27px; display: none; }
+.road.stop .warn { display: block; }
+.road .warn-sign { fill: var(--white); stroke: var(--road-warn); stroke-width: 3; stroke-linejoin: round; }
+.road .warn-mark { stroke: var(--road-warn-mark); stroke-width: 2.6; stroke-linecap: round; }
+.road .warn-dot { fill: var(--road-warn-mark); }
+.road.lost .parcel { display: none; }
+
+/* What it does, top left, over the sky. */
+.road .hud { left: 18px; top: 16px; display: flex; flex-direction: column; gap: 3px; text-shadow: 0 1px 2px var(--road-shadow); transition: opacity 0.4s; }
+.road .hud b { font-size: var(--text-lg); font-weight: 650; }
+.road .hud span { color: var(--road-ink-dim); font: var(--text-sm) var(--font-mono); }
+.road .hud small { color: var(--road-ink-dim); font-size: var(--text-sm); }
+.road:is(.stop, .leave) .hud { opacity: 0; }
+
+/* The error, over the sky, in the windows' look, dark or light as the system
+   (`data-scheme`): go on without updating, try again; when something broke,
+   the details and "Report the problem". */
+.road .panel {
+  left: 12px;
+  right: 12px;
+  top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-card-solid) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+}
+.road .phead { display: flex; align-items: center; gap: 10px; }
+.road .phead b { font-size: var(--text-md); font-weight: 600; }
+.road .uicon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tone-amber) 18%, transparent);
+  color: var(--warn);
+  font-size: var(--text-lg);
+  font-weight: 800;
+}
+.road .panel > p { margin: 0; color: var(--text-2); }
+.road .prow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.road .prow .btn { padding: 5px 10px; }
+.road .sp { flex: 1; }
+.road .btn.link { padding: 5px 2px; border-color: transparent; background: none; color: var(--accent); }
+.road .udet { position: relative; }
+/* Copy sits on the line of "Details", once they are open. */
+.road .udet summary { color: var(--text-2); cursor: pointer; }
+/* Rust's reason can be long (an OS error): it scrolls inside the panel. */
+.road .udet pre {
+  max-height: 84px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--bg-inset);
+  color: var(--text-2);
+  font: var(--text-xs) / 1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.road .udet .copy { position: absolute; right: 0; top: -5px; }
+
+/* Leaving: the car speeds off to the right. */
+.road.leave .car { transform: translateX(480px); }
+.road.leave .whoosh { opacity: 1; transition: opacity 0.2s 0.15s; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .road .rstars circle:nth-child(3n) { animation: road-twinkle 2.6s ease-in-out infinite; }
+  .road .city { animation: road-scroll 40s linear infinite; }
+  .road .hills { animation: road-scroll 14s linear infinite; }
+  .road .lamps { animation: road-scroll 3.1s linear infinite; }
+  .road .dash { animation: road-dash 0.34s linear infinite; }
+  .road .chassis { animation: road-bob 0.42s ease-in-out infinite alternate; }
+  .road .wheel { animation: road-spin 0.42s linear infinite; }
+  /* Stopped, the world and the wheels stay where they were; leaving, only the camera stops. */
+  .road.stop :is(.strip, .dash, .chassis, .wheel),
+  .road.leave :is(.strip, .dash) { animation-play-state: paused; }
+  .road.leave .wheel { animation-duration: 0.16s; }
+  .road.stop :is(.hl, .tl) { animation: road-hazard 0.8s steps(1) infinite; }
+  .road.stop .warn { animation: road-pop 0.3s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+  .road .panel { animation: road-up 0.25s ease-out both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .road .car { transition: none; }
+}
+@keyframes road-twinkle { 50% { opacity: 0.2; } }
+@keyframes road-scroll { to { transform: translateX(-460px); } }
+@keyframes road-dash { to { transform: translateX(-64px); } }
+@keyframes road-bob { to { transform: translateY(-1.6px); } }
+@keyframes road-spin { to { transform: rotate(360deg); } }
+@keyframes road-hazard { 50% { opacity: 0.15; } }
+@keyframes road-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+@keyframes road-up { from { opacity: 0; transform: translateY(8px); } }
