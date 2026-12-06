@@ -21,6 +21,10 @@ import conversations from "./news/v0.11.4-chat.jpg";
 import ring from "./news/v0.11.4-ring.jpg";
 import skillsPage from "./news/v0.11.4-skills.jpg";
 import applied from "./news/v0.11.6-apply.jpg";
+import history from "./news/v0.12.0-history.jpg";
+import island from "./news/v0.12.0-island.jpg";
+import mascot from "./news/v0.12.0-mascot.jpg";
+import review from "./news/v0.12.0-review.jpg";
 
 type Text = Record<Language, string>;
 /** The island's tabs always there: PRs needs GitHub, and Atlantis a pull request it ran on since Ferlo started. */
@@ -36,6 +40,66 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.12.0",
+    date: "2026-12-06",
+    items: [
+      {
+        image: island,
+        title: { en: "A new island", pt: "Uma ilha nova" },
+        where: { island: "notices" },
+        text: {
+          en: "The tabs stay put: Notices and Agents always, PRs with GitHub, Atlantis once it runs on a pull request, each with its count in the color of the most urgent; drag one to move it. Each kind of notice has a box that says what it is, notices arrive in line, one after another, and a number on the mascot counts what you have not seen.",
+          pt: "As abas ficam no lugar: Avisos e Agentes sempre, PRs com o GitHub, Atlantis assim que ele roda num PR, cada uma com a contagem na cor do mais urgente; arraste uma para mudá-la de lugar. Cada tipo de aviso tem uma caixa que diz o que ele é, os avisos chegam em fila, um depois do outro, e um número no mascote conta o que você ainda não viu.",
+        },
+      },
+      {
+        image: history,
+        title: { en: "Every conversation, in Agents", pt: "Todas as conversas, em Agentes" },
+        where: { island: "agents" },
+        text: {
+          en: "All lists every Claude Code and Codex conversation on this computer, by day, with a search. A click opens its history: what you wrote, the answers, each command and file; Continue goes on with it in the island's terminal. The box, now at the top of Agents, starts a new conversation with each message.",
+          pt: "Todas lista cada conversa do Claude Code e do Codex neste computador, por dia, com busca. Um clique abre o histórico: o que você escreveu, as respostas, cada comando e arquivo; Continuar segue com ela no terminal da ilha. A caixa, agora no topo de Agentes, começa uma conversa nova a cada mensagem.",
+        },
+      },
+      {
+        image: review,
+        title: { en: "GitHub, from the island", pt: "O GitHub pela ilha" },
+        where: { settings: "github" },
+        text: {
+          en: "Mentions, comments and change requests arrive with who did it: change requests within seconds, the others usually within a minute. Approve… and Request changes… on a review request, Reply… on a comment, Run plan and Apply… on a pull request's Atlantis line: all go as your account, and a review or an apply asks first.",
+          pt: "Menções, comentários e pedidos de mudança chegam com quem fez: pedidos de mudança em segundos, os outros em geral em até um minuto. Aprovar… e Pedir mudanças… num pedido de revisão, Responder… num comentário, Rodar plan e Aplicar… na linha do Atlantis de um PR: tudo vai como a sua conta, e uma revisão ou um apply pergunta antes.",
+        },
+      },
+      {
+        image: mascot,
+        title: { en: "Your mascot has volume", pt: "O seu mascote tem volume" },
+        where: { settings: "island" },
+        text: {
+          en: "Its face follows the mouse over a thicker body; clicks make it happy, dizzy or angry, each with its sound, and it comes in three sizes. Settings is new too: a sidebar with a search, previews for the choices, and a light look when the system is light.",
+          pt: "O rosto segue o mouse sobre um corpo mais grosso; os cliques o deixam feliz, tonto ou bravo, cada um com o seu som, e ele vem em três tamanhos. Os Ajustes também são novos: uma barra lateral com busca, prévias para as escolhas e um visual claro quando o sistema está claro.",
+        },
+      },
+    ],
+    fixes: [
+      {
+        en: "Always is no longer offered for interpreters and package runners (python -c, node -e, npx…) or for a command that asks to run outside the sandbox. Rules saved for them stop applying.",
+        pt: "Sempre não é mais oferecido para interpretadores e executores de pacotes (python -c, node -e, npx…) nem para um comando que pede para rodar fora do sandbox. As regras salvas para eles deixam de valer.",
+      },
+      {
+        en: "An agent no longer waits almost two minutes for an answer Ferlo was never going to give.",
+        pt: "Um agente não espera mais quase dois minutos por uma resposta que o Ferlo nunca ia dar.",
+      },
+      {
+        en: "Windows: the request box no longer loses the keyboard while you type.",
+        pt: "Windows: a caixa de pedido não perde mais o teclado enquanto você digita.",
+      },
+      {
+        en: "A double click on an approval card no longer answers the next one too.",
+        pt: "Um clique duplo num cartão de aprovação não responde mais o próximo também.",
+      },
+    ],
+  },
   {
     version: "0.11.6",
     date: "2026-12-02",
@@ -63,7 +127,6 @@ export const RELEASES: Release[] = [
       {
         image: conversations,
         title: { en: "Conversations, with their names", pt: "Conversas, com nome" },
-        where: { island: "agents" },
         text: {
           en: "The box goes on with the agent's last conversation; + New conversation, or another folder, starts one. The Requests tab is now Conversations: one row each, your messages and the answers inside, Go on here to pick one up, and Rename to give it a name, which the notices say.",
           pt: "A caixa continua a última conversa do agente; + Nova conversa, ou outra pasta, começa uma nova. A aba Pedidos virou Conversas: uma linha por conversa, com as suas mensagens e as respostas dentro, Continuar aqui para retomar uma e Renomear para dar um nome, que aparece nos avisos.",
@@ -147,16 +210,5 @@ export const RELEASES: Release[] = [
       },
     ],
     fixes: [],
-  },
-  {
-    version: "0.11.1",
-    date: "2026-11-30",
-    items: [],
-    fixes: [
-      {
-        en: "macOS: with the dark icon style, the mascot's eyes vanished from Ferlo's icon in the Dock. They are now a shade apart from the background, which the system darkens.",
-        pt: "macOS: com o estilo de ícones escuro, os olhos do mascote sumiam do ícone do Ferlo no Dock. Agora eles têm um tom diferente do fundo, que o sistema escurece.",
-      },
-    ],
   },
 ];

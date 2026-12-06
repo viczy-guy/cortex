@@ -56,6 +56,13 @@ are doing.
   cards). Never smaller than as it comes (460 × 440 points) nor larger than
   the screen; the size is kept, and a double click on the grip puts it back
   as it came.
+- **The tabs** (#255): open, the island has Notices and Agents always, PRs
+  while GitHub is on with an account shown, and Atlantis from the first time
+  the island has a plan's card to show since Ferlo started, in the user's
+  order (dragged on the island or in Settings → Island). Each counts what it
+  holds, in the color of its most urgent; an empty one is dimmed and opens
+  on the mascot asleep. The island opens on what needs the user, a click
+  keeps it open, and ← → go through the tabs.
 - Folded, the island is a black notch at the top (the shape of the MacBook
   camera cutout) or a tab at the selected edge. It shows the mascot in the
   middle and, when pull requests wait for the user's review, the pull request
@@ -212,10 +219,9 @@ are doing.
   around it, and how many run now (a plan waiting on another pull request's
   lock does not count). A click on it, or on an Atlantis notice, opens the
   Atlantis tab, and the island stays open until a click outside it (on
-  macOS Rust reports that click, as over a waiting card). With Atlantis to
-  show, the list has two tabs, Notices and Atlantis; it starts on Notices
-  while any stands. The Atlantis tab has one card per pull request (runs
-  going first, then locked plans however long they wait, then the rest that
+  macOS Rust reports that click, as over a waiting card). The Atlantis tab
+  has one card per pull request (runs going first, then locked plans
+  however long they wait, then the rest that
   moved in the last hour, at most 8 for all accounts; a merged one only for its apply, for an hour; the one a notice
   opened even when older): its number and title, whose it is, one tag per
   account its projects are in (production in red), and five steps, Prepare
