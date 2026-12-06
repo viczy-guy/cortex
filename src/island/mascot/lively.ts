@@ -15,7 +15,7 @@ import { aim as aimAt, endReaction, type Layered, layeredMascot, type Move, play
 import type { Mascot } from "../../shared/mascots";
 import { playSound } from "../../shared/sounds";
 
-/** No agent busy, no notice standing and no mouse for this long: a nap. */
+/** No agent at work, nothing new and no mouse for this long: a nap, even under a notice left standing. */
 const NAP_MS = 10 * 60_000;
 const NAP_CHECK_MS = 30_000;
 const BLINK_MS = 120;
@@ -42,8 +42,10 @@ const target = (): [number, number] => (reading && !near ? read : aim);
 let near = false;
 let lastMove = Date.now();
 let lastBusy = Date.now();
-/** Agents at work or a notice standing, as of the last render. */
+/** An agent at work, as of the last render. */
 let busyNow = false;
+/** Something new came while the screen was locked: the mascot wakes once it is unlocked. */
+let stirred = false;
 let clicks: number[] = [];
 let origin = "";
 let moodTimer: number | undefined;
@@ -104,6 +106,7 @@ export function setLively(on: boolean): void {
     if (mascotNow) endReaction(mascotNow);
     clicks = [];
     napping = false;
+    stirred = false;
     mood = null;
     aim = [0, 0];
     near = false;
@@ -132,7 +135,7 @@ export function onGaze(gaze: Gaze): void {
   near = gaze.near;
   if (unlocked) settle();
   node?.classList.toggle("near", near);
-  if (napping && (near || busyNow)) wakeUp();
+  if (napping && (near || busyNow || stirred)) wakeUp();
   else if (!napping && mood !== "dizzy") look(...target());
 }
 
@@ -145,12 +148,20 @@ function settle(): void {
   schedule();
 }
 
-/** Agents at work or a notice standing: no nap, and a napping mascot wakes. */
+/** An agent at work: no nap, and a napping mascot wakes. */
 export function setBusy(on: boolean): void {
+  // The ten minutes count from when the last one stopped, not from the last check.
+  if (busyNow && !on) lastBusy = Date.now();
   busyNow = on;
-  if (!on) return;
+  if (on) stir();
+}
+
+/** Something new, a notice or a card: a napping mascot wakes, and the ten minutes start again. */
+export function stir(): void {
   lastBusy = Date.now();
-  if (napping && live()) wakeUp();
+  if (!napping) return;
+  if (live()) wakeUp();
+  else if (!awake) stirred = true;
 }
 
 /** "Mascot at work" (#226): while an agent works, the eyes read; the mouse near still draws them. Not lively, they read too, and go back ahead. */
@@ -196,7 +207,7 @@ export function greet(): void {
  */
 export function react(tone: "green" | "atlantis" | "blue" | "amber" | "red" | "pink", good = tone === "green" || tone === "atlantis"): void {
   if (!node || (lively && !awake)) return;
-  setBusy(true);
+  stir();
   if (!live()) {
     jump();
     return;
@@ -231,6 +242,7 @@ function jump(): void {
 /** Awake again; `hop` false when a startle plays its own. */
 function wakeUp(hop = true): void {
   napping = false;
+  stirred = false;
   lastMove = Date.now();
   paint();
   blink();
