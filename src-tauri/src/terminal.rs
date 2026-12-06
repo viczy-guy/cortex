@@ -7,7 +7,7 @@
 //! when the shell exits, or with Ferlo. Only the island calls in here
 //! (`capabilities/default.json`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -117,7 +117,10 @@ fn open(
 ) -> Result<u64, String> {
     let state = app.state::<TerminalState>();
     let _one = lock(&state.opening);
-    if state.closing.load(Ordering::Relaxed) {
+    // Nor while an update installs: the restart would close it unasked (#265).
+    if state.closing.load(Ordering::Relaxed)
+        || app.state::<crate::updates::UpdateState>().installing()
+    {
         return Err(CLOSING.into());
     }
     // What starts, found first: one that cannot start leaves the terminal shown as it was.
@@ -324,9 +327,19 @@ pub fn terminal_reset(app: AppHandle) {
     }
 }
 
-/// A shell of the island's Terminal still runs: a restart closes it (#265).
-pub fn shell_open(app: &AppHandle) -> bool {
-    !lock(&app.state::<TerminalState>().shells).is_empty()
+/// The island's Terminal shells a restart would close (#265), by id: not
+/// the ones "End" hung up, which go anyway. Read under `opening`: a shell
+/// being started is counted once it is there, or finds the update
+/// installing and does not start.
+pub fn shells(app: &AppHandle) -> HashSet<u64> {
+    let state = app.state::<TerminalState>();
+    let _one = lock(&state.opening);
+    let shells = lock(&state.shells);
+    shells
+        .iter()
+        .filter(|(_, shell)| shell.ending.is_none())
+        .map(|(id, _)| *id)
+        .collect()
 }
 
 /// Ferlo is closing: every shell goes with it, at once, killed while not

@@ -125,7 +125,10 @@ pub(crate) fn run_once(
     let state = app.state::<RequestsState>();
     let mut child = {
         let mut inner = state.lock();
-        if inner.closing {
+        // Nor "Explain" while an update installs (#265); a review does: it
+        // is its conversation's, which the update accepted to cut.
+        let explain = !core::is_request_id(key);
+        if inner.closing || (explain && app.state::<crate::updates::UpdateState>().installing()) {
             return Err(CLOSING.into());
         }
         let child = command.spawn().map_err(|e| e.to_string())?;

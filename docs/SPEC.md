@@ -1215,13 +1215,16 @@ as for the first steps, and lets go once answered. With **When they
 finish**, the pill reads "Updates when they finish ×": once nothing of the
 island's runs (its conversations, their reviews, "Explain") and no card
 waits, Rust opens the update screen by itself (it takes no keyboard); the
-Terminal is not waited for; the × gives up. The question goes when the
+Terminal is not waited for, but one opened while it waits was not named by
+the question, so the island asks again instead; the × gives up. The question goes when the
 island folds, when what it named has ended, when the update goes or when a
 card comes first; the pill asks again. The click accepts what a restart
 cuts at that moment (with nothing asked about, reviews and "Explain" are cut
 as before): anything that starts while the update screen shows (a
-conversation, a review, "Explain", the Terminal) makes the install refuse,
-and the screen says why.
+conversation, a review, "Explain", a shell) makes the install refuse, and
+the screen says why. Once it installs, nothing new starts (the island says
+Ferlo is closing). A shell that **End** hung up counts for nothing: it goes
+anyway.
 
 On Linux,
 only the AppImage updates itself; `.deb` and `.rpm` installs show the setting as

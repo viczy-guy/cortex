@@ -189,7 +189,6 @@ pub(crate) fn spawn_open_settings(app: AppHandle) {
 /// then lands; any other screen just goes.
 #[tauri::command]
 pub(crate) fn splash_done(app: AppHandle, landed: Option<bool>) {
-    app.state::<updates::UpdateState>().disarm();
     LANDED.store(landed == Some(true), std::sync::atomic::Ordering::Release);
     close_splash(&app);
 }
@@ -264,6 +263,8 @@ pub(crate) async fn news_open(app: AppHandle) -> Result<(), String> {
 /// An always-on-top window in the middle of the screen must go even when
 /// its page is stuck: close, and destroy if closing fails.
 pub(crate) fn close_splash(app: &AppHandle) {
+    // However it closes (its fallback too): installing needs a new click.
+    app.state::<updates::UpdateState>().disarm();
     if let Some(window) = app.get_webview_window("splash") {
         if let Err(err) = window.close() {
             eprintln!("cortex: opening screen did not close: {err}");

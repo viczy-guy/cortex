@@ -377,7 +377,8 @@ pub fn requests_start(
     let state = app.state::<RequestsState>();
     let id = {
         let mut inner = state.lock();
-        if inner.closing {
+        // Nor while an update installs: the restart would cut it unasked (#265).
+        if inner.closing || app.state::<crate::updates::UpdateState>().installing() {
             return Err(CLOSING.into());
         }
         if !inner.saved.is_trusted(&folder) {

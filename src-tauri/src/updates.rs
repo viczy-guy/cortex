@@ -67,11 +67,12 @@ struct Inner {
 /// What a restart would cut when the update started, which its click (or
 /// the end of its wait) accepted: anything new since is not cut unasked
 /// (#265).
+#[derive(Clone)]
 struct Accepted {
     /// [`RequestsState::live`] then.
     runs: HashSet<String>,
-    /// The island's Terminal was open.
-    shell: bool,
+    /// [`crate::terminal::shells`] then.
+    shells: HashSet<u64>,
 }
 
 impl Inner {
@@ -139,9 +140,10 @@ impl UpdateState {
         self.lock().armed = None;
     }
 
-    /// A restart now could leave the app half replaced. Asked by the macOS
-    /// island recovery (#115).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// A restart now could leave the app half replaced: asked by the macOS
+    /// island recovery (#115). And nothing new of the island's starts, or
+    /// the restart would cut it unasked (#265): asked under the lock that
+    /// starts it, so what started first is in what the install looked at.
     pub fn installing(&self) -> bool {
         self.lock().installing
     }
@@ -204,21 +206,27 @@ pub async fn updates_start(
     requests: State<'_, RequestsState>,
 ) -> Result<(), String> {
     no_cards(&board)?;
-    if !now && (requests.busy() || crate::terminal::shell_open(&app)) {
+    let accepted = Accepted {
+        runs: requests.live(),
+        shells: crate::terminal::shells(&app),
+    };
+    if !now && (requests.busy() || !accepted.shells.is_empty()) {
         app.emit_to("island", UPDATE_ASK_EVENT, ())
             .map_err(|e| e.to_string())?;
         return Ok(());
     }
-    start(&app, &state, None)
+    start(&app, &state, None, accepted)
 }
 
-/// Arms and opens the update screen; from a wait, only if that wait still
-/// stands: its × may come between the look and this.
-fn start(app: &AppHandle, state: &UpdateState, wait: Option<u64>) -> Result<(), String> {
-    let accepted = Accepted {
-        runs: app.state::<RequestsState>().live(),
-        shell: crate::terminal::shell_open(app),
-    };
+/// Arms and opens the update screen, with what the restart may cut; from a
+/// wait, only if that wait still stands: its × may come between the look
+/// and this.
+fn start(
+    app: &AppHandle,
+    state: &UpdateState,
+    wait: Option<u64>,
+    accepted: Accepted,
+) -> Result<(), String> {
     {
         let mut inner = state.lock();
         if wait.is_some_and(|turn| turn != inner.wait_turn || !inner.status.waiting) {
@@ -249,6 +257,8 @@ fn start(app: &AppHandle, state: &UpdateState, wait: Option<u64>) -> Result<(), 
 /// count: it closes with the restart, as the question says.
 #[tauri::command]
 pub fn updates_wait(app: AppHandle, on: bool, state: State<'_, UpdateState>) -> Result<(), String> {
+    // The question said these close too: the restart may close them.
+    let named = crate::terminal::shells(&app);
     let turn = {
         let mut inner = state.lock();
         if on && inner.ready.is_none() {
@@ -263,12 +273,12 @@ pub fn updates_wait(app: AppHandle, on: bool, state: State<'_, UpdateState>) -> 
         inner.wait_turn
     };
     if on {
-        tauri::async_runtime::spawn(wait_for_conversations(app, turn));
+        tauri::async_runtime::spawn(wait_for_conversations(app, turn, named));
     }
     Ok(())
 }
 
-async fn wait_for_conversations(app: AppHandle, turn: u64) {
+async fn wait_for_conversations(app: AppHandle, turn: u64, named: HashSet<u64>) {
     loop {
         tokio::time::sleep(WAIT_EVERY).await;
         let state = app.state::<UpdateState>();
@@ -290,7 +300,28 @@ async fn wait_for_conversations(app: AppHandle, turn: u64) {
         {
             continue;
         }
-        if let Err(err) = start(&app, &state, Some(turn)) {
+        let shells = crate::terminal::shells(&app);
+        // A shell opened while it waited, which the question did not name:
+        // the island asks again.
+        if !shells.is_subset(&named) {
+            {
+                let mut inner = state.lock();
+                if inner.wait_turn != turn || !inner.status.waiting {
+                    return;
+                }
+                inner.status.waiting = false;
+                inner.wait_turn += 1;
+                inner.emit(&app);
+            }
+            let _ = app.emit_to("island", UPDATE_ASK_EVENT, ());
+            return;
+        }
+        // Nothing ran when it looked: one that starts now is refused.
+        let accepted = Accepted {
+            runs: HashSet::new(),
+            shells,
+        };
+        if let Err(err) = start(&app, &state, Some(turn), accepted) {
             eprintln!("cortex: update after the conversations: {err}");
         }
         return;
@@ -310,23 +341,34 @@ pub async fn updates_install(
 ) -> Result<(), String> {
     crate::windows::keep_splash();
     no_cards(&board)?;
-    let live = requests.live();
-    let shell = crate::terminal::shell_open(&app);
+    // From `installing` on, nothing new of the island's starts. What started
+    // while the update screen showed (a conversation, a review, "Explain", a
+    // shell) is not cut unasked (#265). Never looked at under this lock: the
+    // ones that start ask `installing` under theirs.
+    let accepted = {
+        let mut inner = state.lock();
+        match inner.armed.clone() {
+            Some(accepted) if !inner.installing && inner.ready.is_some() => {
+                inner.installing = true;
+                accepted
+            }
+            _ => return Err("No update is ready.".into()),
+        }
+    };
+    let started = !requests.live().is_subset(&accepted.runs)
+        || !crate::terminal::shells(&app).is_subset(&accepted.shells);
     let (update, path, revision) = {
         let mut inner = state.lock();
-        let accepted = match &inner.armed {
-            Some(accepted) if !inner.installing => accepted,
-            _ => return Err("No update is ready.".into()),
-        };
-        // Started while the update screen showed (a conversation, a review,
-        // "Explain", the Terminal): it is not cut unasked (#265).
-        if !live.is_subset(&accepted.runs) || (shell && !accepted.shell) {
+        if started {
+            inner.installing = false;
             return Err("Something started on the island meanwhile: update once it ends.".into());
         }
         let Some((update, path)) = inner.ready.take() else {
+            // Turned off meanwhile, which left the package to this install.
+            inner.installing = false;
+            forget_package();
             return Err("No update is ready.".into());
         };
-        inner.installing = true;
         (update, path, inner.revision)
     };
     // The signature is checked again on the saved file: a package missing or
