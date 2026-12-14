@@ -12,8 +12,6 @@
 
 import type { Language } from "../shared/i18n";
 import type { IslandTab, SettingsPage } from "../shared/ipc";
-import planned from "./news/v0.11.2-box.jpg";
-import fan from "./news/v0.11.2-fan.jpg";
 import grip from "./news/v0.11.3-grip.jpg";
 import modes from "./news/v0.11.3-mode.jpg";
 import plan from "./news/v0.11.3-plan.jpg";
@@ -40,6 +38,17 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: "0.12.1",
+    date: "2026-12-14",
+    items: [],
+    fixes: [
+      {
+        en: "Windows, island in a bottom corner: it no longer jumps out of its place as it opens or while its grip is held.",
+        pt: "Windows, ilha num canto de baixo: ela não pula mais de lugar ao abrir nem com a alça segura.",
+      },
+    ],
+  },
   {
     version: "0.12.0",
     date: "2026-12-06",
@@ -181,31 +190,6 @@ export const RELEASES: Release[] = [
         text: {
           en: "Drag the two strokes in the open island's corner and it grows wider and taller. The size is kept; a double click puts it back as it came.",
           pt: "Arraste os dois riscos no canto da ilha aberta e ela fica mais larga e mais alta. O tamanho fica guardado; dois cliques voltam ao tamanho de fábrica.",
-        },
-      },
-    ],
-    fixes: [],
-  },
-  {
-    version: "0.11.2",
-    date: "2026-11-30",
-    items: [
-      {
-        image: planned,
-        title: { en: "The box, as it was planned", pt: "A caixa, como foi planejada" },
-        where: { island: "agents" },
-        text: {
-          en: "Who answers are round icons, the one answering now with a ring of its color, and you write in one field with its icon. New icons for Claude Code and Codex. The mini reviewer, switched on, says what it looks at, or what it misses to run; Adjust… opens its settings.",
-          pt: "Quem responde são ícones redondos, o que vai responder com um anel da cor dele, e você escreve num campo só, com o ícone dele. Ícones novos para o Claude Code e o Codex. O mini revisor, ligado, diz o que olha, ou o que falta para rodar; Ajustar… abre os ajustes dele.",
-        },
-      },
-      {
-        image: fan,
-        title: { en: "Three ways to call the agents", pt: "Três jeitos de chamar os agentes" },
-        where: { settings: "look" },
-        text: {
-          en: "In Settings → Personalization: Row, One field (its icon, or Tab, shows who can answer) or Fan, where the icons come out of the closed island in an arc (a column at the sides).",
-          pt: "Em Ajustes → Personalização: Fileira, Um campo só (o ícone dele, ou Tab, mostra quem pode responder) ou Leque, em que os ícones saem da ilha fechada, em arco (em coluna nas laterais).",
         },
       },
     ],
