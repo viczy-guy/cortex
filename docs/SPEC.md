@@ -272,7 +272,12 @@ are doing.
 - The window is always exactly as large as what it draws, so no invisible area
   eats clicks. Only while the island opens or folds (about a third of a
   second, eased, from the edge it hangs on) is the window as large as both
-  sizes; with reduced motion the change is instant. The UI cannot move or
+  sizes; with reduced motion the change is instant. Held by its grip in a
+  bottom corner, the window takes at once all the grip can reach and fits
+  again when let go (#301). On Windows the page is drawn at a new window size
+  a few frames late: there, when the window's top-left corner moves (the
+  bottom corners), the island is hidden until it is drawn at its new size,
+  so it never shows out of its place. The UI cannot move or
   resize windows itself: it asks Rust for a size. Rust fits the window to
   the content within the screen bounds and positions it at the selected edge.
 - Theming: all colors/spacing come from CSS tokens under a `data-theme`

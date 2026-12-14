@@ -335,9 +335,59 @@ pub(crate) fn place_island(app: &AppHandle) {
         origin.to_physical::<i32>(scale),
         size.to_physical::<u32>(scale),
     );
-    let _ = window.set_size(size);
-    let _ = window.set_position(origin);
+    #[cfg(target_os = "windows")]
+    let placed = set_bounds(&window, origin, size);
+    #[cfg(not(target_os = "windows"))]
+    let placed = false;
+    if !placed {
+        let _ = window.set_size(size);
+        let _ = window.set_position(origin);
+    }
     if cutout_changed {
         let _ = app.emit_to("island", ISLAND_CUTOUT_EVENT, cutout);
+    }
+}
+
+/// Size and move the window in one step (#301): apart, Windows shows the
+/// step between them, the island at its new size in its old place. The
+/// island has no frame, so its outer size is the inner one Tauri would set.
+#[cfg(target_os = "windows")]
+fn set_bounds(
+    window: &tauri::WebviewWindow,
+    origin: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+) -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowPos(
+            hwnd: *mut std::ffi::c_void,
+            after: *mut std::ffi::c_void,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            flags: u32,
+        ) -> i32;
+    }
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    let (Ok(hwnd), Ok(width), Ok(height)) = (
+        window.hwnd(),
+        i32::try_from(size.width),
+        i32::try_from(size.height),
+    ) else {
+        return false;
+    };
+    // SAFETY: the island's own live window handle; no other pointer.
+    unsafe {
+        SetWindowPos(
+            hwnd.0,
+            std::ptr::null_mut(),
+            origin.x,
+            origin.y,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0
     }
 }
