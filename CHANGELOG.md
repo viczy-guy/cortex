@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-14
+
 ### Fixed
 
 - On Windows, the island in a bottom corner no longer jumps out of its
