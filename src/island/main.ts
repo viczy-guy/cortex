@@ -930,11 +930,18 @@ function gripNode(): HTMLElement {
 let resizing: { x: number; y: number; id: number; from: [number, number]; want: [number, number] } | null = null;
 let resizeFrame: number | undefined;
 
+/** In a bottom corner the island hangs from the window's corner: a larger window shows it just the same (#301). */
+const cornered = (): boolean => position === "bottom-left" || position === "bottom-right";
+/** Held in a bottom corner, the window takes at once all the grip can reach, and fits the island again when let go (#301). */
+const heldInCorner = (): boolean => resizing !== null && cornered();
+
 /** Growing, the window grows first, so the island never spills out of it for a frame; then the size shows and the window fits it. */
 async function showResize(): Promise<void> {
   const [width, height] = shownSize();
   // The open island is its width, and its height while the grip is held, give or take its bar.
-  const room = { width: Math.max(window.innerWidth, width), height: Math.max(window.innerHeight, height + 40) };
+  const room = heldInCorner()
+    ? { width: Math.min(MAX_OPEN, window.screen.availWidth), height: window.screen.availHeight }
+    : { width: Math.max(window.innerWidth, width), height: Math.max(window.innerHeight, height + 40) };
   if (room.width > window.innerWidth || room.height > window.innerHeight) await fitWindow(room).catch(() => { /* The fit below tries again. */ });
   applySize();
   await fitWindowToContent(undefined, false);
@@ -1822,14 +1829,79 @@ let lastFit: Size | undefined;
 let asked: Size | undefined;
 /** Asks not answered yet: until then the window may still pass through each. */
 const asking: Size[] = [];
+/** The asks, one after the other: one that hides the island first must not be overtaken (#301). */
+let fits: Promise<void> = Promise.resolve();
 
 async function fitWindow(size: Size): Promise<void> {
+  const from = asked;
   asked = size;
   asking.push(size);
+  const turn = fits.then(() => placeWindow(from, size));
+  fits = turn.catch(() => { /* The next ask runs anyway. */ });
   try {
-    await api.islandFit(size.width, size.height);
+    await turn;
   } finally {
     asking.splice(asking.indexOf(size), 1);
+  }
+}
+
+/**
+ * WebView2 draws the page at a new window size some frames after the window
+ * took it, and meanwhile the old page shows from the window's new top-left
+ * corner (#301). In a bottom corner that corner moves up or left, and the
+ * island hanging from the bottom would show out of its place: it is hidden
+ * until the page has the new size. The grip held there changes the window
+ * only when held and let go. Elsewhere it stays as it was: along a side or
+ * at the top, held, the window changes on every move.
+ */
+const WINDOWS = /Windows/.test(navigator.userAgent);
+/** Asks under way that hide the island: it shows again when the last ends. */
+let hiding = 0;
+
+/** In a bottom corner, whether the window's top-left corner moves when its size changes. */
+function cornerMoves(from: Size, to: Size): boolean {
+  const tall = from.height !== to.height;
+  if (position === "bottom-left") return tall;
+  return position === "bottom-right" && (tall || from.width !== to.width);
+}
+
+/** A frame drawn, or a moment if frames have stopped (a hidden window). */
+const frame = (): Promise<void> => new Promise((resolve) => {
+  requestAnimationFrame(() => resolve());
+  setTimeout(resolve, 50);
+});
+
+/** The page took another size than `from`, or long enough passed: the window may have kept its size. */
+function resized(from: Size): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      window.removeEventListener("resize", check);
+      clearTimeout(timer);
+      resolve();
+    };
+    const check = (): void => {
+      if (window.innerWidth !== from.width || window.innerHeight !== from.height) done();
+    };
+    const timer = setTimeout(done, 250);
+    window.addEventListener("resize", check);
+    check();
+  });
+}
+
+async function placeWindow(from: Size | undefined, to: Size): Promise<void> {
+  if (!WINDOWS || from === undefined || !cornerMoves(from, to)) return api.islandFit(to.width, to.height);
+  if (hiding++ === 0) root.style.opacity = "0";
+  try {
+    // Hidden on screen before the window moves; shown once the page is drawn at its new size.
+    await frame();
+    await frame();
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await api.islandFit(to.width, to.height);
+    await resized(before);
+    await frame();
+    await frame();
+  } finally {
+    if (--hiding === 0) root.style.opacity = "";
   }
 }
 
@@ -1865,6 +1937,11 @@ const sizeBefore = (): Size | undefined => (morph ? fitSize(drawnRect()) : lastF
  * carries on from where the ease was. Nothing animates at rest.
  */
 async function fitWindowToContent(before: Size | undefined, fade: boolean): Promise<void> {
+  if (heldInCorner()) {
+    // The let-go eases from the size shown.
+    lastFit = fitSize(drawnRect());
+    return;
+  }
   const turn = ++fitTurn;
   const running = morph;
   const elapsed = running?.animation.currentTime;

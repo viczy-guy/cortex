@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the island in a bottom corner no longer jumps out of its
+  place: opening, it grows from its corner instead of showing a piece in the
+  middle of the screen and appearing all at once; held by its grip, it grows
+  with the pointer instead of jumping between heights on every move (#301).
+
 ## [0.12.0] - 2026-12-06
 
 ### Added
