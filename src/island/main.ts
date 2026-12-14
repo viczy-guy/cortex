@@ -924,6 +924,8 @@ function gripNode(): HTMLElement {
     resizing = { x: event.screenX, y: event.screenY, id: event.pointerId, from, want: from, reached: false };
     root.setPointerCapture(event.pointerId);
     root.dataset.resizing = "";
+    // Pressed while it still eases, held still: the ease must not fit the window under it (#301).
+    if (cornered()) stopMorph();
   });
   return grip;
 }
@@ -1945,6 +1947,14 @@ const holds = (a: Size, b: Size): boolean => a.width >= b.width && a.height >= b
 /** What the island shows before a redraw: measured only while it eases. */
 const sizeBefore = (): Size | undefined => (morph ? fitSize(drawnRect()) : lastFit);
 
+/** An ease under way stops where it is, and does not fit the window when it would have ended. */
+function stopMorph(): void {
+  fitTurn++;
+  morph?.animation.cancel();
+  morph = undefined;
+  root.classList.remove("island--morphing");
+}
+
 /**
  * Size the window to what is drawn, so no invisible area eats clicks. A
  * change of size eases (#118): the window first grows to hold both sizes,
@@ -1955,11 +1965,8 @@ const sizeBefore = (): Size | undefined => (morph ? fitSize(drawnRect()) : lastF
  */
 async function fitWindowToContent(before: Size | undefined, fade: boolean): Promise<void> {
   if (heldInCorner()) {
-    // The size held shows at once: an ease under way stops, and does not fit the window when it would have ended.
-    fitTurn++;
-    morph?.animation.cancel();
-    morph = undefined;
-    root.classList.remove("island--morphing");
+    // The size held shows at once.
+    stopMorph();
     // The let-go eases from the size shown.
     lastFit = fitSize(drawnRect());
     return;
