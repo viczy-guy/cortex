@@ -124,6 +124,7 @@ export function terminalDrawn(takeFocus: boolean): void {
       }
       if (status.state === "starting") {
         status = { state: "on", id };
+        tellDrawn();
         // The box may have changed size while it started.
         void api.terminalResize(id, xterm.cols, xterm.rows).catch(() => { /* The next size tries again. */ });
         for (const data of early.splice(0)) send(data);
@@ -139,6 +140,13 @@ export function terminalDrawn(takeFocus: boolean): void {
   wantKeys = false;
 }
 
+/** The shell waits for what it printed to be drawn: told in steps. */
+function tellDrawn(): void {
+  if (drawn < DRAWN_STEP || status.state !== "on") return;
+  void api.terminalDrawn(status.id, drawn).catch(() => { /* It ended. */ });
+  drawn = 0;
+}
+
 /** What the shell sent: its output (a large piece may come as a list of bytes), or its end. */
 function take(xterm: Terminal, message: TerminalOutput): void {
   if (message instanceof ArrayBuffer || Array.isArray(message)) {
@@ -147,9 +155,7 @@ function take(xterm: Terminal, message: TerminalOutput): void {
     xterm.write(bytes, () => {
       if (mine !== session) return;
       drawn += bytes.length;
-      if (drawn < DRAWN_STEP || status.state !== "on") return;
-      void api.terminalDrawn(status.id, drawn).catch(() => { /* It ended. */ });
-      drawn = 0;
+      tellDrawn();
     });
   } else if (typeof message === "object" && message !== null && "exit" in message) {
     status = { state: "ended", code: Number(message.exit) };
