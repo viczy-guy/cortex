@@ -146,6 +146,29 @@ pub(crate) static CHECKING_ISLAND: std::sync::atomic::AtomicBool =
 /// Cortex is not running.
 #[cfg(target_os = "macos")]
 pub(crate) fn check_island(app: AppHandle, delay: std::time::Duration) {
+    check_island_unless(app, delay, |_| false);
+}
+
+/// Somebody is back (awake, unlocked, at the mouse): a GPU process lost in the
+/// meantime leaves the island empty (#305). Not started over while something
+/// of the island's runs (a conversation, the Terminal): it would end with it,
+/// and the next return looks again.
+#[cfg(target_os = "macos")]
+pub(crate) fn check_island_on_return(app: AppHandle) {
+    check_island_unless(app, std::time::Duration::from_secs(5), |app| {
+        !app.state::<crate::requests::RequestsState>()
+            .live()
+            .is_empty()
+            || !crate::terminal::shells(app).is_empty()
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn check_island_unless(
+    app: AppHandle,
+    delay: std::time::Duration,
+    at_work: fn(&AppHandle) -> bool,
+) {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
     if CHECKING_ISLAND.swap(true, Ordering::AcqRel) {
@@ -177,6 +200,10 @@ pub(crate) fn check_island(app: AppHandle, delay: std::time::Duration) {
             return;
         }
         if app.state::<updates::UpdateState>().installing() {
+            return;
+        }
+        if at_work(&app) {
+            eprintln!("cortex: the island is not drawn; left as it is, with work of its own going");
             return;
         }
         eprintln!("cortex: WebKit stopped drawing the island; restarting");

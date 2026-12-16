@@ -361,7 +361,10 @@ The island waits for this screen and appears when it closes, or when it
 grows into What's new (below); a card never waits for it, and it never
 stays hidden more than 110 seconds (#152). It lands with the squash only
 when the opening's own way out ran. On macOS the check that the island is
-really drawn (#115) runs again 30 seconds after it appears.
+really drawn (#115) runs again 30 seconds after it appears, and each time
+you are back (the computer awake, the screen unlocked, the mouse moved after 10
+minutes, #305); then it never starts over while a conversation of the island's
+or its Terminal runs.
 
 On a new install (no saved version and no "open at login" answer), the
 island then opens by itself (at once, with no opening screen), once, on

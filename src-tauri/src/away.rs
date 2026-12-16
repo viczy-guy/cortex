@@ -42,6 +42,10 @@ fn watch(app: &AppHandle) {
         if let Some(away) = tick.changed {
             AWAY.store(away, Ordering::Relaxed);
             let _ = app.emit_to("island", AWAY_EVENT, away);
+            #[cfg(target_os = "macos")]
+            if !away {
+                crate::windows::check_island_on_return(app.clone());
+            }
         }
         // Only once the island knows: an answer must not reach it first.
         if tick.woke {
