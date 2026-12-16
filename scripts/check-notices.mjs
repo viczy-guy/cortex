@@ -120,6 +120,19 @@ const saying = (state) => state.saying?.entry.id ?? null;
   assert.deepEqual(s.groups, []);
 }
 
+// The same agent finishing once more is news (#305): it rings, and its phrase speaks again.
+{
+  let { state: s } = come(EMPTY, "a1", "green", 0, "done");
+  s = drawn(s, 0);
+  s = next(s, SAY_MS + 1, all);
+  let joined;
+  ({ state: s, joined } = come(s, "a1", "green", 60_000, "done"));
+  assert.equal(joined, false, "again: it rings");
+  assert.ok(s.saying, "and says so");
+  ({ joined } = come(s, "a2", "green", 61_000, "done"));
+  assert.equal(joined, true, "another one joins");
+}
+
 // A notice that comes again in another color is said where it goes now: an
 // agent that finished, then failed, leaves the group of those that finished.
 {
