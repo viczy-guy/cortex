@@ -19,9 +19,9 @@
 .belt-words .belt-left { color: var(--tone-amber); }
 .belt-prod { color: var(--plan-destroy); font: 700 var(--text-xs) var(--font); text-transform: uppercase; }
 
-/* Beside a closed row's title: only the images. */
-.belt-mini { position: relative; z-index: 1; display: inline-flex; flex: none; gap: 4px; }
-.belt-mini-stop { display: grid; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
+/* Beside a closed row's title: only the images; between them, the click is the row's. */
+.belt-mini { position: relative; z-index: 1; display: inline-flex; flex: none; gap: 4px; pointer-events: none; }
+.belt-mini-stop { display: grid; pointer-events: auto; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
 .belt-mini-stop:hover { filter: brightness(1.4); }
 .belt-mini .robot { width: 18px; height: 18px; }
 .belt-mini .robot::before { border-width: 1.5px; }

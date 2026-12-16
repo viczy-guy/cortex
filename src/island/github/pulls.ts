@@ -88,7 +88,7 @@ function pullRow(row: Row, actions: PullActions): HTMLElement {
   words.append(title, sub);
   head.append(row.sign, words);
   // What stands beside the button is part of what it says.
-  head.setAttribute("aria-label", [title, sub, row.chip, row.end].map((part) => part?.textContent).filter(Boolean).join(" · "));
+  head.setAttribute("aria-label", [title, ...sub.children, row.chip, row.end].map((part) => part?.textContent).filter(Boolean).join(" · "));
   const mini = open ? null : miniBelt(pull, name, () => actions.toggle(pull.url));
   const top = el("div", "pr-top");
   top.append(head, ...[row.chip, mini].filter((part) => part != null), row.end);

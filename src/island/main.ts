@@ -2032,8 +2032,9 @@ function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
   };
   const mine = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
   const ended = endedByDay(endedPulls(), Date.now());
-  // A click from elsewhere may lead to one of them.
-  const before = beforeShown || ended.before.some((pull) => pull.url === prOpen);
+  const openBefore = ended.before.some((pull) => pull.url === prOpen);
+  // A click from elsewhere may lead to one of them: they stay open after it.
+  if (openBefore) beforeShown = true;
   const endedList = (pulls: PullRequest[]): HTMLElement => endedRows(pulls, (pull) => merged.has(pull.url), actions);
   const { listed, hidden } = quietPulls();
   const merged = new Set(accounts.flatMap(({ summary }) => summary.approved_merged.map((p) => p.url)));
@@ -2046,10 +2047,10 @@ function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
     el("div", "main-title", t("prs.mine", mine)),
     ownRows(accounts, actions),
     ...(ended.today.length > 0 ? [el("div", "main-title", t("prs.endedToday", ended.today.length)), endedList(ended.today)] : []),
-    ...(ended.before.length > 0 ? [foldLine(t("prs.endedBefore", ended.before.length), before, "before", () => {
-      beforeShown = !before;
-      if (before && ended.before.some((pull) => pull.url === prOpen)) prOpen = null;
-    }), ...(before ? [endedList(ended.before)] : [])] : []),
+    ...(ended.before.length > 0 ? [foldLine(t("prs.endedBefore", ended.before.length), beforeShown, "before", () => {
+      beforeShown = !beforeShown;
+      if (openBefore) prOpen = null;
+    }), ...(beforeShown ? [endedList(ended.before)] : [])] : []),
     ...(listed.length > 0 ? [el("div", "main-title", t("prs.quiet", listed.length)), quietRows(listed, actions)] : []),
     ...(hidden.length > 0 ? [foldLine(t("prs.hidden", hidden.length), hiddenShown, "hidden", () => (hiddenShown = !hiddenShown)), ...(hiddenShown ? [quietRows(hidden, actions)] : [])] : []),
   ];
