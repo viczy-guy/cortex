@@ -80,7 +80,7 @@ import { closeHistory, historyDrawn, historyItems, historyOpen, staleHistory } f
 import { replyEscape } from "./history/reply";
 import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, showNow, staleAll, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
-import { act, agentNotice, facedBy, githubNotice, isAtlantis, joinKind, noticeLine, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
+import { act, agentNotice, CRASH, crashNotice, facedBy, githubNotice, isAtlantis, joinKind, noticeLine, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
 import { type Onboarding, type Steps, stepsDone } from "./steps/count";
 import { stepsBox } from "./steps/steps";
@@ -630,6 +630,7 @@ function markDone(need: Need): void {
     for (const notice of need.notices) {
       letReplyGo(notice);
       failedAlone.delete(notice.key.replace(/^request(-wait)?:/, ""));
+      if (notice.key === CRASH) void api.crashSeen().catch(() => { /* Told again at the next launch. */ });
     }
   };
   undo = {
@@ -818,6 +819,14 @@ const STAYS: ReadonlySet<GithubNotice["kind"]> = new Set(["review", "failed", "a
 
 /** A notice's own button: what was only to read goes, and GitHub's open. */
 function actOn(notice: ViewNotice): void {
+  if (notice.key === CRASH) {
+    // Written there for you to read and send: Settings marks it seen.
+    void api.openSettings("crash").then(() => {
+      requestNotices.delete(CRASH);
+      render();
+    }).catch(() => { /* It stays: a later click tries again. */ });
+    return;
+  }
   if (requestNotices.delete(notice.key)) {
     // Its conversation's history, with its reply (#263): a reply that failed before it ran has no session of its own, its conversation has.
     const id = notice.key.replace(/^request(-wait|-review)?:/, "");
@@ -2517,6 +2526,12 @@ async function start(): Promise<void> {
   const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the first steps leave updates out until the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); sideNow = value.side; ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
+  // In the language just read.
+  void api.crashLast().then((crash) => {
+    if (!crash) return;
+    requestNotices.set(CRASH, crashNotice(crash));
+    render();
+  }).catch(() => { /* Told at the next launch. */ });
   soundReady = true;
   // What came while Ferlo was closed may be in already (#157).
   if (welcomeOwed || cameAway) render();

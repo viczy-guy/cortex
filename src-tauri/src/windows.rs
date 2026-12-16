@@ -11,12 +11,14 @@ use crate::{macos, server};
 /// reviewer's block (#86), from the box's "Adjust…", the suggestion box in
 /// About (#250), from the menu-bar item, and the Overview and Personalization,
 /// from the island's first steps (#264).
-/// "problem": a suggestion with the failed update written in it (#265); any
+/// "problem": a suggestion with the failed update written in it (#265);
+/// "crash": with when and where Ferlo stopped by itself (#305); any
 /// page's name opens that page (What's new's "See where it is", #265).
-pub(crate) const SETTINGS_PLACES: [&str; 12] = [
+pub(crate) const SETTINGS_PLACES: [&str; 13] = [
     "reviewer",
     "suggestion",
     "problem",
+    "crash",
     "overview",
     "agents",
     "skills",

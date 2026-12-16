@@ -214,6 +214,15 @@ function showProblem(): void {
     if (failure) draftSuggestion("broken", t("suggest.updateFailed", failure.from, failure.to, fromRust(failure.message)));
   }).catch(() => { /* An empty suggestion, then. */ });
 }
+/** Home's "Ferlo stopped by itself" (#305): the same, with when and where, for you to read and send. */
+function showCrash(): void {
+  showSuggestion();
+  api.crashLast().then((crash) => {
+    if (!crash) return;
+    draftSuggestion("broken", t("suggest.crashed", new Date(crash.at_ms).toLocaleString(), crash.version, crash.place));
+    return api.crashSeen();
+  }).catch(() => { /* An empty suggestion, then. */ });
+}
 const at = new URLSearchParams(window.location.search).get("at");
 function isPage(place: string | null): place is PageId {
   return (SETTINGS_PAGES as readonly (string | null)[]).includes(place);
@@ -221,6 +230,7 @@ function isPage(place: string | null): place is PageId {
 if (at === "reviewer") showReviewer();
 if (at === "suggestion") showSuggestion();
 if (at === "problem") showProblem();
+if (at === "crash") showCrash();
 // A page: the island's first steps (#264), GitHub's "Sign in ›" and the mascot's "Change"; What's new's "See where it is" (#265).
 if (isPage(at)) go(at);
 // Opened again (another language), it goes back to the page it was on, not here.
@@ -278,6 +288,7 @@ async function start(): Promise<void> {
     if (payload === "reviewer") showReviewer();
     if (payload === "suggestion") showSuggestion();
     if (payload === "problem") showProblem();
+    if (payload === "crash") showCrash();
     if (isPage(payload)) go(payload);
   });
   // Only macOS reports a screen change; elsewhere the list is read again

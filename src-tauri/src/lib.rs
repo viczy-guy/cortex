@@ -5,6 +5,7 @@ mod analysis;
 mod atlantis;
 mod autostart;
 mod away;
+mod crash;
 mod day;
 mod displays;
 mod explain;
@@ -161,6 +162,7 @@ fn quit(app: AppHandle) {
 }
 
 pub fn run() {
+    crash::watch();
     if server::already_served() {
         eprintln!("cortex: another copy is already running; this one quits");
         lab::say_taken();
@@ -234,6 +236,8 @@ pub fn run() {
             island::island_pin,
             island::island_cutout,
             prefs::island_prefs,
+            crash::crash_last,
+            crash::crash_seen,
             autostart::autostart_status,
             autostart::autostart_set,
             prefs::island_set_mascot,

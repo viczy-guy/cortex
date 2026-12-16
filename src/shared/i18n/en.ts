@@ -406,6 +406,9 @@ export const en = {
   "suggest.again": "Send another",
   "suggest.failed": (message: string) => `Not sent: ${message.replace(/\.$/, "")}. Your text is still here.`,
   "suggest.copyText": (kind: string, text: string, about: string) => `A suggestion for Ferlo (${kind})\n\n${text}\n\n${about}`,
+  "suggest.crashed": (when: string, version: string, place: string) => `Ferlo stopped by itself.\nWhen: ${when}\nVersion: ${version}\nWhere: ${place}\n\nWhat I was doing: `,
+  "crash.say": "Ferlo stopped by itself",
+  "crash.detail": (when: string) => `${when} · tell it on GitHub?`,
   "suggest.updateFailed": (from: string, to: string, message: string) => `The update from ${from} to ${to} failed:\n${message}`,
 
   "mascot.sticker": "Sticker",

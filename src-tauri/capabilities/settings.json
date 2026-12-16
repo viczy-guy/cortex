@@ -60,6 +60,8 @@
     "allow-updates-status",
     "allow-updates-set-enabled",
     "allow-updates-start",
+    "allow-crash-last",
+    "allow-crash-seen",
     "allow-updates-failure"
   ]
 }

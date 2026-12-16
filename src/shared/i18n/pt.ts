@@ -404,6 +404,9 @@ export const pt: Messages = {
   "suggest.again": "Enviar outra",
   "suggest.failed": (message: string) => `Não foi enviada: ${message.replace(/\.$/, "")}. O seu texto continua aqui.`,
   "suggest.copyText": (kind: string, text: string, about: string) => `Sugestão para o Ferlo (${kind})\n\n${text}\n\n${about}`,
+  "suggest.crashed": (when: string, version: string, place: string) => `O Ferlo fechou sozinho.\nQuando: ${when}\nVersão: ${version}\nOnde: ${place}\n\nO que eu estava fazendo: `,
+  "crash.say": "O Ferlo fechou sozinho",
+  "crash.detail": (when: string) => `${when} · contar no GitHub?`,
   "suggest.updateFailed": (from: string, to: string, message: string) => `A atualização da ${from} para a ${to} deu errado:\n${message}`,
 
   "mascot.sticker": "Figurinha",

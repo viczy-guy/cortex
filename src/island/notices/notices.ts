@@ -7,7 +7,7 @@
 
 import { el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import type { GithubNotice, Plan, PullRequest, SessionView } from "../../shared/ipc";
+import type { Crash, GithubNotice, Plan, PullRequest, SessionView } from "../../shared/ipc";
 import { agentIcon, agentName, atlantisIcon, prIcon, sessionKey, type Tone } from "../notch";
 import { planSay } from "../atlantis/plans";
 import { face } from "../github/faces";
@@ -148,6 +148,13 @@ const ACTS: Record<GithubNotice["kind"], "say.review" | "box.open" | "box.see" |
   merged_unapplied: "box.open",
 };
 
+/** Ferlo stopped by itself (#305): said until you mark it done or tell it. */
+export const CRASH = "crash";
+export function crashNotice(crash: Crash): ViewNotice {
+  const when = new Date(crash.at_ms).toLocaleString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return { key: CRASH, tone: "amber", say: t("crash.say"), detail: t("crash.detail", when), again: () => crashNotice(crash) };
+}
+
 /** Told by Atlantis: its place is its pull request's card there. */
 export const isAtlantis = (notice: ViewNotice): boolean => notice.github !== undefined && ATLANTIS.has(notice.github.kind);
 
@@ -160,10 +167,10 @@ function signs(notices: ViewNotice[]): HTMLElement {
   const shown = new Set<string>();
   for (const notice of notices) {
     const atlantis = isAtlantis(notice);
-    const who = notice.agent ?? (atlantis ? "atlantis" : "github");
+    const who = notice.agent ?? (atlantis ? "atlantis" : notice.github ? "github" : "ferlo");
     if (shown.has(who) || shown.size === 3) continue;
     shown.add(who);
-    node.append(notice.agent ? agentIcon(notice.agent) : atlantis ? atlantisIcon() : prIcon());
+    node.append(notice.agent ? agentIcon(notice.agent) : atlantis ? atlantisIcon() : notice.github ? prIcon() : el("span", "error-mark", "!"));
   }
   return node;
 }

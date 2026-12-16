@@ -95,6 +95,12 @@ are doing.
   words, a comment's, nor code; when you last looked; and the notices marked
   done, so a restart does not bring them back. A notice done comes back only
   when it goes and happens again. Only on this computer.
+- **Ferlo stopped by itself** (`crash.json` in the data folder,
+  `cortex_core::crash`): on a failure of its own it keeps when, its version
+  and where in its code, never the error's words (they may hold a path or a
+  name). At the next launch Home says so; × forgets it, a click writes it in
+  Settings → About → Send a suggestion, for the user to read and send. What
+  stops Ferlo from outside (the system, a kill, WebKit) leaves nothing.
 - The agents' glyphs are Cortex's own (#195), drawn to recall each maker's mark
   without copying it: a burst of rays for Claude Code, a six-petalled flower
   for Codex, a four-pointed spark for Gemini, a cell for any other agent

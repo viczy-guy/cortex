@@ -27,6 +27,11 @@ follows [Semantic Versioning](https://semver.org).
   what was said on it, Reply…, Approve… and Request changes…, without
   leaving the island (#305).
 
+- **When Ferlo stops by itself**, it keeps when, which version and where in
+  its code, only on this computer and without the error's words. At the next
+  launch Home says so, and a click writes it in a suggestion for you to read
+  and send (#305).
+
 ### Changed
 
 - The island's Terminal has its own place in the sidebar, as tall as the

@@ -55,6 +55,8 @@
     "allow-analysis-turn",
     "allow-terminal-open",
     "allow-terminal-write",
+    "allow-crash-last",
+    "allow-crash-seen",
     "allow-terminal-drawn",
     "allow-terminal-resize",
     "allow-terminal-close",

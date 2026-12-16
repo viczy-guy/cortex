@@ -223,6 +223,13 @@ export interface HooksInstalled {
   backup_path: string | null;
 }
 
+/** When Ferlo stopped by itself, which version and where in its code (#305). */
+export interface Crash {
+  at_ms: number;
+  version: string;
+  place: string;
+}
+
 export const RULES_EVENT = "cortex://rules";
 export const HOOKS_EVENT = "cortex://hooks";
 
@@ -592,6 +599,9 @@ export const api = {
   updatesInstall: () => invoke<void>("updates_install"),
   /** Settings only: the last install that failed, for "Report the problem" (#265). */
   updatesFailure: () => invoke<UpdateFailure | null>("updates_failure"),
+  /** The last time Ferlo stopped by itself, until it is seen (#305). */
+  crashLast: () => invoke<Crash | null>("crash_last"),
+  crashSeen: () => invoke<void>("crash_seen"),
   githubStatus: () => invoke<GithubStatus>("github_status"),
   /** The people's photos as `data:` URLs, by login in lower case (#90). */
   githubPhotos: () => invoke<Record<string, string>>("github_photos"),
@@ -691,7 +701,7 @@ export const api = {
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
   awayNow: () => invoke<boolean>("away_now"),
   /** `at`: the mini reviewer's block, from the box's "Adjust…"; the Overview or Personalization, from the first steps (#264). */
-  openSettings: (at?: "reviewer" | "problem" | SettingsPage) => invoke<void>("open_settings", { at: at ?? null }),
+  openSettings: (at?: "reviewer" | "problem" | "crash" | SettingsPage) => invoke<void>("open_settings", { at: at ?? null }),
   /** The splash only: the island opens on a tab, as a click would (What's new's "See where it is", #265). */
   islandShow: (tab: IslandTab) => invoke<void>("island_show", { tab }),
   quit: () => invoke<void>("quit"),
