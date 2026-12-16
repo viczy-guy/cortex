@@ -917,7 +917,8 @@ Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
 
 - **Whose account:** yours, by the Atlassian connector turned on in your
   Claude account. Ferlo keeps no Jira password or token. Without the
-  connector, the answer says where to turn it on.
+  connector, the answer says where to turn it on; with Claude Code signed
+  out on the computer, or its sign-in over, it says how to sign in.
 - **Asking:** ↵ sends, ⇧↵ breaks the line, ■ stops it while it reads. One
   question at a time; a new one takes the last 6 along. The model is Sonnet
   until you pick another, for as long as Ferlo is open. The conversation

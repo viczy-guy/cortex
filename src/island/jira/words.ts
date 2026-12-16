@@ -45,6 +45,7 @@ export function madeLine(change: JiraChange, state: JiraItem["state"]): { text: 
 export function errorWords(code: string): string {
   switch (code) {
     case "not-connected": return t("jira.err.connector");
+    case "signed-out": return t("jira.err.signedOut");
     case "timeout": return t("jira.err.timeout");
     case "busy": return t("jira.err.busy");
     case "invalid": return t("jira.err.invalid");

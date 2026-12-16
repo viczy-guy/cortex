@@ -121,13 +121,34 @@ fn it_has_no_tool_of_its_own_and_asks_for_every_one_that_changes() {
 fn without_the_connector_it_says_so() {
     let mut run = Run::new(item());
     run.read(&init(&["ToolSearch", "mcp__claude_ai_Granola__search"]));
+    run.read(&says("I cannot see Jira."));
     assert_eq!(run.item.state, State::Failed);
     assert_eq!(run.item.error.as_deref(), Some(NOT_CONNECTED));
+    assert!(run.item.answer.is_empty());
     for prefix in CONNECTORS {
         let mut run = Run::new(item());
         run.read(&init(&["ToolSearch", &format!("{prefix}getJiraIssue")]));
         assert_eq!(run.item.state, State::Reading);
     }
+}
+
+#[test]
+fn signed_out_it_does_not_blame_the_connector() {
+    let mut run = Run::new(item());
+    run.read(&init(&["ToolSearch"]));
+    assert_eq!(run.item.state, State::Reading);
+    run.read(&json!({ "type": "assistant", "error": "authentication_failed", "message": { "content": [{ "type": "text", "text": "Failed to authenticate: run `claude auth login`" }] } }).to_string());
+    assert_eq!(run.item.error.as_deref(), Some(SIGNED_OUT));
+    assert!(run.item.answer.is_empty());
+}
+
+#[test]
+fn an_error_of_claude_code_is_said_once_not_as_an_answer() {
+    let mut run = Run::new(item());
+    run.read(&json!({ "type": "assistant", "error": "rate_limit", "message": { "content": [{ "type": "text", "text": "Limit reached" }] } }).to_string());
+    run.read(&ended(false, "Limit reached"));
+    assert!(run.item.answer.is_empty());
+    assert_eq!(run.item.error.as_deref(), Some("Limit reached"));
 }
 
 #[test]

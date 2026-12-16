@@ -155,6 +155,8 @@ impl Item {
 
 /// No connector from Atlassian in your Claude account, or it is signed out.
 pub const NOT_CONNECTED: &str = "not-connected";
+/// Claude Code's own sign-in on this computer is missing or over.
+pub const SIGNED_OUT: &str = "signed-out";
 pub const TIMEOUT: &str = "timeout";
 
 const TOOLS_REFUSED: &str = "Not available here: this conversation only has the Atlassian tools that read Jira and Confluence, and the ones that comment on, move, edit or create a Jira issue.";
@@ -291,6 +293,8 @@ fn user_line(text: &str) -> String {
 pub struct Run {
     pub item: Item,
     seen: Seen,
+    /// It started without the connector's tools.
+    without: bool,
     /// The calls on their way, by their id.
     calls: Vec<(String, String, Value)>,
 }
@@ -300,6 +304,7 @@ impl Run {
         Self {
             item,
             seen: Seen::default(),
+            without: false,
             calls: Vec::new(),
         }
     }
@@ -315,18 +320,28 @@ impl Run {
         let text = |key: &str| value.get(key).and_then(Value::as_str);
         match text("type") {
             Some("system") if text("subtype") == Some("init") => {
-                let connected = value["tools"].as_array().is_some_and(|tools| {
+                // Signed out, Claude Code starts without them too: what it
+                // says next tells which.
+                self.without = !value["tools"].as_array().is_some_and(|tools| {
                     tools
                         .iter()
                         .filter_map(Value::as_str)
                         .any(|name| tool_of(name) == Some("getJiraIssue"))
                 });
-                if !connected {
-                    self.fail(NOT_CONNECTED);
-                }
                 None
             }
             Some("assistant") => {
+                match text("error") {
+                    Some("authentication_failed") => self.fail(SIGNED_OUT),
+                    // Claude Code's own error, which its result repeats.
+                    Some(_) => return None,
+                    None if self.without => self.fail(NOT_CONNECTED),
+                    None => {}
+                }
+                // Over: what it still says is no answer.
+                if !self.item.is_open() {
+                    return None;
+                }
                 for block in blocks(&value) {
                     self.said(block);
                 }

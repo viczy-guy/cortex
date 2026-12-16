@@ -859,6 +859,7 @@ export const en = {
   "jira.late": "Nobody answered in 9 minutes, so I changed nothing in Jira.",
   "jira.stopped": "Stopped.",
   "jira.err.connector": "Your Claude account has no Atlassian connector on. Turn it on in claude.ai, Settings, Connectors, and ask again.",
+  "jira.err.signedOut": "Claude Code is signed out on this computer, or its sign-in ended. In the Terminal, run: claude auth login. Then ask again.",
   "jira.err.timeout": "It took too long, so I stopped.",
   "jira.err.busy": "One question at a time: wait for this answer.",
   "jira.err.invalid": "This question could not go: make it shorter.",

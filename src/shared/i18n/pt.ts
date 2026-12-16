@@ -851,6 +851,7 @@ export const pt: Messages = {
   "jira.late": "Ninguém respondeu em 9 minutos, então não mudei nada no Jira.",
   "jira.stopped": "Parei aqui.",
   "jira.err.connector": "A sua conta do Claude não está com o conector da Atlassian ligado. Ligue em claude.ai, Configurações, Conectores, e pergunte de novo.",
+  "jira.err.signedOut": "O login do Claude Code neste computador venceu ou ainda não foi feito. No Terminal, rode: claude auth login. Depois pergunte de novo.",
   "jira.err.timeout": "Demorou demais, então parei.",
   "jira.err.busy": "Uma pergunta por vez: espere esta resposta.",
   "jira.err.invalid": "Essa pergunta não pôde sair: deixe mais curta.",
