@@ -63,6 +63,7 @@
 .sec-notices { --hue: var(--teal-300); }
 .sec-tasks { --hue: var(--emerald-400); }
 .sec-agents { --hue: var(--orange-300); }
+.sec-jira { --hue: var(--blue-400); }
 .sec-prs { --hue: var(--tone-blue); }
 .sec-atlantis { --hue: var(--tone-atlantis); }
 .sec-terminal { --hue: var(--zinc-300); }

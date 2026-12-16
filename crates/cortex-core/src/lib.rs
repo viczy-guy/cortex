@@ -18,6 +18,7 @@ pub mod extensions;
 pub mod gaze;
 pub mod github;
 pub mod hooks;
+pub mod jira;
 pub mod look;
 pub mod notices;
 pub mod people;

@@ -1,0 +1,429 @@
+/**
+ * The Jira bot (#309): you ask, it reads Jira and Confluence with your own
+ * account and answers. A change waits on a card, here or on the closed
+ * island grown into it, with exactly what would go to Jira; the conversation
+ * is Rust's (`src-tauri/src/jira.rs`), only what you are looking at lives here.
+ */
+
+import { button, el, shape } from "../../shared/dom";
+import { t } from "../../shared/i18n";
+import { api, type JiraChange, type JiraItem, type JiraLine, type RequestsView } from "../../shared/ipc";
+import { lightUp, notePresses, settled } from "../cards/cards";
+import { keepFocus } from "../history/history";
+import { dropField, fieldText, fillField, textField } from "../notices/field";
+import { nowHere } from "../tasks/store";
+import { tooLong } from "./long";
+import { changeTitle, errorWords, fieldName, madeLine, stepLines } from "./words";
+
+export interface JiraActions {
+  redraw: () => void;
+  /** Its section, open. */
+  go: () => void;
+}
+
+const FIELD = "jira";
+const MAX_ASK = 4_000;
+const MAX_COMMENT = 8_000;
+
+let items: JiraItem[] = [];
+/** The model picked, until Ferlo closes; "": the quick one, as it comes. */
+let model = "";
+let menu = false;
+let sending = false;
+/** Why the last question, or your answer to its card, did not go. */
+let error: string | null = null;
+/** The comments you changed on the card that waits, and whether they are being changed. */
+const edits = new Map<number, string>();
+let editing = false;
+/** "Edit" just pressed: the keys go to the comment, its card in view. */
+let editNow = false;
+/** The card put away to its line, by its question's id. */
+let folded = 0;
+/** The last answer you saw. */
+let seen = 0;
+let wantKeys = false;
+/** A new question stays at the top as its answer grows, until you scroll. */
+let follow = false;
+
+const last = (): JiraItem | null => items.at(-1) ?? null;
+const open = (item: JiraItem): boolean => item.state === "reading" || item.state === "asking" || item.state === "changing";
+const editKey = (item: JiraItem, at: number): string => `jira ${item.id} ${at}`;
+
+/** What Rust says of the conversation. */
+export function setJira(view: JiraItem[]): void {
+  const before = last();
+  items = view;
+  if (before?.state === "asking" && jiraAsking()?.id !== before.id) {
+    before.changes.forEach((_, at) => dropField(editKey(before, at)));
+    edits.clear();
+    editing = false;
+    error = null;
+  }
+}
+
+/** Its changes wait for you. */
+export const jiraAsking = (): JiraItem | null => (last()?.state === "asking" ? last() : null);
+/** The same, its card not put away. */
+export const jiraUp = (): JiraItem | null => (jiraAsking()?.id === folded ? null : jiraAsking());
+/** A change that waits, or an answer not seen yet. */
+export function jiraWaits(): JiraItem | null {
+  const item = last();
+  if (!item || item.state === "asking") return item;
+  return (item.state === "done" || item.state === "failed") && item.id > seen ? item : null;
+}
+
+export function foldJira(): void {
+  folded = jiraAsking()?.id ?? 0;
+}
+
+export function sawJira(): void {
+  seen = last()?.id ?? 0;
+}
+
+/** Its section opened by your click: the keys go to the question. */
+export function jiraOpened(): void {
+  wantKeys = !editNow;
+  // Else the section's button, which had them, takes them back.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  menu = false;
+}
+
+export const jiraCardId = (item: JiraItem): string => `jira ${item.id}`;
+/** What its line says: the same, nothing to draw again. */
+export const jiraKey = (item: JiraItem): string => `${jiraCardId(item)} ${item.state}`;
+
+/** Its face, drawn here (not Jira's logo): a ticket with an antenna. */
+function face(size: number, thinks = false): SVGElement {
+  const eye = (x: number): SVGElement => shape("rect", { x, y: 16.7, width: 2.9, height: 5.2, rx: 1.45 });
+  return shape("svg", { class: `jira-face${thinks ? " jira-face--thinks" : ""}`, width: size, height: size, viewBox: "0 0 32 32", "aria-hidden": "true" },
+    shape("path", { class: "jira-mast", d: "M16 8.5V4.4" }),
+    shape("circle", { class: "jira-light", cx: 16, cy: 3.4, r: 2.2 }),
+    shape("path", { class: "jira-ticket", d: "M7 8.5h18a3 3 0 0 1 3 3v3.2a3.1 3.1 0 0 0 0 6.2v3.6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-3.6a3.1 3.1 0 0 0 0-6.2v-3.2a3 3 0 0 1 3-3z" }),
+    shape("path", { class: "jira-top", d: "M7 8.5h18a3 3 0 0 1 3 3v1.5H4v-1.5a3 3 0 0 1 3-3z" }),
+    shape("rect", { class: "jira-screen", x: 8.2, y: 14.6, width: 15.6, height: 9.4, rx: 4.7 }),
+    shape("g", { class: "jira-eyes" }, eye(11.5), eye(17.6)),
+  );
+}
+
+/** A change that waits, or an answer that came, as a line: the pill's, the peek's and Home's. */
+export function jiraLine(item: JiraItem): HTMLElement[] {
+  const sign = el("span", "say-sign");
+  sign.append(face(18));
+  const words = el("span", "say-text");
+  const asks = item.state === "asking";
+  words.append(
+    el("b", undefined, t(asks ? "jira.asks" : item.state === "failed" ? "jira.could" : "jira.answered")),
+    el("small", undefined, asks ? item.changes.map(changeTitle).join(" · ") : item.ask),
+  );
+  return [sign, words];
+}
+
+/** A page of yours, in the browser. */
+function link(url: string, text: string, className = "jira-link"): HTMLButtonElement {
+  const node = button(className, text, () => void api.jiraOpen(url).catch(() => { /* Not a site of yours anymore: nothing opens. */ }));
+  node.title = url;
+  return node;
+}
+
+/** What it wrote: lines of text, its links only to your sites (Rust's check, again on the click). */
+function lines(all: JiraLine[]): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (const line of all) {
+    const node = el(line.item ? "li" : "p");
+    for (const piece of line.pieces) {
+      const made = piece.url ? link(piece.url, piece.text) : el(piece.code ? "code" : piece.strong ? "b" : "span", undefined, piece.text);
+      if (piece.url && piece.strong) made.classList.add("jira-strong");
+      node.append(made);
+    }
+    const list = out.at(-1);
+    if (!line.item) out.push(node);
+    else if (list instanceof HTMLUListElement) list.append(node);
+    else {
+      const made = el("ul");
+      made.append(node);
+      out.push(made);
+    }
+  }
+  return out;
+}
+
+/** "✓", a ring that turns, or "✗", and what it is about. */
+function did(all: { text: string; ok: boolean | null }[]): HTMLElement[] {
+  if (all.length === 0) return [];
+  const list = el("div", "jira-did");
+  for (const { text, ok } of all) {
+    const row = el("span", ok === false ? "no" : undefined);
+    row.append(ok === null ? el("i", "hist-spin") : el("i", undefined, ok ? "✓" : "✗"), el("span", undefined, text));
+    list.append(row);
+  }
+  return [list];
+}
+
+/** One change, whole: which card, and what would go there. */
+function changeNode(item: JiraItem, change: JiraChange, at: number, named: boolean): HTMLElement {
+  const node = el("div", "jira-change");
+  const head = el("div", "jira-change-head");
+  head.append(el("b", undefined, `${item.changes.length > 1 ? `${at + 1} · ` : ""}${changeTitle(change)}`));
+  if (change.title && !named) head.append(el("span", undefined, change.title));
+  node.append(head);
+  for (const row of change.rows) {
+    const line = el("div", "jira-row");
+    if (row.name) line.append(el("small", undefined, fieldName(row.name)));
+    if (row.before !== null) line.append(el("span", "jira-was", row.before || t("jira.empty")), el("i", undefined, "→"));
+    line.append(el("span", "jira-will", row.after || t("jira.empty")));
+    node.append(line);
+  }
+  if (change.text === null) return node;
+  if (change.kind === "comment" && editing) {
+    const text = textField(editKey(item, at), {
+      placeholder: "",
+      label: t("jira.comment"),
+      max: MAX_COMMENT,
+      value: edits.get(at) ?? change.text,
+      onInput: () => undefined,
+      onSubmit: () => undefined,
+      onEscape: () => text.blur(),
+    }, editNow && item.changes.findIndex((one) => one.kind === "comment") === at);
+    if (text instanceof HTMLTextAreaElement) text.rows = Math.min(14, Math.max(3, text.value.split("\n").length + Math.floor(text.value.length / 80)));
+    node.append(text);
+  } else node.append(el("div", "jira-text", edits.get(at) ?? change.text));
+  return node;
+}
+
+/** Your answer: the comments go as you left them. */
+function answer(item: JiraItem, allow: boolean, actions: JiraActions): void {
+  error = null;
+  void api.jiraAnswer(item.id, allow, allow ? item.changes.map((_, at) => edits.get(at) ?? null) : []).catch(() => {
+    // Late, its own view says so; else a comment it cannot take.
+    if (jiraAsking()?.id !== item.id) return;
+    error = "invalid";
+    actions.redraw();
+  });
+}
+
+/** The comments as you wrote them; one left empty is as it was. */
+function keepEdits(item: JiraItem): void {
+  item.changes.forEach((change, at) => {
+    if (change.kind !== "comment") return;
+    const text = fieldText(editKey(item, at)).trim();
+    if (text && text !== change.text) edits.set(at, text);
+    else edits.delete(at);
+    dropField(editKey(item, at));
+  });
+  editing = false;
+}
+
+/** "Can I make these changes?": all of them at once; `fold`, on the closed island. */
+export function jiraCard(item: JiraItem, actions: JiraActions, fold?: () => void): HTMLElement {
+  const id = jiraCardId(item);
+  // The look and the timing of an agent's permission: a click made for something else never allows it.
+  const card = el("div", "card approval permission jira-card");
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", t("jira.can", item.changes.length));
+  notePresses(card, id);
+  lightUp(card, id);
+  const head = el("div", "card-head");
+  head.append(face(20), el("span", "title", t("jira.can", item.changes.length)));
+  if (fold) {
+    const away = button("task-x", "–", fold);
+    away.title = t("tasks.fold");
+    away.setAttribute("aria-label", t("tasks.fold"));
+    head.append(away);
+  }
+  const long = fold !== undefined && tooLong(item.changes);
+  const changes = el("div", "jira-changes");
+  item.changes.forEach((change, at) => changes.append(changeNode(item, change, at, item.changes[at - 1]?.title === change.title)));
+  if (long) changes.classList.add("jira-changes--cut");
+  card.append(head, changes, el("p", "jira-note", t("jira.asYou")));
+  if (error && !fold) card.append(el("div", "ask-error", t("jira.err.comment")));
+  const acts = el("div", "actions");
+  const page = item.changes.find((change) => change.url)?.url;
+  if (page) acts.append(link(page, `${t("jira.openCard")} ↗`, "btn-neutral card-always"));
+  acts.append(button("btn-neutral card-deny", t("jira.no"), settled(id, () => answer(item, false, actions))));
+  if (long) acts.append(button("btn-neutral", `${t("jira.seeAll")} ›`, actions.go));
+  else if (editing && !fold) {
+    acts.append(button("btn-neutral", t("jira.edited"), () => {
+      keepEdits(item);
+      actions.redraw();
+    }));
+  } else {
+    if (item.changes.some((change) => change.kind === "comment")) {
+      acts.append(button("btn-neutral", t("jira.edit"), () => {
+        editing = true;
+        editNow = true;
+        if (fold) actions.go();
+        else actions.redraw();
+      }));
+    }
+    acts.append(button("btn-allow", t("jira.allow"), settled(id, () => answer(item, true, actions))));
+  }
+  card.append(acts);
+  return card;
+}
+
+/** A question, what it did for it and what it said. */
+function itemNode(item: JiraItem, actions: JiraActions): HTMLElement {
+  const node = el("div", "jira-item");
+  const said = el("div", "jira-said");
+  const steps = stepLines(item.steps);
+  // Between two steps, and before the first: it thinks.
+  if (item.state === "reading" && item.answer.length === 0 && steps.every((step) => step.ok !== null)) steps.push({ text: t("jira.thinking"), ok: null });
+  said.append(...did(steps), ...lines(item.answer));
+  if (item.state === "asking") said.append(jiraCard(item, actions));
+  // Refused, they were never sent: nothing to say of each.
+  else if (item.state === "changing" || item.state === "done" || item.state === "failed") said.append(...did(item.changes.map((change) => madeLine(change, item.state))));
+  said.append(...lines(item.after));
+  if (item.state === "refused") said.append(el("p", undefined, t(item.error === "late" ? "jira.late" : "jira.refused")));
+  if (item.state === "stopped") said.append(el("p", "jira-note", t("jira.stopped")));
+  if (item.state === "failed") {
+    said.append(el("div", "ask-error", errorWords(item.error ?? "")));
+    if (item === last() && item.changes.length === 0) said.append(keepFocus(button("btn-neutral jira-again", t("jira.again"), () => void send(item.ask, actions)), "jira again"));
+  }
+  const bot = el("div", "jira-bot");
+  bot.append(face(24, item.state === "reading" || item.state === "changing"), said);
+  node.append(el("div", "hist-you jira-you", item.ask), bot);
+  return node;
+}
+
+/** Nothing asked yet: who it is, and what to ask. */
+function hello(): HTMLElement {
+  const node = el("div", "jira-hello");
+  const words = el("p", "jira-hi");
+  words.append(el("b", undefined, t("jira.hello")), el("span", undefined, t("jira.what")));
+  const chips = el("div", "jira-chips");
+  for (const example of ["jira.try.stuck", "jira.try.docs", "jira.try.move"] as const) {
+    // Into the field, to be changed before it goes.
+    chips.append(button("jira-chip", t(example), () => fillAsk(t(example))));
+  }
+  node.append(face(84), words, el("p", "jira-note", t("jira.how")), chips);
+  return node;
+}
+
+let redraw = (): void => undefined;
+function fillAsk(text: string): void {
+  fillField(FIELD, text, text.length);
+  redraw();
+}
+
+async function send(text: string, actions: JiraActions): Promise<void> {
+  const now = last();
+  if (sending || !text.trim() || (now && open(now))) return;
+  sending = true;
+  error = null;
+  menu = false;
+  actions.redraw();
+  try {
+    await api.jiraAsk(text, model, nowHere().slice(0, 10));
+    follow = true;
+    if (fieldText(FIELD) === text) fillField(FIELD, "", 0);
+  } catch (why) {
+    error = String(why);
+  }
+  sending = false;
+  actions.redraw();
+}
+
+/** Claude Code's models, without "as it comes": here that is the quick one. */
+function modelPick(view: RequestsView | null, actions: JiraActions): { pick: HTMLElement; list: HTMLElement | null } {
+  const models = (view?.agents.find((agent) => agent.id === "claude-code")?.models ?? []).filter((one) => one.id !== "");
+  const quick = models.find((one) => one.id.includes("sonnet"));
+  const chosen = models.find((one) => one.id === model) ?? quick;
+  const pick = keepFocus(button(`ask-pick${models.length > 0 ? " ask-opt" : " ask-fixed"}${menu ? " on" : ""}`, "", () => {
+    if (models.length === 0) return;
+    menu = !menu;
+    actions.redraw();
+  }), "jira model");
+  pick.append(el("b", undefined, chosen?.name || "Sonnet"));
+  pick.setAttribute("aria-expanded", String(menu));
+  pick.title = t("jira.model");
+  if (!menu || models.length === 0) return { pick, list: null };
+  const list = el("div", "ask-menu");
+  list.append(el("div", "ask-menu-title", t("jira.model")));
+  for (const one of models) {
+    const on = one === chosen;
+    const row = keepFocus(button(`ask-item ask-rich${on ? " on" : ""}`, "", () => {
+      model = one.id;
+      menu = false;
+      wantKeys = true;
+      actions.redraw();
+    }), `jira model ${one.id}`);
+    const text = el("span", "ask-rich-text");
+    text.append(el("b", undefined, one.name), el("small", undefined, one.about));
+    row.append(text, el("span", "ask-check", on ? "✓" : ""));
+    row.setAttribute("aria-pressed", String(on));
+    list.append(row);
+  }
+  return { pick, list };
+}
+
+/** Where you ask: ↵ sends, ■ stops it while it reads. */
+function composer(view: RequestsView | null, actions: JiraActions): HTMLElement {
+  const node = el("div", "jira-compose");
+  const now = last();
+  const go = (): void => void send(fieldText(FIELD), actions);
+  const text = textField(FIELD, {
+    placeholder: t("jira.placeholder"),
+    label: t("jira.placeholder"),
+    max: MAX_ASK,
+    onInput: () => undefined,
+    onSubmit: go,
+    onEscape: () => text.blur(),
+    enterSends: true,
+  }, wantKeys);
+  wantKeys = false;
+  if (text instanceof HTMLTextAreaElement) text.rows = 2;
+  const { pick, list } = modelPick(view, actions);
+  const reading = now?.state === "reading";
+  const act = keepFocus(button("ask-send", reading ? "■" : "↑", () => (reading ? void api.jiraStop(now.id) : go())), "jira send");
+  act.title = t(reading ? "jira.stop" : "ask.send");
+  act.setAttribute("aria-label", act.title);
+  act.disabled = sending || (now !== null && open(now) && !reading);
+  const row = el("div", "jira-compose-row");
+  row.append(el("span", "ask-hint", now?.state === "asking" ? t("jira.first") : t("jira.hint")), pick, act);
+  const box = el("div", "jira-field");
+  box.append(text, row);
+  if (list) node.append(list);
+  if (error && now?.state !== "asking") node.append(el("div", "ask-error", errorWords(error)));
+  node.append(box);
+  return node;
+}
+
+/** The section: its name, the conversation, and where you ask. */
+export function jiraItems(view: RequestsView | null, actions: JiraActions): HTMLElement[] {
+  redraw = actions.redraw;
+  const head = el("div", "jira-head");
+  const words = el("div");
+  words.append(el("h2", undefined, t("tabs.jira")), el("p", undefined, t("side.about.jira")));
+  const now = last();
+  const lock = el("span", "jira-lock", `🔒 ${t("jira.lock")}`);
+  lock.title = t("jira.lockAbout");
+  head.append(face(34, now?.state === "reading"), words, lock);
+  if (now && !open(now)) {
+    const fresh = keepFocus(button("btn-neutral jira-new", "+", () => {
+      error = null;
+      wantKeys = true;
+      void api.jiraClear();
+    }), "jira new");
+    fresh.title = t("jira.new");
+    fresh.setAttribute("aria-label", t("jira.new"));
+    head.append(fresh);
+  }
+  const thread = el("div", "jira-thread");
+  thread.setAttribute("role", "log");
+  thread.append(...(items.length > 0 ? items.map((item) => itemNode(item, actions)) : [hello()]));
+  return [head, thread, composer(view, actions)];
+}
+
+/** Called once the open island drew it: a new question at the top, its answer under it. */
+export function jiraDrawn(main: Element | null): void {
+  if (editNow) {
+    editNow = false;
+    main?.querySelector(".jira-card")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const item = main?.querySelector(".jira-item:last-child");
+  if (!follow || !item) return;
+  item.scrollIntoView({ block: "start" });
+  // Yours from your first scroll on.
+  main?.addEventListener("wheel", () => { follow = false; }, { once: true, passive: true });
+}

@@ -624,6 +624,45 @@ export interface TasksView {
   next: string;
   added: { id: string; moved: boolean } | null;
 }
+/** The Jira bot's conversation (#309), as `cortex_core::jira` keeps it. */
+export interface JiraStep {
+  did: "card" | "cards" | "comments" | "moves" | "projects" | "page" | "pages";
+  /** The card's key, or the words it looked for; empty when neither. */
+  what: string;
+  /** `null` while it runs. */
+  ok: boolean | null;
+}
+export interface JiraLine {
+  /** An item of a list. */
+  item: boolean;
+  /** `url`: a page on a site of yours. */
+  pieces: { text: string; strong: boolean; code: boolean; url: string | null }[];
+}
+export interface JiraChange {
+  kind: "comment" | "move" | "edit" | "create";
+  /** The card, or a new one's project. */
+  key: string;
+  /** Its name; empty when it was not read. */
+  title: string;
+  url: string | null;
+  /** The comment, or a new card's description. */
+  text: string | null;
+  /** `name` empty: where the card stands. `before` `null`: not read. */
+  rows: { name: string; before: string | null; after: string }[];
+  made: boolean | null;
+}
+export interface JiraItem {
+  id: number;
+  ask: string;
+  state: "reading" | "asking" | "changing" | "done" | "refused" | "stopped" | "failed";
+  steps: JiraStep[];
+  answer: JiraLine[];
+  changes: JiraChange[];
+  /** What it said once they were made. */
+  after: JiraLine[];
+  error: string | null;
+}
+export const JIRA_EVENT = "cortex://jira";
 /** What a click does to the tasks, as `cortex_core::tasks::Change` reads it. */
 export type TaskChange =
   | { do: "add"; text: string }
@@ -737,6 +776,14 @@ export const api = {
   tasksSetLead: (minutes: number) => invoke<void>("tasks_set_lead", { minutes }),
   tasksSetAgain: (minutes: number) => invoke<void>("tasks_set_again", { minutes }),
   tasksSetQuiet: (enabled: boolean) => invoke<void>("tasks_set_quiet", { enabled }),
+  jiraView: () => invoke<JiraItem[]>("jira_view"),
+  /** `today`: where you are, as YYYY-MM-DD. */
+  jiraAsk: (text: string, model: string, today: string) => invoke<void>("jira_ask", { text, model, today }),
+  /** `texts`: the comments you changed, one per change. */
+  jiraAnswer: (id: number, allow: boolean, texts: (string | null)[]) => invoke<void>("jira_answer", { id, allow, texts }),
+  jiraStop: (id: number) => invoke<void>("jira_stop", { id }),
+  jiraClear: () => invoke<void>("jira_clear"),
+  jiraOpen: (url: string) => invoke<void>("jira_open", { url }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),

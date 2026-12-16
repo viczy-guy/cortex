@@ -159,7 +159,7 @@ export function approvalCard(approval: PendingApproval, mascot: Mascot, rerender
 }
 
 /** Its buttons light up once a click on them counts (`SETTLE_MS`, #242), however often the card is drawn again. */
-function lightUp(card: HTMLElement, id: string): void {
+export function lightUp(card: HTMLElement, id: string): void {
   if (!shownAt.has(id)) shownAt.set(id, performance.now());
   const left = SETTLE_MS - (performance.now() - (shownAt.get(id) ?? 0));
   if (left <= 0) card.classList.add("card--ready");
@@ -254,7 +254,7 @@ window.addEventListener("mouseup", () => window.setTimeout(() => { press = null;
  * and a second button pressed meanwhile is no new press. The mouse event
  * then gives its click count, on the same card only.
  */
-function notePresses(card: HTMLElement, id: string): void {
+export function notePresses(card: HTMLElement, id: string): void {
   card.addEventListener("pointerdown", (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     const control = event.target instanceof Element && event.target.closest(CONTROLS) !== null;
@@ -266,7 +266,7 @@ function notePresses(card: HTMLElement, id: string): void {
 }
 
 /** `act`, for a click that answers the card (`answers`); any other is dropped. */
-function settled(id: string, act: () => void): () => void {
+export function settled(id: string, act: () => void): () => void {
   if (!shownAt.has(id)) shownAt.set(id, performance.now());
   return () => {
     const from = press?.id === id ? press : null;

@@ -148,7 +148,7 @@ fn follow(app: &AppHandle, job: &Job, pipe: impl Read) {
 }
 
 /// Consume up to the next line break, keeping nothing. `false` at the end.
-pub(super) fn skip_line(reader: &mut impl BufRead) -> bool {
+pub(crate) fn skip_line(reader: &mut impl BufRead) -> bool {
     loop {
         let (found, used) = match reader.fill_buf() {
             Ok([]) | Err(_) => return false,
@@ -343,7 +343,7 @@ pub(super) fn emit_done(app: &AppHandle, id: &str) {
 }
 
 /// The last [`STDERR_KEEP`] bytes a CLI wrote on its error output.
-pub(super) fn tail(mut pipe: impl Read) -> String {
+pub(crate) fn tail(mut pipe: impl Read) -> String {
     let mut kept: VecDeque<u8> = VecDeque::new();
     let mut chunk = [0u8; 4096];
     while let Ok(read) = pipe.read(&mut chunk) {

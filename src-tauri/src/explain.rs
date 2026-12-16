@@ -124,6 +124,14 @@ pub(crate) fn run_in_empty_folder(
     prompt: &str,
     wait: Duration,
 ) -> Result<(String, String), String> {
+    let folder = empty_folder()?;
+    let ran = requests::run_once(app, key, claude, &folder, args, prompt, wait);
+    let _ = std::fs::remove_dir_all(&folder);
+    ran
+}
+
+/// A new one, yours only; whoever asked for it removes it.
+pub(crate) fn empty_folder() -> Result<std::path::PathBuf, String> {
     let folder = std::env::temp_dir().join(format!("ferlo-read-{:032x}", requests::random_u128()));
     // Only Unix sets a mode: elsewhere the builder is never changed.
     #[cfg_attr(not(unix), allow(unused_mut))]
@@ -131,7 +139,5 @@ pub(crate) fn run_in_empty_folder(
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
     make.create(&folder).map_err(|e| e.to_string())?;
-    let ran = requests::run_once(app, key, claude, &folder, args, prompt, wait);
-    let _ = std::fs::remove_dir_all(&folder);
-    ran
+    Ok(folder)
 }

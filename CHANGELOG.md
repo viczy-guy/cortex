@@ -25,6 +25,11 @@ follows [Semantic Versioning](https://semver.org).
   island grows into a reminder, with Open, Put off and Done: a normal one
   shows for a moment, an important one stays, an urgent one rings again until
   you answer. They are in `Tarefas.md`, on this computer only (#307).
+- **JiraBot:** ask about your Jira cards and your Confluence pages in the
+  island, with your own account, through the Atlassian connector of your
+  Claude account. It reads freely. To comment, move, edit or create a card,
+  it first shows you exactly what would go, on one card with No, Edit and
+  Allow; until then nothing is changed. It deletes nothing (#309).
 - **The analysis of a pull request:** when someone asks for your review,
   Claude Code can read it first and say the risk, why, and what to look at,
   with file and line. Off until you turn it on (PRs offers it once, or

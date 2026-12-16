@@ -909,6 +909,38 @@ invalid question among them. Anything else is left to the terminal.
 - It needs Ferlo open: there is no notification of the system's, and nothing
   goes to a phone or another computer.
 
+## JiraBot (#309)
+
+A section of the island where you ask about your Jira cards and your
+Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
+`cortex-core/src/jira.rs`). Why it works this way: ADR 0008.
+
+- **Whose account:** yours, by the Atlassian connector turned on in your
+  Claude account. Ferlo keeps no Jira password or token. Without the
+  connector, the answer says where to turn it on.
+- **Asking:** ↵ sends, ⇧↵ breaks the line, ■ stops it while it reads. One
+  question at a time; a new one takes the last 6 along. The model is Sonnet
+  until you pick another, for as long as Ferlo is open. The conversation
+  (the last 20 questions) is in memory only; "+" starts another.
+- **What you see:** each thing it read as a line ("Read PROJ-12"), then the
+  answer. A link opens only on a site your account opened; any other is
+  plain text. An answer that came with the island closed is a line on the
+  pill and on Home until you see it.
+- **A change** (comment, move, edit, create a card) is never made when it
+  asks. At the end of its answer one card shows them all, at most 5: which
+  card, the comment whole, each field as it was and as it would be. No,
+  Edit (the comments) and Allow; a click in the first 400 ms, or the second
+  half of a double click, does not count (as on an agent's permission). On
+  the closed island the pill grows into it, after the agents' cards; one too
+  long to be read there offers "See it all" in place of Allow.
+- **On Allow**, each change goes once, with exactly what the card showed;
+  anything else it asks then is refused. Each is then told as made, not
+  made, or unknown when Jira did not answer.
+- **Nobody answers in 9 minutes:** it counts as No. Reading for over 5
+  minutes, or making the changes for over 2, ends it with why.
+- **Never:** delete, edit a comment, write one that only some see, or change
+  Confluence. What its card could not show is refused before it gets there.
+
 ## Hook installer
 
 On a new install, the island's First steps offer it (**Review the change ›**),

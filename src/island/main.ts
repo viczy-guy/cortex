@@ -26,6 +26,8 @@ import {
   HOVER_EVENT,
   type HooksStatus,
   ISLAND_CUTOUT_EVENT,
+  JIRA_EVENT,
+  type JiraItem,
   type IslandCutout,
   ISLAND_PREFS_EVENT,
   ISLAND_SHOW_EVENT,
@@ -78,6 +80,7 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
+import { foldJira, type JiraActions, jiraAsking, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
 import { closeHistory, historyDrawn, historyItems, historyOpen, keepFocus, staleHistory } from "./history/history";
 import { replyEscape } from "./history/reply";
 import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, showNow, staleAll, viewSwitch } from "./history/list";
@@ -281,7 +284,7 @@ function modeNow(): Mode {
   if (!nothingWaits() || savedNote() || undo?.closed) return "card";
   if (fanOpen()) return "folded";
   // An agent's card first; with nobody looking, it waits for them (#307).
-  if (!away && snapshot.approvals.length === 0 && reminderUp()) return "card";
+  if (!away && snapshot.approvals.length === 0 && (jiraUp() || reminderUp())) return "card";
   if (!hovered) return "folded";
   // Cards a click outside folded away are back under the pointer.
   return snapshot.approvals.length > 0 ? "card" : "peek";
@@ -450,7 +453,7 @@ function updateTone(): void {
   }
   for (const key of seen.keys()) if (!live.has(key)) seen.delete(key);
   for (const key of previousStates.keys()) if (!live.has(key)) previousStates.delete(key);
-  const cards = new Set(snapshot.approvals.map((a) => a.request_id));
+  const cards = new Set(cardIds());
   const newCard = [...cards].some((id) => !rungCards.has(id));
   for (const id of rungCards) if (!cards.has(id)) rungCards.delete(id);
   for (const id of cards) rungCards.add(id);
@@ -502,7 +505,7 @@ function updateTone(): void {
 /** The island's color (#258): amber and red while they stand, the others while their phrase speaks. */
 function colorNow(stand: ViewNotice[]): Tone {
   const urgent = (t: Tone): Tone => (rank(t) >= rank("amber") ? t : "gray");
-  return topTone([...reminderTones(), ...snapshot.sessions.map((s) => urgent(toneOf(s))), ...stand.map((n) => urgent(n.tone)), phraseNow(stand)?.tone ?? "gray"]);
+  return topTone([...(jiraAsking() ? ["amber" as const] : []), ...reminderTones(), ...snapshot.sessions.map((s) => urgent(toneOf(s))), ...stand.map((n) => urgent(n.tone)), phraseNow(stand)?.tone ?? "gray"]);
 }
 
 /** Every pull request waiting for the user's review, of every account shown, each once. */
@@ -612,6 +615,7 @@ function openOn(section: Section, keys = true): void {
   }
   entering ||= view !== section;
   if (section === "terminal") shellOpened();
+  if (section === "jira" && keys) jiraOpened();
   // The file is yours too: what you changed in it shows.
   if (section === "tasks" && view !== section) void loadTasks().then(render);
   view = section;
@@ -970,11 +974,24 @@ interface Waiting {
 
 function waitingNow(stand: ViewNotice[]): Waiting {
   const cards = snapshot.approvals;
+  const jira = jiraWaits();
+  const jiraTone = jira?.state === "asking" ? "amber" : "blue";
   const reminders = dueTasks();
   const needs = needsOf(stand);
   return {
     lines: [
       ...cards.map((card): Line => ({ key: card.request_id, tone: "amber", parts: () => cardLine(card), act: t("needs.answer"), go: () => goToCards(card.request_id) })),
+      ...(jira ? [{
+        key: jiraCardId(jira),
+        tone: jiraTone,
+        parts: () => jiraLine(jira),
+        act: t(jira.state === "asking" ? "needs.answer" : "jira.see"),
+        go: goToJira,
+        done: jira.state === "asking" ? undefined : () => {
+          sawJira();
+          render();
+        },
+      } satisfies Line] : []),
       ...reminders.map((task): Line => ({
         key: `task ${task.id}`,
         tone: TONE[task.priority],
@@ -985,8 +1002,8 @@ function waitingNow(stand: ViewNotice[]): Waiting {
       })),
       ...needs.map((need): Line => ({ key: need.key, tone: need.tone, parts: (whole) => noticeLine(need.lead, pullByUrl, whole), act: act(need.lead), go: () => goTo(need.lead), done: () => markDone(need) })),
     ],
-    tone: topTone([...cards.map((): Tone => "amber"), ...reminders.map((task) => TONE[task.priority]), ...needs.map((n) => n.tone)]),
-    key: [...cards.map((c) => c.request_id), ...reminders.map(reminderKey), ...needs.map((n) => lineKey(n.lead))].join(),
+    tone: topTone([...cards.map((): Tone => "amber"), ...(jira ? [jiraTone] as const : []), ...reminders.map((task) => TONE[task.priority]), ...needs.map((n) => n.tone)]),
+    key: [...cards.map((c) => c.request_id), ...(jira ? [jiraKey(jira)] : []), ...reminders.map(reminderKey), ...needs.map((n) => lineKey(n.lead))].join(),
     needs,
   };
 }
@@ -998,6 +1015,20 @@ function goToCards(id: string): void {
   if (historyOpen()) closeHistory(false);
   openOn("agents");
 }
+
+/** Every card that waits on you: the agents' and the Jira bot's (#309). */
+function cardIds(): string[] {
+  const jira = jiraAsking();
+  return [...snapshot.approvals.map((a) => a.request_id), ...(jira ? [jiraCardId(jira)] : [])];
+}
+
+/** JiraBot, the keys where you ask. */
+function goToJira(): void {
+  cameFrom = view === "notices" && pinned ? "notices" : null;
+  openOn("jira");
+}
+
+const jiraActions: JiraActions = { redraw: render, go: goToJira };
 
 // ---------------------------------------------------------------------------
 // Tasks (#307)
@@ -1062,7 +1093,7 @@ function reminderNow(task: SeenTask | null, fold?: () => void): HTMLElement[] {
 
 /** The reminders this draw shows: all of them on Home, the first as a card or over another section. The pill's turns, or its number alone, do not count. */
 function remindersDrawn(mode: Mode): SeenTask[] {
-  if (mode === "card") return snapshot.approvals.length > 0 || savedNote() || undo ? [] : [reminderUp() ?? []].flat();
+  if (mode === "card") return snapshot.approvals.length > 0 || savedNote() || undo || jiraUp() ? [] : [reminderUp() ?? []].flat();
   if (mode !== "open") return [];
   return view === "notices" ? dueTasks() : dueTasks().slice(0, 1);
 }
@@ -1121,7 +1152,7 @@ const standing = (): boolean => position === "left" || position === "right";
  * short press stays a click.
  */
 function listenForDrags(): void {
-  const cardInView = (): boolean => snapshot.approvals.some((a) => !dismissed.has(a.request_id)) || (drawnMode === "card" && reminderUp() !== null);
+  const cardInView = (): boolean => snapshot.approvals.some((a) => !dismissed.has(a.request_id)) || (drawnMode === "card" && (jiraUp() ?? reminderUp()) !== null);
   /** The drag ends where the pointer is: Rust moves the window there and saves it. */
   const finish = (): void => {
     const moved = press?.dragging === true;
@@ -1382,7 +1413,7 @@ function render(): void {
   if (snapshot.approvals.length > 0) reveal();
   const pending = new Set(snapshot.approvals.map((a) => a.request_id));
   dismissed = new Set([...dismissed].filter((id) => pending.has(id)));
-  pruneSelections(pending);
+  pruneSelections(new Set(cardIds()));
   updateTone();
   setBusy(atWorkNow() > 0);
   atlantisNow = watchedNow();
@@ -1399,6 +1430,7 @@ function render(): void {
   if (!root.querySelector(".card.approval")) cardsOutOfSight();
   if (mode !== "folded" && fanOpen()) closeFan();
   const stand = activeNotices();
+  if (mode === "open" && view === "jira") sawJira();
   const waiting = waitingNow(stand);
   if (mode === "open" && view !== null) drawOpen(view, waiting);
   else drawClosed(mode === "open" ? "folded" : mode, stand, waiting);
@@ -1532,7 +1564,12 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
     top.append(say);
   }
   const cards = mode === "card" ? cardsInView() : [];
-  const grown = mode === "card" ? panel(cards.length > 0 ? cards : undo?.closed ? undoToast() : reminderNow(reminderUp(), () => {
+  const jira = jiraUp();
+  const grown = mode === "card" ? panel(cards.length > 0 ? cards : undo?.closed ? undoToast() : jira ? [jiraCard(jira, jiraActions, () => {
+    foldJira();
+    foldNow();
+    render();
+  })] : reminderNow(reminderUp(), () => {
     foldReminders(render);
     foldNow();
     render();
@@ -1634,6 +1671,7 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   fieldsDrawn();
   historyDrawn();
   shellDrawn(view === "terminal");
+  if (view === "jira") jiraDrawn(root.querySelector(".main"));
   void fitWindowToContent(before, drawnMode !== "open");
 }
 
@@ -1708,7 +1746,11 @@ function foldAway(): void {
   // A card in another section was not seen: folded, the island grows into it.
   if (view === null || view === "agents") for (const approval of snapshot.approvals) dismissed.add(approval.request_id);
   // Under an agent's card a reminder was not in sight: it comes once that one is answered.
-  if (view !== null || snapshot.approvals.length === 0) foldReminders(render);
+  if (view !== null || snapshot.approvals.length === 0) {
+    // One under the other: what was in sight folds, the next one comes.
+    if (jiraUp() && (view === null || view === "jira")) foldJira();
+    else foldReminders(render);
+  }
   foldNow();
   render();
 }
@@ -1889,6 +1931,8 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   const reviews = reviewsNow();
   const mine = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
   const work: SideItem[] = [{ id: "tasks", count: tasksNow().tasks.filter((task) => task.when === "late" || task.when === "today").length }, { id: "agents", count: snapshot.sessions.length }];
+  const jira = jiraWaits();
+  work.push({ id: "jira", count: jira ? 1 : 0, tone: jira?.state === "asking" ? "amber" : "blue" });
   if (accounts.length > 0) work.push({ id: "prs", count: reviews.count + mine });
   if (atlantisCards().length > 0) atlantisSeen = true;
   if (atlantisSeen) work.push({ id: "atlantis", count: atlantisCards().length });
@@ -2066,6 +2110,8 @@ function sectionItems(section: Section, accounts: ReturnType<typeof shownAccount
       return [...stoppedLine(), ...reminderStrip(), sectionHead(section), ...pullItems(accounts, reviews, waiting)];
     case "tasks":
       return [...stoppedLine(), ...reminderNow(dueTasks()[0] ?? null), ...taskItems(taskActions)];
+    case "jira":
+      return [...stoppedLine(), ...reminderStrip(), ...jiraItems(requestsView(), jiraActions)];
     case "atlantis": {
       const cards = atlantisCards();
       return [...stoppedLine(), ...reminderStrip(), sectionHead(section), cards.length > 0 ? atlantisList(cards) : sectionEmpty(section, mascot)];
@@ -2500,7 +2546,7 @@ async function start(): Promise<void> {
     } else if (cardWhileAway) {
       cardWhileAway = false;
       // Back with an agent waiting: its card comes first, and rings once (#157).
-      if (snapshot.approvals.length > 0 && soundReady) playSound("amber");
+      if (cardIds().length > 0 && soundReady) playSound("amber");
     }
     // Back: the first steps that waited for somebody to look open now (#264).
     if (!away && stepsOwed && revealed) reveal();
@@ -2547,6 +2593,18 @@ async function start(): Promise<void> {
     keepReplies(repliesRead());
     if (!same) render();
   });
+  let jiraChanged = false;
+  await listen<JiraItem[]>(JIRA_EVENT, ({ payload }) => {
+    jiraChanged = true;
+    setJira(payload);
+    render();
+  });
+  void api.jiraView().then((view) => {
+    if (jiraChanged || view.length === 0) return;
+    setJira(view);
+    sawJira();
+    render();
+  }).catch(() => { /* Nothing asked yet, then. */ });
   let analysesChanged = false;
   await listen<AnalysisView[]>(ANALYSIS_EVENT, ({ payload }) => {
     analysesChanged = true;

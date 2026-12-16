@@ -14,7 +14,7 @@ import { atlantisIcon, prIcon, type Tone } from "../notch";
 import { SIDE_MAX, SIDE_MIN, SIDE_NORMAL, sideKey, sideWidth } from "./width";
 
 /** "notices" is Home: the name it has in the saved preferences and in What's new. */
-export type Section = IslandTab | "tasks" | "terminal";
+export type Section = IslandTab | "tasks" | "jira" | "terminal";
 
 export interface SideItem {
   id: Section;
@@ -48,6 +48,7 @@ const GLYPHS = {
   notices: "M2.8 7.2L8 3l5.2 4.2V13H9.6V9.8H6.4V13H2.8z",
   agents: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 12 11H8l-3 2.5V11H4a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 4 3zM5.5 7h.01M8 7h.01M10.5 7h.01",
   tasks: "M3.6 2.8h8.8a1.1 1.1 0 0 1 1.1 1.1v8.2a1.1 1.1 0 0 1-1.1 1.1H3.6a1.1 1.1 0 0 1-1.1-1.1V3.9a1.1 1.1 0 0 1 1.1-1.1zM5.2 8.2l2 2 3.6-4",
+  jira: "M3.7 4h8.6a1.2 1.2 0 0 1 1.2 1.2v1.5a1.3 1.3 0 0 0 0 2.6v1.5a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2V9.3a1.3 1.3 0 0 0 0-2.6V5.2A1.2 1.2 0 0 1 3.7 4zM9.9 4.2v1.4M9.9 7.3v1.4M9.9 10.4v1.4",
   terminal: "M3.8 3h8.4a1.3 1.3 0 0 1 1.3 1.3v7.4a1.3 1.3 0 0 1-1.3 1.3H3.8a1.3 1.3 0 0 1-1.3-1.3V4.3A1.3 1.3 0 0 1 3.8 3zM5 6.4l1.8 1.7L5 9.8M8.6 10h2.6",
   settings: "M8 5.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 0 0 0-4.8zM8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1",
 };

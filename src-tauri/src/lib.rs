@@ -15,6 +15,7 @@ mod gaze;
 mod github;
 mod hooks;
 mod island;
+mod jira;
 mod language;
 mod people;
 mod photos;
@@ -200,6 +201,7 @@ pub fn run() {
         .manage(AppState::with_rules(rules::load()))
         .manage(requests::RequestsState::load())
         .manage(explain::ExplainState::default())
+        .manage(jira::JiraState::default())
         .manage(analysis::AnalysisState::load())
         .manage(terminal::TerminalState::default())
         .manage(transcripts::TranscriptsState::default())
@@ -317,6 +319,12 @@ pub fn run() {
             requests::requests_reviewer_on,
             requests::requests_dismiss_review,
             explain::explain_plan,
+            jira::jira_view,
+            jira::jira_ask,
+            jira::jira_answer,
+            jira::jira_stop,
+            jira::jira_clear,
+            jira::jira_open,
             analysis::analysis_view,
             analysis::analysis_again,
             analysis::analysis_turn,

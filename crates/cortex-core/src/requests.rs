@@ -159,7 +159,7 @@ pub fn first_line(answer: &str, max: usize) -> String {
     cap(plain.trim(), max)
 }
 
-fn cap(text: &str, max: usize) -> String {
+pub(crate) fn cap(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
     }
