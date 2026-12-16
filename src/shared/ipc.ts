@@ -779,8 +779,8 @@ export const api = {
   tasksSetAgain: (minutes: number) => invoke<void>("tasks_set_again", { minutes }),
   tasksSetQuiet: (enabled: boolean) => invoke<void>("tasks_set_quiet", { enabled }),
   jiraView: () => invoke<JiraItem[]>("jira_view"),
-  /** `today`: where you are, as YYYY-MM-DD. */
-  jiraAsk: (text: string, model: string, today: string) => invoke<void>("jira_ask", { text, model, today }),
+  /** `today`: where you are, as YYYY-MM-DD. `insteadOf`: the question you rewrote. */
+  jiraAsk: (text: string, model: string, today: string, insteadOf: number | null) => invoke<void>("jira_ask", { text, model, today, insteadOf }),
   /** `texts`: the comments you changed, one per change. */
   jiraAnswer: (id: number, allow: boolean, texts: (string | null)[]) => invoke<void>("jira_answer", { id, allow, texts }),
   jiraStop: (id: number) => invoke<void>("jira_stop", { id }),

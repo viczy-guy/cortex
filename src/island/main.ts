@@ -97,6 +97,7 @@ import { cornerMoves } from "./fit/fit";
 import { type Need, needsOf, pullOf, waits } from "./needs/needs";
 import { type Line, peek, turn, turns, waitingBadge } from "./pill/pill";
 import { watchPress } from "./press";
+import { keepSelection } from "./selection";
 import { dueTasks, loadTasks, nowHere, type SeenTask, tasksFailed, tasksNow, tasksStale } from "./tasks/store";
 import { closeTask, openTask, setDone, type TaskActions, taskItems, taskRow, tasksClosed } from "./tasks/tasks";
 import { foldReminders, inSight, reminderCard, reminderKey, reminderLine, reminderTones, reminderUp, ringReminder, setTaskPrefs, settleSeen, told } from "./tasks/reminder";
@@ -1646,7 +1647,7 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   setClass(true);
   root.style.setProperty("--lit-since", `${litAt - Date.now()}ms`);
   root.classList.remove("island--fan");
-  keepScroll(() => root.replaceChildren(body, gripNode()));
+  keepSelection(root, () => keepScroll(() => root.replaceChildren(body, gripNode())));
   if (!resizing) applySize();
   // Below in a long list you would not see it come, and a click outside puts it away.
   const card = view === "agents" ? (cardsInOrder()[0]?.request_id ?? null) : null;

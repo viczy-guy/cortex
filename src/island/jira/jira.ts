@@ -5,14 +5,16 @@
  * is Rust's (`src-tauri/src/jira.rs`), only what you are looking at lives here.
  */
 
-import { button, el, shape } from "../../shared/dom";
+import { button, copy, el, shape } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import { api, type JiraChange, type JiraItem, type JiraLine, type RequestsView } from "../../shared/ipc";
+import { icon } from "../../shared/ui/kit";
 import { lightUp, notePresses, settled } from "../cards/cards";
 import { keepFocus } from "../history/history";
 import { dropField, fieldText, fillField, textField } from "../notices/field";
 import { nowHere } from "../tasks/store";
 import { tooLong } from "./long";
+import { plain } from "./plain";
 import { changeTitle, errorWords, fieldName, madeLine, stepLines } from "./words";
 
 export interface JiraActions {
@@ -42,12 +44,16 @@ let folded = 0;
 /** The last answer you saw. */
 let seen = 0;
 let wantKeys = false;
+/** The message of yours being rewritten, by its id; `fixNow`, just opened: the keys go to it. */
+let fixing: number | null = null;
+let fixNow = false;
 /** A new question stays at the top as its answer grows, until you scroll. */
 let follow = false;
 
 const last = (): JiraItem | null => items.at(-1) ?? null;
 const open = (item: JiraItem): boolean => item.state === "reading" || item.state === "asking" || item.state === "changing";
 const editKey = (item: JiraItem, at: number): string => `jira ${item.id} ${at}`;
+const fixKey = (id: number): string => `jira fix ${id}`;
 
 /** What Rust says of the conversation. */
 export function setJira(view: JiraItem[]): void {
@@ -59,6 +65,12 @@ export function setJira(view: JiraItem[]): void {
     editing = false;
     error = null;
   }
+  if (fixing !== null && !items.some((item) => item.id === fixing)) stopFixing();
+}
+
+function stopFixing(): void {
+  if (fixing !== null) dropField(fixKey(fixing));
+  fixing = null;
 }
 
 /** Its changes wait for you. */
@@ -268,6 +280,74 @@ export function jiraCard(item: JiraItem, actions: JiraActions, fold?: () => void
   return card;
 }
 
+const COPY = "M5.5 5.5V3.7a1.2 1.2 0 0 1 1.2-1.2h5.6a1.2 1.2 0 0 1 1.2 1.2v5.6a1.2 1.2 0 0 1-1.2 1.2h-1.8M3.7 5.5h5.6a1.2 1.2 0 0 1 1.2 1.2v5.6a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2V6.7a1.2 1.2 0 0 1 1.2-1.2z";
+const PENCIL = "M10.6 3.1l2.3 2.3M3 13l.6-2.9 7.3-7.3a1.1 1.1 0 0 1 1.6 0l.7.7a1.1 1.1 0 0 1 0 1.6l-7.3 7.3z";
+
+/** A small icon under a message, in sight with the pointer on it. */
+function tool(path: string, label: string, key: string, onClick: (node: HTMLButtonElement) => void): HTMLButtonElement {
+  const node: HTMLButtonElement = keepFocus(button("jira-tool", "", () => onClick(node)), key);
+  node.append(icon(path, "jira-tool-icon"));
+  node.title = label;
+  node.setAttribute("aria-label", label);
+  return node;
+}
+
+function copyTool(key: string, text: () => string): HTMLButtonElement {
+  return tool(COPY, t("req.review.copy"), key, (node) => {
+    void copy(text()).then((went) => {
+      const said = t(went ? "suggest.copied" : "suggest.copyFailed");
+      node.textContent = went ? "✓" : "✗";
+      node.title = said;
+      node.setAttribute("aria-label", said);
+      window.setTimeout(() => node.replaceWith(copyTool(key, text)), 1500);
+    });
+  });
+}
+
+/** What you asked; being rewritten, its field in its place. */
+function yours(item: JiraItem, actions: JiraActions): HTMLElement {
+  const now = last();
+  const busy = sending || (now !== null && open(now));
+  const tools = el("div", "jira-tools");
+  if (fixing !== item.id) {
+    tools.append(copyTool(`jira copy ${item.id}`, () => item.ask));
+    if (!busy) {
+      tools.append(tool(PENCIL, t("jira.edit"), `jira fix ${item.id}`, () => {
+        stopFixing();
+        fixing = item.id;
+        fixNow = true;
+        actions.redraw();
+      }));
+    }
+    const node = el("div", "jira-mine");
+    node.append(el("div", "hist-you jira-you", item.ask), tools);
+    return node;
+  }
+  const away = (): void => {
+    stopFixing();
+    actions.redraw();
+  };
+  const go = (): void => void send(fieldText(fixKey(item.id)), actions, item.id);
+  const text = textField(fixKey(item.id), {
+    placeholder: "",
+    label: t("jira.edit"),
+    max: MAX_ASK,
+    value: item.ask,
+    onInput: () => undefined,
+    onSubmit: go,
+    onEscape: away,
+    enterSends: true,
+  }, fixNow);
+  fixNow = false;
+  if (text instanceof HTMLTextAreaElement) text.rows = Math.min(10, Math.max(2, text.value.split("\n").length + Math.floor(text.value.length / 70)));
+  const again = button("btn-allow", t("suggest.send"), go);
+  again.disabled = busy;
+  tools.append(button("btn-neutral", t("common.cancel"), away), again);
+  const node = el("div", "jira-mine jira-mine--fix");
+  node.append(text, tools);
+  return node;
+}
+
 /** A question, what it did for it and what it said. */
 function itemNode(item: JiraItem, actions: JiraActions): HTMLElement {
   const node = el("div", "jira-item");
@@ -286,9 +366,14 @@ function itemNode(item: JiraItem, actions: JiraActions): HTMLElement {
     said.append(el("div", "ask-error", errorWords(item.error ?? "")));
     if (item === last() && item.changes.length === 0) said.append(keepFocus(button("btn-neutral jira-again", t("jira.again"), () => void send(item.ask, actions)), "jira again"));
   }
+  if (!open(item) && item.answer.length + item.after.length > 0) {
+    const tools = el("div", "jira-tools");
+    tools.append(copyTool(`jira copy answer ${item.id}`, () => plain([...item.answer, ...item.after])));
+    said.append(tools);
+  }
   const bot = el("div", "jira-bot");
   bot.append(face(24, item.state === "reading" || item.state === "changing"), said);
-  node.append(el("div", "hist-you jira-you", item.ask), bot);
+  node.append(yours(item, actions), bot);
   return node;
 }
 
@@ -312,7 +397,8 @@ function fillAsk(text: string): void {
   redraw();
 }
 
-async function send(text: string, actions: JiraActions): Promise<void> {
+/** `insteadOf`: the question it rewrites, which Rust takes out of the conversation unless Jira changed since. */
+async function send(text: string, actions: JiraActions, insteadOf: number | null = null): Promise<void> {
   const now = last();
   if (sending || !text.trim() || (now && open(now))) return;
   sending = true;
@@ -320,9 +406,10 @@ async function send(text: string, actions: JiraActions): Promise<void> {
   menu = false;
   actions.redraw();
   try {
-    await api.jiraAsk(text, model, nowHere().slice(0, 10));
+    await api.jiraAsk(text, model, nowHere().slice(0, 10), insteadOf);
     follow = true;
-    if (fieldText(FIELD) === text) fillField(FIELD, "", 0);
+    if (insteadOf !== null) stopFixing();
+    else if (fieldText(FIELD) === text) fillField(FIELD, "", 0);
   } catch (why) {
     error = String(why);
   }

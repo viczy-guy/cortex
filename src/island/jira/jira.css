@@ -22,9 +22,21 @@
 
 .main > .jira-thread { display: flex; flex: 1 0 auto; flex-direction: column; gap: 16px; padding: 6px 2px; }
 .jira-item { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 4px; }
-.jira-you { font-size: var(--text-md); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.jira-you { font-size: var(--text-md); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+/* Your message and, under it, what to do with it: in sight with the pointer, or the keyboard, on it. */
+.jira-mine { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.jira-mine--fix { align-items: stretch; gap: 6px; }
+.jira-mine--fix > .box-field { min-height: 0; line-height: 1.45; }
+.jira-mine--fix > .box-field:focus { border-color: var(--blue-400); }
+.jira-tools { display: flex; justify-content: flex-end; gap: 4px; }
+.jira-said > .jira-tools { justify-content: flex-start; margin: -5px 0 0 -5px; }
+.btn.jira-tool { display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-dim); font-size: var(--text-sm); opacity: 0; transition: opacity 0.12s; }
+:is(.jira-mine, .jira-bot):hover .jira-tool, .jira-tools:focus-within .jira-tool { opacity: 1; }
+.btn.jira-tool:hover { background: var(--fill-hover); color: var(--text); filter: none; }
+.jira-tool-icon { width: 13px; height: 13px; fill: none; stroke: currentcolor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+
 .jira-bot { display: flex; align-items: flex-start; gap: 9px; }
-.jira-said { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; font-size: var(--text-md); line-height: 1.55; overflow-wrap: anywhere; user-select: text; }
+.jira-said { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; font-size: var(--text-md); line-height: 1.55; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .jira-said :is(p, ul) { margin: 0; }
 .jira-said ul { display: flex; flex-direction: column; gap: 3px; padding-left: 18px; }
 .jira-said code { padding: 1px 4px; border-radius: 4px; background: var(--fill-hover); font: var(--text-sm) var(--font-mono); }
@@ -69,4 +81,4 @@
 .jira-row > span { padding: 2px 8px; border-radius: 6px; background: var(--fill-hover); overflow-wrap: anywhere; white-space: pre-wrap; }
 .jira-row > .jira-was { color: var(--text-dim); }
 .jira-row > .jira-will { background: color-mix(in srgb, var(--blue-400) 18%, transparent); color: var(--blue-300); font-weight: 600; }
-.jira-text { padding: 7px 10px; border-left: 2px solid var(--tone-green); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--tone-green) 8%, transparent); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.jira-text { padding: 7px 10px; border-left: 2px solid var(--tone-green); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--tone-green) 8%, transparent); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }

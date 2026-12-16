@@ -110,22 +110,30 @@ pub fn jira_view(app: AppHandle) -> Vec<Item> {
     app.state::<JiraState>().lock().view()
 }
 
-/// Ask it: one question at a time. `today`, where you are, as YYYY-MM-DD.
+/// Ask it: one question at a time. `today`, where you are, as YYYY-MM-DD;
+/// `instead_of`, the question you rewrote.
 #[tauri::command]
 pub async fn jira_ask(
     app: AppHandle,
     text: String,
     model: String,
     today: String,
+    instead_of: Option<u64>,
 ) -> Result<(), String> {
     // Finding Claude Code may wait for the login shell: never on the
     // runtime that serves the agents' socket.
-    tauri::async_runtime::spawn_blocking(move || ask(&app, &text, &model, &today))
+    tauri::async_runtime::spawn_blocking(move || ask(&app, &text, &model, &today, instead_of))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn ask(app: &AppHandle, text: &str, model: &str, today: &str) -> Result<(), String> {
+fn ask(
+    app: &AppHandle,
+    text: &str,
+    model: &str,
+    today: &str,
+    instead_of: Option<u64>,
+) -> Result<(), String> {
     let text = core::clean_ask(text).ok_or(INVALID)?;
     let day = today.len() == 10 && today.bytes().all(|b| b.is_ascii_digit() || b == b'-');
     if !day || !valid_model(model) {
@@ -136,20 +144,21 @@ fn ask(app: &AppHandle, text: &str, model: &str, today: &str) -> Result<(), Stri
     let portuguese = crate::language::current(&crate::prefs::load()) == "pt";
     let state = app.state::<JiraState>();
     let (input, lines) = channel::<String>();
-    let id = {
+    let (id, kept) = {
         let mut inner = state.lock();
         if inner.live.is_some() {
             return Err(BUSY.into());
         }
         inner.last += 1;
-        let _ = input.send(core::first_message(&text, &inner.items, today));
+        let kept = instead_of.map_or(inner.items.len(), |id| core::kept(&inner.items, id));
+        let _ = input.send(core::first_message(&text, &inner.items[..kept], today));
         let id = inner.last;
         inner.live = Some(Live {
             run: Run::new(Item::new(id, text)),
             input,
             at: (State::Reading, Instant::now()),
         });
-        id
+        (id, kept)
     };
     let key = format!("jira:{id}");
     let started = crate::explain::empty_folder().and_then(|folder| {
@@ -170,6 +179,8 @@ fn ask(app: &AppHandle, text: &str, model: &str, today: &str) -> Result<(), Stri
             return Err(error);
         }
     };
+    // Only now: one that could not start leaves the conversation as it was.
+    state.lock().items.truncate(kept);
     emit(app);
     if let Some(mut stdin) = child.stdin.take() {
         // Its own thread: a CLI busy printing must not stall this write. It

@@ -688,6 +688,41 @@ fn a_new_question_takes_the_last_ones_along() {
 }
 
 #[test]
+fn a_question_you_rewrote_takes_its_place_unless_jira_changed() {
+    let change = read_run().item.changes;
+    assert!(change.is_empty());
+    let mut items: Vec<Item> = (1..=4).map(|id| Item::new(id, "a".into())).collect();
+    for item in &mut items {
+        item.state = State::Done;
+    }
+    assert_eq!((kept(&items, 2), kept(&items, 4)), (1, 3));
+    // Not there anymore: the new one comes last.
+    assert_eq!((kept(&items, 9), kept(&[], 1)), (4, 0));
+
+    let mut run = read_run();
+    asks(&mut run, "c", &old("addCommentToJiraIssue"), &comment("oi"));
+    let change = run.item.changes[0].clone();
+    for (state, made, stay) in [
+        (State::Done, Some(true), 4),
+        (State::Failed, Some(true), 4),
+        // Jira never said.
+        (State::Failed, None, 4),
+        (State::Done, Some(false), 1),
+        (State::Refused, None, 1),
+        (State::Stopped, None, 1),
+    ] {
+        items[2].state = state;
+        items[2].changes = vec![Change {
+            made,
+            ..change.clone()
+        }];
+        assert_eq!(kept(&items, 2), stay, "{state:?} {made:?}");
+        // What came before it does not count.
+        assert_eq!(kept(&items, 4), 3);
+    }
+}
+
+#[test]
 fn it_ends_once_with_why() {
     let mut run = Run::new(item());
     run.read(&ended(false, "\nInvalid API key\nmore"));

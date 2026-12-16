@@ -923,6 +923,13 @@ Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
   question at a time; a new one takes the last 6 along. The model is Sonnet
   until you pick another, for as long as Ferlo is open. The conversation
   (the last 20 questions) is in memory only; "+" starts another.
+- **Copying and rewriting:** any text of the conversation can be selected,
+  and stays so when the island is drawn again. Under a message, with the
+  pointer on it: copy it whole (an answer takes its links' addresses along)
+  and, on yours, the pencil, which opens it in its place: ↵ sends, Esc leaves
+  it as it was. The rewritten question takes the place of the old one and of
+  what came after it; once one of those changed Jira, or may have, nothing
+  leaves and it goes last. No pencil while it answers.
 - **What you see:** each thing it read as a line ("Read PROJ-12"), then the
   answer. A link opens only on a site your account opened; any other is
   plain text. An answer that came with the island closed is a line on the

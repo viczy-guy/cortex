@@ -125,7 +125,7 @@ body {
 .ext-more { min-height: 40px; }
 
 /* ---- GitHub ------------------------------------------------------------------ */
-.github-device-code { font: 600 1.3em var(--font-mono); user-select: text; }
+.github-device-code { font: 600 1.3em var(--font-mono); -webkit-user-select: text; user-select: text; }
 
 /* ---- Notices & sounds: a dot of each color ------------------------------------ */
 .row-icon[class*="tone-"] { background: color-mix(in srgb, var(--c) 18%, transparent); }

@@ -152,6 +152,29 @@ impl Item {
     pub fn is_open(&self) -> bool {
         matches!(self.state, State::Reading | State::Asking | State::Changing)
     }
+
+    /// Whether a change of it was made; `None` when Jira never said.
+    fn was_made(&self, change: &Change) -> Option<bool> {
+        match (change.made, self.state) {
+            (Some(true), _) => Some(true),
+            (None, State::Done | State::Failed) => None,
+            _ => Some(false),
+        }
+    }
+}
+
+/// You rewrote the question `id`: how many of the conversation stay before the
+/// new one. The old one goes with what came after it, unless one of them
+/// changed Jira, or may have: what was done stays told, and is not done twice.
+pub fn kept(items: &[Item], id: u64) -> usize {
+    let all = items.len();
+    let at = items.iter().position(|i| i.id == id).unwrap_or(all);
+    let changed = |i: &Item| i.changes.iter().any(|c| i.was_made(c) != Some(false));
+    if items[at..].iter().any(changed) {
+        all
+    } else {
+        at
+    }
 }
 
 /// No connector from Atlassian in your Claude account, or it is signed out.
@@ -255,12 +278,10 @@ pub fn first_message(ask: &str, earlier: &[Item], today: &str) -> String {
                 .changes
                 .iter()
                 .map(|c| {
-                    let done = match (c.made, i.state) {
-                        (Some(true), _) => "made",
-                        (None, State::Done | State::Failed) => {
-                            "unknown: read the issue before asking for it again"
-                        }
-                        _ => "not made",
+                    let done = match i.was_made(c) {
+                        Some(true) => "made",
+                        None => "unknown: read the issue before asking for it again",
+                        Some(false) => "not made",
                     };
                     format!("{} on {}: {done}", c.kind.word(), c.key)
                 })
