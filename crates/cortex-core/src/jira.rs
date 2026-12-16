@@ -47,7 +47,7 @@ const CONNECTORS: [&str; 2] = [
 /// What it uses without asking: tools that only read. Not the ones that
 /// search everything at once, which spend the company's credits, nor the new
 /// connector's `executeRead`, which is any tool by its name.
-const READS: [(&str, Option<Did>); 23] = [
+const READS: [(&str, Option<Did>); 24] = [
     ("getAccessibleAtlassianResources", None),
     ("atlassianUserInfo", None),
     ("lookupJiraAccountId", None),
@@ -58,6 +58,7 @@ const READS: [(&str, Option<Did>); 23] = [
     ("listJiraIssueComments", Some(Did::Comments)),
     ("searchJiraIssuesUsingJql", Some(Did::Cards)),
     ("getTransitionsForJiraIssue", Some(Did::Moves)),
+    ("listJiraIssueTransitions", Some(Did::Moves)),
     ("getVisibleJiraProjects", Some(Did::Projects)),
     ("getJiraProjectIssueTypesMetadata", Some(Did::Projects)),
     ("getJiraIssueTypeMetaWithFields", Some(Did::Projects)),
@@ -166,6 +167,7 @@ pub fn system_prompt(portuguese: bool) -> String {
     format!(
         "You are JiraBot, in Ferlo, a desktop app. You answer one person's questions about their Jira issues and Confluence pages, using the Atlassian tools with their own account.\n\n\
 - If both {first} and {second} tools exist, use only the {first} ones.\n\
+- Start with getAccessibleAtlassianResources, for the person's sites.\n\
 - Read what you need, asking for few results at a time, and answer in {language}, in a few short sentences or a short list. No headings, no tables.\n\
 - Each issue or page you mention is a Markdown link to its address, with its key or its title as the text.\n\
 - Say only what you read. Not found, or no access: say so.\n\
@@ -193,6 +195,12 @@ pub fn jira_args(model: &str, portuguese: bool) -> Vec<String> {
         .flat_map(|prefix| READS.iter().map(move |(name, _)| format!("{prefix}{name}")))
         .collect();
     let system = system_prompt(portuguese);
+    // Asked even where a company's own settings allow them: what asks wins.
+    let settings = json!({
+        "disableAllHooks": true,
+        "permissions": { "ask": CONNECTORS.map(|prefix| prefix.trim_end_matches('_')) },
+    })
+    .to_string();
     [
         "-p",
         "--input-format",
@@ -213,7 +221,7 @@ pub fn jira_args(model: &str, portuguese: bool) -> Vec<String> {
         "--setting-sources",
         "",
         "--settings",
-        r#"{"disableAllHooks":true}"#,
+        &settings,
         "--no-session-persistence",
         "--system-prompt",
         &system,
@@ -244,10 +252,12 @@ pub fn first_message(ask: &str, earlier: &[Item], today: &str) -> String {
                 .changes
                 .iter()
                 .map(|c| {
-                    let done = if c.made == Some(true) {
-                        "made"
-                    } else {
-                        "not made"
+                    let done = match (c.made, i.state) {
+                        (Some(true), _) => "made",
+                        (None, State::Done | State::Failed) => {
+                            "unknown: read the issue before asking for it again"
+                        }
+                        _ => "not made",
                     };
                     format!("{} on {}: {done}", c.kind.word(), c.key)
                 })
@@ -475,14 +485,15 @@ impl Run {
                 self.item.answer.clear();
             }
         } else {
-            self.unsent();
+            self.over();
             self.item.state = State::Done;
         }
     }
 
-    /// Allowed, and never sent: it was not made. One sent without an answer
-    /// stays unknown.
-    fn unsent(&mut self) {
+    /// It ends: nothing is still being read. A change allowed and never sent
+    /// was not made; one sent without an answer stays unknown.
+    fn over(&mut self) {
+        self.item.steps.retain(|step| step.ok.is_some());
         for change in &mut self.item.changes {
             if change.call.is_none() {
                 change.made = Some(false);
@@ -493,7 +504,7 @@ impl Run {
     /// It stops here, with why.
     pub fn fail(&mut self, why: &str) {
         if self.item.is_open() {
-            self.unsent();
+            self.over();
             self.item.state = State::Failed;
             self.item.error = Some(why.to_owned());
         }
@@ -509,6 +520,7 @@ impl Run {
     /// Stopped by you while it read.
     pub fn stop(&mut self) {
         if self.item.state == State::Reading {
+            self.over();
             self.item.state = State::Stopped;
         }
     }

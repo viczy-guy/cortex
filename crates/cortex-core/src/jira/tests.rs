@@ -93,7 +93,12 @@ fn it_has_no_tool_of_its_own_and_asks_for_every_one_that_changes() {
     assert_eq!(after("--permission-mode"), "manual");
     assert_eq!(after("--permission-prompt-tool"), "stdio");
     assert_eq!(after("--setting-sources"), "");
-    assert_eq!(after("--settings"), r#"{"disableAllHooks":true}"#);
+    let settings: Value = serde_json::from_str(after("--settings")).unwrap();
+    assert_eq!(settings["disableAllHooks"], true);
+    assert_eq!(
+        settings["permissions"]["ask"],
+        json!(["mcp__claude_ai_Atlassian", "mcp__claude_ai_Atlassian_MCP"])
+    );
     assert!(args.contains(&"--no-session-persistence".to_owned()));
     let allowed: Vec<&str> = after("--allowedTools").split(',').collect();
     assert_eq!(allowed.len(), READS.len() * 2);
@@ -453,6 +458,51 @@ fn an_edit_shows_each_field_before_and_after() {
 }
 
 #[test]
+fn a_name_is_shown_only_when_it_is_all_that_goes() {
+    let seen = read_run().seen;
+    for odd in [
+        json!({ "self": "x", "accountId": "other", "displayName": "Ana" }),
+        json!({ "id": "u1", "accountId": "other" }),
+        json!({ "id": "1", "name": "Low" }),
+    ] {
+        assert_eq!(change::words_of(&odd, &seen), odd.to_string());
+    }
+    assert_eq!(change::words_of(&json!("u1"), &seen), "u1");
+}
+
+#[test]
+fn a_change_goes_only_to_a_site_of_yours_named_when_there_are_two() {
+    let mut seen = read_run().seen;
+    let on = |cloud: &str, seen: &Seen| {
+        let mut input = comment("a");
+        input["cloudId"] = json!(cloud);
+        read_change("addCommentToJiraIssue", &input, seen).map(|c| c.site)
+    };
+    for yours in [CLOUD, "acme", "https://acme.atlassian.net/jira"] {
+        assert_eq!(on(yours, &seen), Ok(None), "{yours}");
+    }
+    assert!(on("evil.example", &seen).is_err() && on("", &seen).is_err());
+    seen.keep(
+        "getAccessibleAtlassianResources",
+        &json!({}),
+        &json!([{ "id": "2", "url": "https://other.atlassian.net" }]),
+    );
+    assert_eq!(on("2", &seen), Ok(Some("other.atlassian.net".into())));
+}
+
+#[test]
+fn stopped_it_reads_nothing_anymore() {
+    let mut run = Run::new(item());
+    run.read(&uses(
+        "a",
+        "getJiraIssue",
+        &json!({ "issueIdOrKey": "PROJ-1" }),
+    ));
+    run.stop();
+    assert!(run.item.steps.is_empty());
+}
+
+#[test]
 fn a_new_card_shows_all_it_would_have() {
     let seen = read_run().seen;
     let input = json!({ "cloudId": CLOUD, "projectKey": "PROJ", "issueTypeName": "Task", "summary": "Trocar a chave", "description": "Vence em janeiro.", "assignee_account_id": "u1", "additional_fields": { "labels": ["infra"] } });
@@ -493,6 +543,16 @@ fn a_text_someone_wrote_names_no_card() {
     // Another site's card by the same key is another card.
     assert_eq!(seen.field("other", "PROJ-15", "summary"), None);
     assert_eq!(seen.page(CLOUD, "PROJ-15"), None);
+    // Asked by its address, that alone makes no site yours.
+    let by_host = json!({ "cloudId": "acme.atlassian.net" });
+    let found = json!({ "issues": { "nodes": [card("PROJ-9", "Certificado", "Aberto")] } });
+    seen.keep("searchJiraIssuesUsingJql", &by_host, &found);
+    assert!(seen.sites.is_empty());
+    seen.keep(
+        "getAccessibleAtlassianResources",
+        &json!({}),
+        &json!([{ "id": CLOUD, "url": "https://acme.atlassian.net" }]),
+    );
     // The sites' own list, in either connector's shape, and a search.
     seen.keep(
         "searchJiraIssuesUsingJql",

@@ -52,6 +52,8 @@ pub struct Change {
     #[serde(skip)]
     pub(super) call: Option<String>,
     pub kind: Kind,
+    /// The site it goes to, when you have more than one.
+    pub site: Option<String>,
     /// The card, or the project of a new one.
     pub key: String,
     /// The card's name, when it was read; a new one's.
@@ -116,29 +118,36 @@ fn showable(text: &str) -> bool {
             .any(|c| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
 }
 
-/// A field's value as you would read it: its name when it has one.
+/// A field's value as it goes: its name only when it is all there is, for
+/// what is beside a name may say something else.
 pub fn words_of(value: &Value, seen: &Seen) -> String {
     match value {
         Value::Null => String::new(),
-        Value::String(text) => seen.person_named(text).unwrap_or(text).to_owned(),
+        Value::String(text) => text.clone(),
         Value::Array(all) => all
             .iter()
             .map(|one| words_of(one, seen))
             .collect::<Vec<_>>()
             .join(", "),
         Value::Object(object) => {
-            let id = ["accountId", "id"]
-                .iter()
-                .find_map(|k| seen.person_named(object.get(*k)?.as_str()?));
-            let named = ["displayName", "name", "value", "key"]
-                .iter()
-                .find_map(|k| object.get(*k)?.as_str());
-            // More than its name: all of it, as it goes.
-            let only = object.len() == 1 || object.contains_key("self");
-            id.or(named.filter(|_| only))
-                .map_or_else(|| value.to_string(), str::to_owned)
+            let only = object.iter().next().filter(|_| object.len() == 1);
+            match only.and_then(|(key, one)| Some((key.as_str(), one.as_str()?))) {
+                Some(("accountId" | "id", id)) if seen.person_named(id).is_some() => {
+                    seen.person_named(id).unwrap_or_default().to_owned()
+                }
+                Some(("displayName" | "name" | "value" | "key", name)) => name.to_owned(),
+                _ => value.to_string(),
+            }
         }
         other => other.to_string(),
+    }
+}
+
+/// Who: by the account, also when it comes alone.
+fn person_words(value: &Value, seen: &Seen) -> String {
+    match value.as_str() {
+        Some(id) => seen.person_named(id).unwrap_or(id).to_owned(),
+        None => words_of(value, seen),
     }
 }
 
@@ -202,7 +211,10 @@ pub fn read_change(tool: &str, input: &Value, seen: &Seen) -> Result<Change, Str
     }
     let text = |key: &str| input[key].as_str().unwrap_or_default().to_owned();
     let cloud = text("cloudId");
-    let change = if tool == "createJiraIssue" {
+    let Some(site) = seen.site(&cloud) else {
+        return Err("Not noted: call getAccessibleAtlassianResources, then ask again with the cloudId of one of those sites.".into());
+    };
+    let mut change = if tool == "createJiraIssue" {
         created(tool, &input, seen)?
     } else {
         let key = text("issueIdOrKey");
@@ -218,6 +230,7 @@ pub fn read_change(tool: &str, input: &Value, seen: &Seen) -> Result<Change, Str
             text: None,
             rows: Vec::new(),
             made: None,
+            site: None,
             key: key.clone(),
             input: input.clone(),
         };
@@ -239,7 +252,7 @@ pub fn read_change(tool: &str, input: &Value, seen: &Seen) -> Result<Change, Str
                     change.rows.push(Row {
                         name: "assignee".into(),
                         before: seen.field(&cloud, &key, "assignee"),
-                        after: words_of(who, seen),
+                        after: person_words(who, seen),
                     });
                 }
                 if change.rows.is_empty() {
@@ -256,6 +269,9 @@ pub fn read_change(tool: &str, input: &Value, seen: &Seen) -> Result<Change, Str
         }
         change
     };
+    if seen.sites.len() > 1 {
+        change.site = Some(site);
+    }
     let shown = change
         .text
         .iter()
@@ -273,7 +289,7 @@ pub fn read_change(tool: &str, input: &Value, seen: &Seen) -> Result<Change, Str
 /// Where a move leads: the state's name, never a number only.
 fn leads_to(input: &Value, seen: &Seen, cloud: &str, key: &str) -> Result<String, String> {
     const READ_FIRST: &str =
-        "Not noted: read the issue's transitions first, then ask again with one of them.";
+        "Not noted: read the issue's transitions first, then ask again with the id of one of them, or with targetStatus and the status's name.";
     let to = match (input.get("transition"), input.get("targetStatus")) {
         (Some(by), None) => by,
         (None, Some(to)) => {
@@ -347,7 +363,11 @@ fn created(tool: &str, input: &Value, seen: &Seen) -> Result<Change, String> {
             rows.push(Row {
                 name: name.into(),
                 before: None,
-                after: words_of(value, seen),
+                after: if name == "assignee" {
+                    person_words(value, seen)
+                } else {
+                    words_of(value, seen)
+                },
             });
         }
     }
@@ -362,6 +382,7 @@ fn created(tool: &str, input: &Value, seen: &Seen) -> Result<Change, String> {
         key: project,
         title,
         url: None,
+        site: None,
         text: Some(text("description")).filter(|d| !d.trim().is_empty()),
         rows,
         made: None,

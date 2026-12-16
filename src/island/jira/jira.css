@@ -62,7 +62,7 @@
 .jira-changes--cut { max-height: 150px; overflow: hidden; mask-image: linear-gradient(var(--ink-950) 65%, transparent); }
 .jira-change { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .jira-change-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.jira-change-head > span { color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.jira-change-head > :is(span, small) { color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .jira-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; font-size: var(--text-sm); }
 .jira-row > small { min-width: 76px; color: var(--text-dim); font-size: var(--text-xs); }
 .jira-row > i { color: var(--text-dim); font-style: normal; }

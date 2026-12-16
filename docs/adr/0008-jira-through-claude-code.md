@@ -25,7 +25,8 @@ keeps no token.
    not in it.
 4. **A change is noted, shown, then made.** Claude Code asks the program that
    started it before it uses any tool out of that list
-   (`--permission-prompt-tool stdio`). Ferlo answers no to each change and
+   (`--permission-prompt-tool stdio`), also where a company's own settings
+   would allow it (an `ask` rule wins). Ferlo answers no to each change and
    keeps it; when the answer ends, one card shows them all. Only after Allow
    Ferlo lets each one through, once, **with its own copy of what the card
    showed**: what the model writes the second time is not what goes.

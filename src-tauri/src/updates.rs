@@ -203,9 +203,10 @@ pub fn updates_set_enabled(
     Ok(())
 }
 
-/// Never over a card: restarting would drop the agent's waiting request.
-fn no_cards(board: &AppState) -> Result<(), String> {
-    if board.snapshot().approvals.is_empty() {
+/// Never over a card: restarting would drop the agent's waiting request, or
+/// cut the Jira bot's changes halfway (#309).
+fn no_cards(app: &AppHandle, board: &AppState) -> Result<(), String> {
+    if board.snapshot().approvals.is_empty() && !crate::jira::at_work(app) {
         Ok(())
     } else {
         Err("Answer the waiting cards first.".into())
@@ -225,7 +226,7 @@ pub async fn updates_start(
     board: State<'_, AppState>,
     requests: State<'_, RequestsState>,
 ) -> Result<(), String> {
-    no_cards(&board)?;
+    no_cards(&app, &board)?;
     let accepted = Accepted {
         runs: requests.live(),
         shells: crate::terminal::shells(&app),
@@ -316,7 +317,7 @@ async fn wait_for_conversations(app: AppHandle, turn: u64, named: HashSet<u64>) 
             }
         }
         if !app.state::<RequestsState>().live().is_empty()
-            || no_cards(&app.state::<AppState>()).is_err()
+            || no_cards(&app, &app.state::<AppState>()).is_err()
         {
             continue;
         }
@@ -362,7 +363,7 @@ pub async fn updates_install(
     requests: State<'_, RequestsState>,
 ) -> Result<(), String> {
     crate::windows::keep_splash();
-    no_cards(&board).map_err(|_| CARDS.to_owned())?;
+    no_cards(&app, &board).map_err(|_| CARDS.to_owned())?;
     // From `installing` on, nothing new of the island's starts. What started
     // while the update screen showed (a conversation, a review, "Explain", a
     // shell) is not cut unasked (#265). Never looked at under this lock: the

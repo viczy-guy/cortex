@@ -938,6 +938,9 @@ Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
   made, or unknown when Jira did not answer.
 - **Nobody answers in 9 minutes:** it counts as No. Reading for over 5
   minutes, or making the changes for over 2, ends it with why.
+- **An update** is not offered, nor installed, while a card of it waits or
+  its changes are being made.
+- **Two Jira sites** in the account: each change says which one it goes to.
 - **Never:** delete, edit a comment, write one that only some see, or change
   Confluence. What its card could not show is refused before it gets there.
 

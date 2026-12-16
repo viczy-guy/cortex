@@ -1820,12 +1820,12 @@ function sessionLabel(session: SessionView): string {
 
 /** A ready update's pill (#265), never offered over a card: restarting would drop the agent's waiting request. */
 function updatePills(): HTMLElement[] {
-  if (snapshot.approvals.length > 0 || updates?.state !== "ready") return [];
+  if (cardIds().length > 0 || updates?.state !== "ready") return [];
   return [updatePill(updates, runningChats().length, updateClicked, () => void api.updatesWait(false).catch(() => { /* Still waiting: the × stays. */ }))];
 }
 
 /** The question has something to ask about: a ready update, no card first, and conversations or the Terminal it would stop. */
-const updateAskable = (): boolean => updates?.state === "ready" && snapshot.approvals.length === 0 && (runningChats().length > 0 || shellLive());
+const updateAskable = (): boolean => updates?.state === "ready" && cardIds().length === 0 && (runningChats().length > 0 || shellLive());
 
 /** The update pill's click: over the island's own conversations, or its Terminal, it asks first, on your click; else the update screen. */
 function updateClicked(): void {

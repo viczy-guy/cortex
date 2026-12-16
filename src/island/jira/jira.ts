@@ -77,7 +77,9 @@ export function foldJira(): void {
 }
 
 export function sawJira(): void {
-  seen = last()?.id ?? 0;
+  const item = last();
+  // Not one still on its way: its answer is yet to be seen.
+  if (item && !open(item)) seen = item.id;
 }
 
 /** Its section opened by your click: the keys go to the question. */
@@ -160,10 +162,12 @@ function did(all: { text: string; ok: boolean | null }[]): HTMLElement[] {
 }
 
 /** One change, whole: which card, and what would go there. */
-function changeNode(item: JiraItem, change: JiraChange, at: number, named: boolean): HTMLElement {
+function changeNode(item: JiraItem, change: JiraChange, at: number, named: boolean, pages: boolean): HTMLElement {
   const node = el("div", "jira-change");
   const head = el("div", "jira-change-head");
   head.append(el("b", undefined, `${item.changes.length > 1 ? `${at + 1} · ` : ""}${changeTitle(change)}`));
+  if (change.site) head.append(el("small", undefined, change.site));
+  if (pages && change.url) head.append(link(change.url, "↗"));
   if (change.title && !named) head.append(el("span", undefined, change.title));
   node.append(head);
   for (const row of change.rows) {
@@ -230,15 +234,18 @@ export function jiraCard(item: JiraItem, actions: JiraActions, fold?: () => void
     away.setAttribute("aria-label", t("tasks.fold"));
     head.append(away);
   }
-  const long = fold !== undefined && tooLong(item.changes);
+  // Folded while you wrote: what you wrote is what it shows, and what goes.
+  if (fold && editing && !editNow) keepEdits(item);
+  const long = fold !== undefined && tooLong(item.changes.map((change, at) => ({ ...change, text: edits.get(at) ?? change.text })));
+  const urls = [...new Set(item.changes.flatMap((change) => change.url ?? []))];
   const changes = el("div", "jira-changes");
-  item.changes.forEach((change, at) => changes.append(changeNode(item, change, at, item.changes[at - 1]?.title === change.title)));
+  item.changes.forEach((change, at) => changes.append(changeNode(item, change, at, item.changes[at - 1]?.title === change.title, urls.length > 1)));
   if (long) changes.classList.add("jira-changes--cut");
   card.append(head, changes, el("p", "jira-note", t("jira.asYou")));
   if (error && !fold) card.append(el("div", "ask-error", t("jira.err.comment")));
   const acts = el("div", "actions");
-  const page = item.changes.find((change) => change.url)?.url;
-  if (page) acts.append(link(page, `${t("jira.openCard")} ↗`, "btn-neutral card-always"));
+  const [page] = urls;
+  if (page && urls.length === 1) acts.append(link(page, `${t("jira.openCard")} ↗`, "btn-neutral card-always"));
   acts.append(button("btn-neutral card-deny", t("jira.no"), settled(id, () => answer(item, false, actions))));
   if (long) acts.append(button("btn-neutral", `${t("jira.seeAll")} ›`, actions.go));
   else if (editing && !fold) {
@@ -424,6 +431,8 @@ export function jiraDrawn(main: Element | null): void {
   const item = main?.querySelector(".jira-item:last-child");
   if (!follow || !item) return;
   item.scrollIntoView({ block: "start" });
+  const now = last();
+  follow = now !== null && open(now);
   // Yours from your first scroll on.
   main?.addEventListener("wheel", () => { follow = false; }, { once: true, passive: true });
 }

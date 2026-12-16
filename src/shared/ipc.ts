@@ -642,6 +642,8 @@ export interface JiraChange {
   kind: "comment" | "move" | "edit" | "create";
   /** The card, or a new one's project. */
   key: string;
+  /** The site it goes to, when you have more than one. */
+  site: string | null;
   /** Its name; empty when it was not read. */
   title: string;
   url: string | null;

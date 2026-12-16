@@ -54,10 +54,6 @@ impl Seen {
             return;
         }
         let cloud = input["cloudId"].as_str().unwrap_or_default();
-        // A site given by its address, and it answered: it is yours.
-        if let Some(host) = host_of(cloud) {
-            self.sites.insert(host.to_owned());
-        }
         let cloud = self.cloud(cloud);
         if let (Some(key), Some(moves)) = (
             input["issueIdOrKey"].as_str().filter(|k| is_key(k)),
@@ -65,8 +61,8 @@ impl Seen {
         ) {
             for one in moves {
                 let id = one["id"].as_str().unwrap_or_default();
-                let to = one["to"]["name"].as_str().or(one["name"].as_str());
-                if let Some(to) = to {
+                // Its own name is not where it leads.
+                if let Some(to) = one["to"]["name"].as_str() {
                     self.moves.insert(
                         (cloud.clone(), key.to_owned(), id.to_owned()),
                         to.to_owned(),
@@ -121,8 +117,12 @@ impl Seen {
             .get(cloud)
             .map(String::as_str)
             .or_else(|| host_of(cloud))
-            .unwrap_or(cloud)
-            .to_owned()
+            .map_or_else(|| format!("{cloud}.atlassian.net"), str::to_owned)
+    }
+
+    /// The address of one of your sites, however it is given.
+    pub fn site(&self, cloud: &str) -> Option<String> {
+        Some(self.cloud(cloud)).filter(|host| self.sites.contains(host))
     }
 
     fn card(&self, cloud: &str, key: &str) -> Option<&Value> {
@@ -147,9 +147,7 @@ impl Seen {
 
     /// The card's page, on a site that is yours.
     pub fn page(&self, cloud: &str, key: &str) -> Option<String> {
-        let cloud = self.cloud(cloud);
-        self.sites
-            .contains(&cloud)
-            .then(|| format!("https://{cloud}/browse/{key}"))
+        self.site(cloud)
+            .map(|host| format!("https://{host}/browse/{key}"))
     }
 }

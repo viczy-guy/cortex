@@ -63,7 +63,19 @@ impl JiraState {
     }
 }
 
+/// A restart would cut a change, or drop the card that asks for it.
+pub(crate) fn at_work(app: &AppHandle) -> bool {
+    app.state::<JiraState>().lock().at_work()
+}
+
 impl Inner {
+    /// Its card waits for you, or what you allowed is being made.
+    fn at_work(&self) -> bool {
+        self.live
+            .as_ref()
+            .is_some_and(|l| matches!(l.run.item.state, State::Asking | State::Changing))
+    }
+
     fn view(&self) -> Vec<Item> {
         let live = self.live.iter().map(|l| &l.run.item);
         self.items.iter().chain(live).cloned().collect()
@@ -151,7 +163,10 @@ fn ask(app: &AppHandle, text: &str, model: &str, today: &str) -> Result<(), Stri
     let (mut child, folder) = match started {
         Ok(started) => started,
         Err(error) => {
-            state.lock().live = None;
+            let mut inner = state.lock();
+            if inner.live(id).is_some() {
+                inner.live = None;
+            }
             return Err(error);
         }
     };
@@ -293,6 +308,10 @@ pub fn jira_answer(
     allow: bool,
     texts: Vec<Option<String>>,
 ) -> Result<(), String> {
+    // Never made under a restart that would cut it.
+    if allow && app.state::<crate::updates::UpdateState>().installing() {
+        return Err(INVALID.into());
+    }
     let mut went = false;
     change(&app, id, |live| {
         if !allow {

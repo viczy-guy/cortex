@@ -7,11 +7,16 @@
 interface Shown {
   title: string;
   text: string | null;
-  rows: { before: string | null; after: string }[];
+  rows: { name: string; before: string | null; after: string }[];
 }
 
+/** The closed card's width, in letters, and the lines it has room for. */
+const WIDE = 55;
+const LINES = 14;
+
+const linesOf = (text: string): number => text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / WIDE)), 0);
+
 export function tooLong(changes: Shown[]): boolean {
-  const texts = changes.flatMap((c) => [c.title, c.text ?? "", ...c.rows.flatMap((r) => [r.before ?? "", r.after])]);
-  const breaks = texts.reduce((n, text) => n + text.split("\n").length - 1, 0);
-  return changes.length > 3 || texts.join("").length > 500 || breaks > 8 || changes.some((c) => c.rows.length > 4);
+  const lines = changes.flatMap((c) => [linesOf(c.title) + 1, c.text === null ? 0 : linesOf(c.text), ...c.rows.map((r) => linesOf(`${r.name} ${r.before ?? ""} ${r.after}`))]);
+  return lines.reduce((all, n) => all + n, 0) > LINES;
 }
