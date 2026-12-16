@@ -30,6 +30,7 @@ pub mod requests;
 pub mod review;
 pub mod session;
 pub mod suggestion;
+pub mod tasks;
 pub mod transcripts;
 
 pub use approval::{

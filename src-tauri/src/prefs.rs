@@ -58,6 +58,11 @@ pub struct IslandPrefs {
     pub sound_volume: u8,
     pub sound_for: String,
     pub quiet_hours: bool,
+    /// Tasks (#307): minutes before a meeting, minutes between an urgent
+    /// reminder's sounds, and whether it sounds in the quiet hours.
+    pub task_lead: u16,
+    pub task_again: u8,
+    pub task_quiet: bool,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -109,6 +114,9 @@ impl From<&Prefs> for IslandPrefs {
             sound_volume: prefs.sound_volume.unwrap_or(MAX_VOLUME),
             sound_for: prefs.sound_for.as_deref().unwrap_or("all").to_owned(),
             quiet_hours: prefs.quiet_hours.unwrap_or(false),
+            task_lead: prefs.task_lead.unwrap_or(crate::tasks::MEETING_LEAD),
+            task_again: prefs.task_again.unwrap_or(5),
+            task_quiet: prefs.task_quiet.unwrap_or(true),
         }
     }
 }
@@ -217,6 +225,34 @@ pub fn island_set_sound_for(app: AppHandle, scope: String) -> Result<(), String>
 #[tauri::command]
 pub fn island_set_quiet_hours(app: AppHandle, enabled: bool) -> Result<(), String> {
     let prefs = update(|p| p.quiet_hours = Some(enabled))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// Settings → Tasks and agenda (#307).
+#[tauri::command]
+pub fn tasks_set_lead(app: AppHandle, minutes: u16) -> Result<(), String> {
+    if !cortex_core::tasks::MEETING_LEADS.contains(&minutes) {
+        return Err("Unknown choice.".into());
+    }
+    let prefs = update(|p| p.task_lead = Some(minutes))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tasks_set_again(app: AppHandle, minutes: u8) -> Result<(), String> {
+    if !cortex_core::tasks::URGENT_AGAIN.contains(&minutes) {
+        return Err("Unknown choice.".into());
+    }
+    let prefs = update(|p| p.task_again = Some(minutes))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tasks_set_quiet(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let prefs = update(|p| p.task_quiet = Some(enabled))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }

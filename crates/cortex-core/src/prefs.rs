@@ -3,6 +3,7 @@ use crate::github::{is_valid_login, MAX_ACCOUNTS};
 use crate::look::is_color;
 use crate::notices::is_notice_switch;
 use crate::placement::{is_offset, is_position, open_size, side_width, CENTER};
+use crate::tasks::{MEETING_LEADS, URGENT_AGAIN};
 use serde_json::Value;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Prefs {
@@ -67,6 +68,13 @@ pub struct Prefs {
     pub sound_volume: Option<u8>,
     pub sound_for: Option<String>,
     pub quiet_hours: Option<bool>,
+    /// Tasks (#307): how long before a meeting to tell, one of
+    /// [`MEETING_LEADS`] (`None` is 10 minutes); every how many minutes an
+    /// urgent reminder sounds again, one of [`URGENT_AGAIN`] (`None` is 5);
+    /// and whether it sounds in the quiet hours (`None` means yes).
+    pub task_lead: Option<u16>,
+    pub task_again: Option<u8>,
+    pub task_quiet: Option<bool>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -305,6 +313,13 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .filter(|s| is_sound_scope(s))
             .map(str::to_owned),
         quiet_hours: v.get("quiet_hours").and_then(Value::as_bool),
+        task_lead: MEETING_LEADS
+            .into_iter()
+            .find(|&n| v["task_lead"].as_u64() == Some(n.into())),
+        task_again: URGENT_AGAIN
+            .into_iter()
+            .find(|&n| v["task_again"].as_u64() == Some(n.into())),
+        task_quiet: v.get("task_quiet").and_then(Value::as_bool),
         island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
             let mut order: Vec<&str> = tabs.iter().map(Value::as_str).collect::<Option<_>>()?;
             // The Conversations tab went in 0.12.0 (#263): an order dragged before keeps the rest.
@@ -326,12 +341,25 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"island_side":prefs.island_side,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"island_side":prefs.island_side,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours,"task_lead":prefs.task_lead,"task_again":prefs.task_again,"task_quiet":prefs.task_quiet})
         .to_string()
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tasks_choices_round_trip_and_unknown_ones_are_the_factorys() {
+        let p = Prefs {
+            task_lead: Some(0),
+            task_again: Some(15),
+            task_quiet: Some(false),
+            ..Prefs::default()
+        };
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        let odd = prefs_from_json(r#"{"version":1,"task_lead":7,"task_again":-5,"task_quiet":1}"#);
+        assert_eq!(odd, Prefs::default());
+    }
 
     #[test]
     fn a_dragged_island_offset_round_trips_and_a_broken_one_is_the_middle() {

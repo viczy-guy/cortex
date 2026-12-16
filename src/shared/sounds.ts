@@ -164,6 +164,9 @@ export function heard(kind: SoundKind, picked: SoundPrefs, hour: number): boolea
 /** Whether `kind` is heard now, as the prefs stand: a sound muted now is not tried again later. */
 export const hears = (kind: SoundKind): boolean => prefs.sound_volume > 0 && heard(kind, prefs, new Date().getHours());
 
+/** An urgent reminder (#307): in the quiet hours too, when `atNight`; never with the sounds off. */
+export const playUrgent = (atNight: boolean): boolean => playSound("red", atNight && heard("red", { ...prefs, quiet_hours: false }, 0));
+
 let active: { context: AudioContext; rank: number; timer?: number } | undefined;
 
 /** Cut what is playing: the opening, skipped by a click. */

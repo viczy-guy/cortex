@@ -25,6 +25,7 @@ mod rules;
 mod server;
 mod state;
 mod suggestion;
+mod tasks;
 mod terminal;
 mod transcripts;
 mod updates;
@@ -266,6 +267,12 @@ pub fn run() {
             transcripts::tidy::conversations_trash,
             day::day_load,
             day::day_save,
+            tasks::tasks_view,
+            tasks::tasks_change,
+            tasks::tasks_show_file,
+            prefs::tasks_set_lead,
+            prefs::tasks_set_again,
+            prefs::tasks_set_quiet,
             prefs::language_set,
             gaze::island_gaze_origin,
             windows::splash_done,
