@@ -16,6 +16,8 @@ import { api, type TerminalOutput, type TerminalResume } from "../../shared/ipc"
 const PIECE = 16_000;
 /** The shell has not read yet: what you typed waits this long before it is tried again. */
 const RETRY_MS = 50;
+/** What was drawn is told in steps this size, well under what Rust lets wait (1 MiB). */
+const DRAWN_STEP = 128 * 1024;
 
 type Status =
   | { state: "off" }
@@ -36,6 +38,8 @@ let session = 0;
 let writes: Promise<unknown> = Promise.resolve();
 /** Typed (or the terminal's replies) while the shell starts: sent once it runs. */
 let early: string[] = [];
+/** Bytes drawn and not told yet. */
+let drawn = 0;
 /** The conversation the one started goes on with (#262); none, your shell. */
 let resuming: TerminalResume | null = null;
 let redraw: () => void = () => {
@@ -52,6 +56,7 @@ export function startTerminal(onChange: () => void, resume: TerminalResume | nul
   dispose();
   session += 1;
   early = [];
+  drawn = 0;
   resuming = resume;
   status = { state: "starting", asked: false };
 }
@@ -114,9 +119,17 @@ export function terminalDrawn(takeFocus: boolean): void {
 
 /** What the shell sent: its output (a large piece may come as a list of bytes), or its end. */
 function take(xterm: Terminal, message: TerminalOutput): void {
-  if (message instanceof ArrayBuffer) xterm.write(new Uint8Array(message));
-  else if (Array.isArray(message)) xterm.write(Uint8Array.from(message));
-  else if (typeof message === "object" && message !== null && "exit" in message) {
+  if (message instanceof ArrayBuffer || Array.isArray(message)) {
+    const bytes = message instanceof ArrayBuffer ? new Uint8Array(message) : Uint8Array.from(message);
+    const mine = session;
+    xterm.write(bytes, () => {
+      if (mine !== session) return;
+      drawn += bytes.length;
+      if (drawn < DRAWN_STEP || status.state !== "on") return;
+      void api.terminalDrawn(status.id, drawn).catch(() => { /* It ended. */ });
+      drawn = 0;
+    });
+  } else if (typeof message === "object" && message !== null && "exit" in message) {
     status = { state: "ended", code: Number(message.exit) };
     redraw();
   }

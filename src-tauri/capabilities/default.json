@@ -55,6 +55,7 @@
     "allow-analysis-turn",
     "allow-terminal-open",
     "allow-terminal-write",
+    "allow-terminal-drawn",
     "allow-terminal-resize",
     "allow-terminal-close",
     "allow-terminal-reset",

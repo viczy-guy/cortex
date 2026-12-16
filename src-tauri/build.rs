@@ -98,6 +98,7 @@ const COMMANDS: &[&str] = &[
     "analysis_turn",
     "terminal_open",
     "terminal_write",
+    "terminal_drawn",
     "terminal_resize",
     "terminal_close",
     "terminal_reset",

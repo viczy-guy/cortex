@@ -733,6 +733,8 @@ export const api = {
   },
   /** Refused with `not-open`, `full` (the shell is not reading) or `invalid`. */
   terminalWrite: (id: number, data: string) => invoke<void>("terminal_write", { id, data }),
+  /** `bytes` more of what the shell printed are on screen: it waits when too many are not. */
+  terminalDrawn: (id: number, bytes: number) => invoke<void>("terminal_drawn", { id, bytes }),
   terminalResize: (id: number, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: number) => invoke<boolean>("terminal_close", { id }),
   /** The island (re)started: a terminal it no longer shows ends. */

@@ -308,6 +308,7 @@ pub fn run() {
             analysis::analysis_turn,
             terminal::terminal_open,
             terminal::terminal_write,
+            terminal::terminal_drawn,
             terminal::terminal_resize,
             terminal::terminal_close,
             terminal::terminal_reset,
