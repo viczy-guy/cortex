@@ -45,6 +45,9 @@ follows [Semantic Versioning](https://semver.org).
   that finished no longer tells it twice: the reminder Claude Code sends a
   minute later, like a sign-in done or a usage limit lifted, is not "waiting
   for you" (#305).
+- Looking for Claude Code and Codex gives up after 5 seconds when your shell
+  hangs at login, and tries again later instead of saying "not found" until a
+  restart (#305).
 - The same agent finishing again within 10 minutes rings as usual, not with
   the quiet "tic" (#305).
 

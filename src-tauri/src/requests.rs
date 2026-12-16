@@ -689,6 +689,32 @@ pub fn dev_ask(app: &AppHandle) {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn a_login_shell_that_hangs_or_leaves_something_running_does_not_hold_ferlo() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ferlo-login-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shell = |name: &str, body: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let limit = Duration::from_secs(3);
+        // It answered; what it started keeps the output open for longer.
+        let started = Instant::now();
+        let left = shell("left", "sleep 6 &\nprintf %s /a/bin:/b/bin");
+        assert_eq!(
+            locate::path_from(&left, limit).as_deref(),
+            Some("/a/bin:/b/bin")
+        );
+        assert!(started.elapsed() < limit, "{:?}", started.elapsed());
+        let hung = shell("hung", "exec sleep 6");
+        assert_eq!(locate::path_from(&hung, Duration::from_millis(200)), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn an_update_waits_for_a_review_marked_before_its_process_starts() {
         let state = RequestsState {
