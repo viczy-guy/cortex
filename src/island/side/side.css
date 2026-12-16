@@ -16,8 +16,8 @@
 .island.island--open[data-position="right"] { border-radius: 26px 0 0 26px; }
 .island.island--open[data-position^="bottom"] { border-radius: 26px 26px 0 0; }
 /* The same height on every section: only its middle scrolls. */
-.wide { display: flex; height: var(--open-h, 576px); }
-.island--open.island--cutout .wide { height: calc(var(--open-h, 576px) - var(--cutout-height)); }
+.open-body { display: flex; height: var(--open-h, 576px); }
+.island--open.island--cutout .open-body { height: calc(var(--open-h, 576px) - var(--cutout-height)); }
 
 .side {
   display: flex;
@@ -184,7 +184,7 @@
 @keyframes lit { 0%, 45% { outline: 2px solid var(--brand); outline-offset: 0; } 100% { outline: 2px solid transparent; outline-offset: 0; } }
 
 /* Just marked done: Undo, for a moment, over the section's foot. */
-.wide { position: relative; }
+.open-body { position: relative; }
 .toast {
   position: absolute;
   z-index: 3;

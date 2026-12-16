@@ -2,6 +2,7 @@
 // and the clicks climb happy › dizzy › angry. Run by `npm run check`; Node
 // strips the types of the files it imports.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { DESIGNS, MASCOTS, placeShapes } from "../src/shared/mascot-designs.ts";
 import { ANGRY_CLICKS, onClick } from "../src/shared/mascot-ladder.ts";
@@ -39,3 +40,13 @@ assert.equal(click(0), "happy");
 assert.equal(click(2000), "happy", "slow clicks stay happy");
 assert.equal(click(4000), "happy");
 assert.equal(click(0, { ...awake, asleep: true }), "startle", "asleep");
+
+// The mascot wears its mood as a class: a style on that name alone would dress the mascot too (the open
+// island's height went to it with its eyes wide, and pushed the sidebar down).
+const alone = /(?<![^\s,{}>+~])\.(happy|wide|dizzy|angry|asleep|near|blink|gray|paused|bare|inked)(?![\w-])/;
+assert.match(".a, .wide { height: 1px }", alone);
+assert.doesNotMatch(".m3d.wide .m-lid { opacity: 0 }", alone);
+for (const file of readdirSync("src", { recursive: true }).filter((f) => f.endsWith(".css"))) {
+  const css = readFileSync(`src/${file}`, "utf8").replace(/\/\*[^]*?\*\//g, "").replace(/:(not|is)\([^()]*\)/g, "");
+  assert.equal(alone.exec(css)?.[0], undefined, `${file}: a mood's name styled alone`);
+}

@@ -1425,12 +1425,12 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   tone = colorNow(activeNotices());
   // Out of the fan, it opens without easing from the fan's window.
   const before = fanFit ? undefined : sizeBefore();
-  const wide = el("div", "wide");
-  wide.append(...openNodes(shown, waiting));
+  const body = el("div", "open-body");
+  body.append(...openNodes(shown, waiting));
   setClass(true);
   root.style.setProperty("--lit-since", `${litAt - Date.now()}ms`);
   root.classList.remove("island--fan");
-  keepScroll(() => root.replaceChildren(wide, gripNode()));
+  keepScroll(() => root.replaceChildren(body, gripNode()));
   if (!resizing) applySize();
   // Below in a long list you would not see it come, and a click outside puts it away.
   const card = view === "agents" ? (cardsInOrder()[0]?.request_id ?? null) : null;
