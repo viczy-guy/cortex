@@ -1280,6 +1280,24 @@ On Linux,
 only the AppImage updates itself; `.deb` and `.rpm` installs show the setting as
 unavailable and update through the package manager.
 
+## Ferlo Lab
+
+A build of its own (`npm run lab`, the Cargo feature `lab`), for the
+maintainer to try an island still being drawn beside the real Ferlo. It is
+never published, and a normal build has none of it. It has its own name,
+identifier, icon and data folder (`Ferlo Lab`, beside Ferlo's), and:
+
+- it never installs, changes or removes the hooks: it only reads whether
+  Ferlo's are there. Its own copy of the relay goes in its own folder, for the
+  conversations asked from its island;
+- it never opens at login, and never touches Ferlo's entry;
+- it never updates: the release it would find is Ferlo's. Its bundle has no
+  update address at all.
+
+It listens on the same endpoint as Ferlo, so the real agents show up in it,
+and only one of the two runs at a time: with Ferlo open, the Lab says so and
+quits. It never closes the other one.
+
 ## Resource budget (enforced, not aspirational)
 
 - Hidden island: 0% CPU. Cortex wakes on events, when a card or a session is

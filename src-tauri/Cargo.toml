@@ -13,6 +13,10 @@ publish = false
 [lib]
 name = "cortex_app_lib"
 
+[features]
+# Ferlo Lab: a build of its own, never published (src/lab.rs).
+lab = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

@@ -23,3 +23,6 @@ each). `Square30x30Logo.png` comes from the full-bleed run.
 
 The menu-bar item on macOS is not a file: its two eyes are drawn in
 `src-tauri/src/macos.rs`, and they are the Sticker's too.
+
+`lab/` is Ferlo Lab's: `source-macos.svg` in violet, so the two are told
+apart (macOS only).

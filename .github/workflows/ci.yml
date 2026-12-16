@@ -65,6 +65,13 @@ jobs:
       - name: Rust — tests
         run: cargo test --workspace
 
+      # Only built on a Mac, for the maintainer: never published.
+      - name: Rust — Ferlo Lab (clippy and tests)
+        if: runner.os == 'macOS'
+        run: |
+          cargo clippy -p cortex-app --all-targets --features lab -- -D warnings
+          cargo test -p cortex-app --features lab
+
       # Left out of a local run: they use the machine's own Recycle Bin, its C$
       # share and, alone in a process of its own, its setting to delete at once.
       - name: Rust — the Recycle Bin (Windows)

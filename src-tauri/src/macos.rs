@@ -165,7 +165,7 @@ pub fn add_menu_bar_item(app: &AppHandle, lang: &str) -> tauri::Result<()> {
     TrayIconBuilder::with_id("cortex")
         .icon(menu_bar_icon())
         .icon_as_template(true)
-        .tooltip("Ferlo")
+        .tooltip(crate::lab::NAME)
         .menu(&menu)
         .show_menu_on_left_click(true)
         // Menu events are app-wide: the ids say which menu they came from.

@@ -18,6 +18,8 @@ use cortex_core::hooks as merge;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::lab::{may_change_hooks, LAB};
+
 pub const HOOKS_EVENT: &str = "cortex://hooks";
 
 #[cfg(windows)]
@@ -63,10 +65,12 @@ pub fn status() -> Result<Status, String> {
 }
 
 pub fn preview() -> Result<Preview, String> {
+    may_change_hooks()?;
     preview_at(&settings_path()?, proposed_text)
 }
 
 pub fn preview_uninstall() -> Result<Preview, String> {
+    may_change_hooks()?;
     preview_at(&settings_path()?, uninstalled_text)
 }
 
@@ -88,10 +92,12 @@ fn preview_at(
 }
 
 pub fn install(token: &str) -> Result<Installed, String> {
+    may_change_hooks()?;
     apply_at(&settings_path()?, token, proposed_text)
 }
 
 pub fn uninstall(token: &str) -> Result<Installed, String> {
+    may_change_hooks()?;
     apply_at(&settings_path()?, token, uninstalled_text)
 }
 
@@ -159,10 +165,10 @@ pub fn ensure_hook_binary() -> Result<PathBuf, String> {
 
 // ---------------------------------------------------------------------------
 
+/// What the hooks call: the real Ferlo's relay, in Ferlo Lab too.
 fn hook_command() -> Result<String, String> {
-    Ok(merge::command_for(
-        &hook_binary_path()?.display().to_string(),
-    ))
+    let relay = ferlo_dir()?.join("bin").join(HOOK_BINARY);
+    Ok(merge::command_for(&relay.display().to_string()))
 }
 
 fn proposed_text(settings: &Value) -> Result<String, String> {
@@ -286,27 +292,48 @@ pub(crate) fn hook_binary_path() -> Result<PathBuf, String> {
     Ok(data_dir()?.join("bin").join(HOOK_BINARY))
 }
 
-#[cfg(target_os = "macos")]
+/// Where this app keeps its files: Ferlo Lab's are its own.
 pub(crate) fn data_dir() -> Result<PathBuf, String> {
-    Ok(home()?
-        .join("Library")
-        .join("Application Support")
-        .join("Cortex"))
+    if LAB {
+        Ok(system_dir()?.join(LAB_FOLDER))
+    } else {
+        ferlo_dir()
+    }
+}
+
+/// The real Ferlo's files, whichever build asks.
+pub(crate) fn ferlo_dir() -> Result<PathBuf, String> {
+    Ok(system_dir()?.join(FERLO_FOLDER))
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+const FERLO_FOLDER: &str = "Cortex";
+#[cfg(any(windows, target_os = "macos"))]
+const LAB_FOLDER: &str = "Ferlo Lab";
+#[cfg(not(any(windows, target_os = "macos")))]
+const FERLO_FOLDER: &str = "cortex";
+#[cfg(not(any(windows, target_os = "macos")))]
+const LAB_FOLDER: &str = "ferlo-lab";
+
+/// The system's folder for apps' data.
+#[cfg(target_os = "macos")]
+fn system_dir() -> Result<PathBuf, String> {
+    Ok(home()?.join("Library").join("Application Support"))
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-pub(crate) fn data_dir() -> Result<PathBuf, String> {
+fn system_dir() -> Result<PathBuf, String> {
     match std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()) {
-        Some(dir) => Ok(PathBuf::from(dir).join("cortex")),
-        None => Ok(home()?.join(".local").join("share").join("cortex")),
+        Some(dir) => Ok(PathBuf::from(dir)),
+        None => Ok(home()?.join(".local").join("share")),
     }
 }
 
 #[cfg(windows)]
-pub(crate) fn data_dir() -> Result<PathBuf, String> {
+fn system_dir() -> Result<PathBuf, String> {
     match std::env::var_os("LOCALAPPDATA").filter(|d| !d.is_empty()) {
-        Some(dir) => Ok(PathBuf::from(dir).join("Cortex")),
-        None => Ok(home()?.join("AppData").join("Local").join("Cortex")),
+        Some(dir) => Ok(PathBuf::from(dir)),
+        None => Ok(home()?.join("AppData").join("Local")),
     }
 }
 
