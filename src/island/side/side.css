@@ -102,6 +102,7 @@
 .btn.side-item:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .btn.side-item[aria-current] { background: color-mix(in srgb, var(--hue) 12%, transparent); color: var(--text); }
 .btn.side-item[aria-current] > .side-icon { background: var(--hue); color: var(--ink-950); }
+.btn.side-item[aria-current] .atl-icon path { stroke: var(--hue); }
 .side-label { overflow: hidden; text-overflow: ellipsis; }
 .side-item > :is(.badge, .side-live) { margin-left: auto; }
 .side-live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tone-green); }
