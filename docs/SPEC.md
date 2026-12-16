@@ -58,7 +58,8 @@ are doing.
   the last ten minutes. **0% CPU** while nothing changes: the turns stop with
   one thing, a phrase, the island open or nobody looking.
 - **What waits for you** (`src/island/needs/needs.ts`): the agents stopped on
-  a card; then the notices you have to do something about: an agent waiting
+  a card; the reminders not answered (#307); then the notices you have to do
+  something about: an agent waiting
   or failed, what the island's reviewer found, and, from GitHub, a review
   asked, checks or an action failed, a plan or an apply failed, a plan that
   destroys, changes asked, a mention, an assignment, a comment, your pull
@@ -866,22 +867,27 @@ invalid question among them. Anything else is left to the terminal.
   one line per task (`- [ ] Title ⏰ 18:00 🔺 🔁 every week 📅 2026-12-21`), its
   description and its steps under it, and what only Ferlo reads in a hidden
   comment (`%% ferlo … %%`). It can be changed by hand: each change reads it,
-  changes it and writes it back, and lines that are no task stay, on top. One
-  that cannot be read is an error, never written over. "See the file" shows
-  where it is.
+  changes it and writes it back; nothing in it is cut, and lines that are no
+  task stay, on top. The signs at the end of a name are read as such, however
+  they came there; an hour or a repeat with no day stays in the name. A file
+  that cannot be read, or over 2 MB, is an error, never written over. "See
+  the file" shows where it is.
 - **Writing one** (`cortex_core::tasks::words`, no AI): the day ("tomorrow",
   "Friday", "20/12"), the hour ("at 2pm", "14h30", "in 20 min"), the urgency,
   the repeat (every day, weekdays, every week) and how long before to tell,
   in Portuguese and English; the rest is its name. An hour with no day is
-  today, or tomorrow once it has passed, and the island says so. A meeting or
+  today, or tomorrow once it has passed, and the island says so. "3/4" with
+  nothing around it that says a day stays in the name. A meeting or
   a call is told 10 minutes before (Settings: on time, 10 or 30), any other
   thing on time.
 - **The list:** late, today, tomorrow, next days, no date, done (the last 50
   are kept). A click opens a task in place: its name, its description, its
   steps, what it is tied to (pull requests in sight, Atlantis plans,
-  conversations at work), its urgency, when to tell, the day, the repeat.
+  conversations at work, kept with their title), its urgency, when to tell, the day, the repeat.
   Done on one that repeats turns it to its next day. Done, deleted or put off
-  to tomorrow have an **Undo** for 4.5 s.
+  to tomorrow have an **Undo** for 4.5 s, from the reminder too. What you
+  write in it is kept as you write; if the file cannot take it, it stays
+  open, with what you wrote and why.
 - **The agenda:** seven days from today, then the hours of one, 7 to 21; a
   click on an empty hour puts there what you write next. The ones with no
   hour are under it.
@@ -891,12 +897,14 @@ invalid question among them. Anything else is left to the terminal.
   seconds in sight without the pointer on it, goes to Home. *Important*
   sounds amber and stays until you answer. *Urgent* sounds red, again every 5
   minutes (Settings: 5, 10 or 15), in the quiet hours too unless turned off;
-  with the sounds off, nothing sounds. A click outside folds it to its line
-  on the pill; an urgent one grows again at its next sound. With another
-  section open it is a line on top; in Tasks, its card.
+  with the sounds off, nothing sounds. Its **–**, or a click in it and then
+  one outside, folds it to its line on the pill; an urgent one grows again at
+  its next sound. A click in another app alone does not: it would go unseen.
+  With another section open it is a line on top; in Tasks, its card.
 - **Nobody looking** (#157): only an urgent one sounds, once; the others, and
   the ones whose hour passed with Ferlo closed or the computer asleep, come
-  when somebody is back.
+  when somebody is back. A normal one of an earlier day does not: it is on
+  Home, as late.
 - **Home** shows what is late and what is for today, five at most.
 - It needs Ferlo open: there is no notification of the system's, and nothing
   goes to a phone or another computer.

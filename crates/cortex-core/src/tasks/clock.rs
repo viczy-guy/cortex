@@ -37,8 +37,9 @@ impl Day {
             + i64::from(day)
             - 1;
         let of_era = y.rem_euclid(400);
-        let day = Day(era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468);
-        (day.parts().1 == month).then_some(day)
+        let found =
+            Day(era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468);
+        (found.parts() == (year, month, day)).then_some(found)
     }
 
     /// Its year, month and day.

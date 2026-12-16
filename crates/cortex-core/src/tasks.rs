@@ -13,14 +13,13 @@ use serde::{Deserialize, Serialize};
 pub const MAX_LEAD: u16 = 7 * 24 * 60;
 /// More than this is not a list any more, and the file is read at each change.
 pub const MAX_TASKS: usize = 500;
-/// The done ones kept, the last first.
+/// The done ones kept, the last first; one more of the same day stays too.
 const MAX_DONE: usize = 50;
-const MAX_TITLE: usize = 200;
-const MAX_NOTE: usize = 4_000;
-const MAX_STEPS: usize = 30;
-const MAX_LINKS: usize = 5;
+/// A task as it is written in one go.
+const MAX_TEXT: usize = 500;
 const MAX_LINK: usize = 300;
-/// The file's, read and written.
+/// The file's, read and written: what bounds a name, a description and the
+/// steps, for what you wrote there by hand is never cut.
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// How many days the agenda shows.
 const AGENDA: i64 = 7;
@@ -190,19 +189,18 @@ pub struct Tasks {
 
 const GONE: &str = "That task is no longer there.";
 
-/// One line, without control characters, `max` characters at most.
-fn line(text: &str, max: usize) -> String {
+/// The first `max` characters.
+fn first(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// One line, without control characters.
+fn line(text: &str) -> String {
     let flat: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    let words = flat.split_whitespace().collect::<Vec<_>>().join(" ");
-    words
-        .chars()
-        .take(max)
-        .collect::<String>()
-        .trim_end()
-        .to_owned()
+    flat.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 impl Task {
@@ -257,7 +255,15 @@ impl Task {
         let last = (0..AGENDA)
             .map(|back| today.plus(-back))
             .find(|&day| self.repeats_on(day));
-        if let Some(day) = last {
+        let Some(day) = last else { return };
+        // Put off past midnight, it is told first: "23:55, in 10 min".
+        let comes = self
+            .time
+            .map(|time| At { day, time }.plus(-i64::from(self.lead)));
+        let first = self
+            .later
+            .is_some_and(|later| later.day >= today && comes.is_some_and(|comes| later < comes));
+        if !first {
             self.turn_to(day);
         }
     }
@@ -281,9 +287,9 @@ impl Task {
         }
     }
 
-    /// Within its limits; `None` without a name.
+    /// As the file can keep it; `None` without a name.
     fn checked(mut self) -> Option<Task> {
-        self.title = line(&self.title, MAX_TITLE);
+        self.title = line(&self.title);
         self.id = self
             .id
             .chars()
@@ -293,21 +299,18 @@ impl Task {
         let note: String = self
             .note
             .chars()
-            .filter(|&c| c == '\n' || !c.is_control())
-            .take(MAX_NOTE)
+            .filter(|&c| c == '\n' || c == '\t' || !c.is_control())
             .collect();
         self.note = note.trim_end().to_owned();
         for step in &mut self.steps {
-            step.text = line(&step.text, MAX_TITLE);
+            step.text = line(&step.text);
         }
         self.steps.retain(|step| !step.text.is_empty());
-        self.steps.truncate(MAX_STEPS);
         for link in &mut self.links {
-            link.to = line(&link.to, MAX_LINK);
-            link.label = line(&link.label, 80);
+            link.to = first(&line(&link.to), MAX_LINK);
+            link.label = first(&line(&link.label), 80);
         }
         self.links.retain(|link| !link.to.is_empty());
-        self.links.truncate(MAX_LINKS);
         self.lead = self.lead.min(MAX_LEAD);
         if self.day.is_none() {
             self.time = None;
@@ -361,13 +364,13 @@ impl Tasks {
         self.roll(now.day);
         match change {
             Change::Add { text } => {
-                let draft = words::read(&text.chars().take(MAX_NOTE).collect::<String>(), now);
+                let draft = words::read(&first(&text, MAX_TEXT), now);
                 let moved = draft.moved;
                 let id = self.add(draft.into_task(meeting), now, seed)?;
                 return Ok(Some(Added { id, moved }));
             }
             Change::AddAt { text, day, time } => {
-                let mut draft = words::read(&text.chars().take(MAX_NOTE).collect::<String>(), now);
+                let mut draft = words::read(&first(&text, MAX_TEXT), now);
                 // The hour clicked; a day or an hour written wins.
                 if draft.guessed || draft.day.is_none() {
                     draft.day = Some(day);
@@ -389,13 +392,13 @@ impl Tasks {
                 *old = task;
             }
             Change::When { id, text } => {
-                let draft = words::read(&text.chars().take(MAX_TITLE).collect::<String>(), now);
+                let draft = words::read(&first(&text, MAX_TEXT), now);
                 if draft.day.is_none() {
                     return Err("That is not a day or an hour.");
                 }
                 let task = self.at(&id)?;
-                // An hour alone keeps the day it has.
-                if !(draft.guessed && task.day.is_some_and(|day| day >= now.day)) {
+                // An hour alone keeps the day to come it has.
+                if !(draft.guessed && task.day.is_some_and(|day| day > now.day)) {
                     task.day = draft.day;
                 }
                 task.time = draft.time.or(task.time);
@@ -438,18 +441,15 @@ impl Tasks {
             Change::Tomorrow { id } => {
                 let task = self.at(&id)?;
                 let tomorrow = now.day.plus(1);
-                // One that repeats keeps its days: only this reminder goes.
-                match task.starts().filter(|_| task.repeat.is_some()) {
-                    Some(starts) => {
-                        task.later = Some(At {
-                            day: tomorrow,
-                            time: starts.time,
-                        });
-                    }
-                    None => {
-                        task.day = Some(tomorrow);
-                        task.arm(now);
-                    }
+                if task.repeat.is_some() {
+                    // It keeps its days: only this time goes.
+                    task.later = Some(At {
+                        day: tomorrow,
+                        time: task.time.unwrap_or(Time::MIDNIGHT),
+                    });
+                } else {
+                    task.day = Some(tomorrow);
+                    task.arm(now);
                 }
             }
             Change::Told { id } => {
@@ -475,9 +475,8 @@ impl Tasks {
         // The done ones, the last first: the rest goes.
         let mut done: Vec<Day> = self.tasks.iter().filter_map(|t| t.done).collect();
         done.sort_unstable_by(|a, b| b.cmp(a));
-        if let Some(&oldest) = done.get(MAX_DONE) {
-            self.tasks
-                .retain(|t| t.done.is_none_or(|day| day > oldest || day == today));
+        if let Some(&last) = done.get(MAX_DONE - 1) {
+            self.tasks.retain(|t| t.done.is_none_or(|day| day >= last));
         }
     }
 
@@ -502,8 +501,11 @@ impl Tasks {
         let mut due: Vec<(&Task, At)> = tasks
             .iter()
             .filter_map(|s| Some((&s.task, s.task.alert()?)))
-            // A normal one is told on its day only: after, it waits in the list.
-            .filter(|(t, at)| *at <= now && (t.priority > Priority::Normal || at.day == now.day))
+            // A normal one is told on its day only: after, it waits in the list, as late.
+            .filter(|(t, at)| {
+                let today = at.day == now.day || t.on() == Some(now.day);
+                *at <= now && (t.priority > Priority::Normal || today)
+            })
             .collect();
         due.sort_by_key(|(t, at)| (std::cmp::Reverse(t.priority), *at));
         let due = due.into_iter().map(|(t, _)| t.id.clone()).collect();

@@ -213,9 +213,100 @@ fn a_day_or_an_hour_written_in_the_open_task_changes_only_that() {
     };
     assert_eq!(set("15h30"), Ok("2026-12-18T15:30".into()));
     assert_eq!(set("20/12"), Ok("2026-12-20T15:30".into()));
+    // For today, an hour gone is tomorrow's.
+    assert_eq!(set("hoje"), Ok("2026-12-16T15:30".into()));
+    assert_eq!(set("8h"), Ok("2026-12-17T08:00".into()));
     assert_eq!(set("toda segunda às 9h"), Ok("2026-12-21T09:00".into()));
     assert!(set("banana").is_err());
     assert_eq!(kit.task(&id).repeat, Some(Repeat::Weekly));
+}
+
+#[test]
+fn what_was_written_by_hand_is_never_cut_nor_lost() {
+    let long = "palavra ".repeat(900).trim().to_owned();
+    let steps: String = (0..40).map(|n| format!("  - [ ] passo {n}\n")).collect();
+    let others: String = (0..300).map(|n| format!("linha {n}\n")).collect();
+    let done: String = (0..60).map(|n| format!("- [x] velha {n}\n")).collect();
+    let text = format!(
+        "{others}- [ ] {long}\n  > {long}\n{steps}- [/] começada\n- [ ] 📅 2026-12-20\n- [ ] sem dia ⏰ 18:00 🔺\n{done}"
+    );
+    let mut tasks = Tasks::from_text(&text);
+    let ids: Vec<_> = tasks.tasks.iter().map(|t| t.id.clone()).collect();
+    tasks
+        .change(
+            Change::Add {
+                text: "outra".into(),
+            },
+            at(NOW),
+            10,
+            1,
+        )
+        .unwrap();
+    let again = Tasks::from_text(&tasks.to_text());
+    assert_eq!(again, tasks);
+    assert_eq!(again.other.len(), 300);
+    assert_eq!(again.tasks.len(), 65);
+    assert_eq!(
+        (&again.tasks[0].title, again.tasks[0].steps.len()),
+        (&long, 40)
+    );
+    assert_eq!(again.tasks[0].note, long);
+    assert_eq!(
+        (again.tasks[1].title.as_str(), again.tasks[1].done),
+        ("começada", None)
+    );
+    assert_eq!(again.tasks[2].title, "📅 2026-12-20");
+    assert_eq!(again.tasks[3].title, "sem dia ⏰ 18:00 🔺");
+    // A line written above moves no id.
+    let moved = Tasks::from_text(&format!("- [ ] nova\n{text}"));
+    assert_eq!(
+        moved.tasks[1..]
+            .iter()
+            .map(|t| t.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+}
+
+#[test]
+fn one_that_repeats_put_off_to_tomorrow_keeps_its_day_of_the_week() {
+    let mut kit = Kit::new();
+    let id = kit.add("toda quarta regar as plantas", NOW);
+    kit.go(Change::Tomorrow { id: id.clone() }, NOW).unwrap();
+    let task = kit.task(&id);
+    assert_eq!(task.day.unwrap().to_string(), "2026-12-16");
+    assert_eq!(task.on().unwrap().to_string(), "2026-12-17");
+}
+
+#[test]
+fn around_midnight_nothing_is_lost() {
+    let mut kit = Kit::new();
+    let later = |id: &str| Change::Later {
+        id: id.to_owned(),
+        minutes: 10,
+    };
+    // Put off past midnight, one of every day is told before its next time.
+    let id = kit.add("todo dia às 23h55 fechar o caixa, importante", NOW);
+    assert_eq!(kit.due("2026-12-16T23:55"), id);
+    kit.go(later(&id), "2026-12-16T23:55").unwrap();
+    assert_eq!(kit.due("2026-12-17T00:04"), "");
+    assert_eq!(kit.due("2026-12-17T00:05"), id);
+    let done = Change::Done {
+        id: id.clone(),
+        done: true,
+    };
+    kit.go(done, "2026-12-17T00:06").unwrap();
+    assert_eq!(kit.task(&id).day.unwrap().to_string(), "2026-12-18");
+    // Never answered: the next day it is for its own time again.
+    kit.go(later(&id), "2026-12-18T23:55").unwrap();
+    assert_eq!(kit.due("2026-12-20T12:00"), "");
+    assert_eq!(kit.due("2026-12-20T23:55"), id);
+    kit.go(Change::Delete { id }, NOW).unwrap();
+    // Told the day before, seen on its own.
+    let id = kit.add("reunião dia 18 às 0h05", NOW);
+    assert_eq!(kit.due("2026-12-17T23:55"), id);
+    assert_eq!(kit.due("2026-12-18T00:01"), id);
+    assert_eq!(kit.due("2026-12-19T00:01"), "");
 }
 
 #[test]
@@ -291,7 +382,7 @@ fn what_is_written_never_reads_as_something_else() {
 fn sizes_are_capped_and_the_old_done_ones_go() {
     let mut kit = Kit::new();
     let id = kit.add(&"a".repeat(9_000), NOW);
-    assert_eq!(kit.task(&id).title.chars().count(), MAX_TITLE);
+    assert_eq!(kit.task(&id).title.chars().count(), MAX_TEXT);
     for n in 0..60 {
         let id = kit.add(&format!("tarefa {n}"), NOW);
         let day = if n < 5 {
@@ -308,7 +399,8 @@ fn sizes_are_capped_and_the_old_done_ones_go() {
         .iter()
         .filter(|s| s.when == When::Done)
         .count();
-    assert!(done <= MAX_DONE, "{done}");
+    // The five older ones went; the others, all of one day, stay.
+    assert_eq!(done, 55);
     assert!(kit.go(Change::Add { text: "  ".into() }, NOW).is_err());
 }
 

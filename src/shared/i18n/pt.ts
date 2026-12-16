@@ -769,6 +769,7 @@ export const pt: Messages = {
   "tasks.count": (n) => many(n, "tarefa", "tarefas"),
   "tasks.reminder": "Lembrete",
   "tasks.open": "Abrir",
+  "tasks.fold": "Recolher: continua na linha da ilha",
   "tasks.putOffLabel": "Adiar:",
   "tasks.stays.normal": "Se você não responder, ele fica no Início.",
   "tasks.stays.important": "Fica aqui até você responder.",

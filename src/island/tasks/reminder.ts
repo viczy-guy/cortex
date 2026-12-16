@@ -58,9 +58,9 @@ export async function settleSeen(busy: boolean): Promise<boolean> {
   return gone.length > 0;
 }
 
-/** A click outside: they fold to their line, and the normal ones in sight were seen. */
+/** Folded, by its button or a click outside: the normal ones in sight were seen, one not seen yet comes next, and the others keep their line on the pill. */
 export function foldReminders(redraw: () => void): void {
-  for (const task of dueTasks()) folded.add(task.id);
+  for (const task of dueTasks()) if (task.priority !== "normal" || sight.has(task.id)) folded.add(task.id);
   for (const id of sight.keys()) void told(id).then(redraw);
 }
 
@@ -100,8 +100,8 @@ export function reminderLine(task: SeenTask): HTMLElement[] {
 /** What it says now: the same, nothing to draw again. */
 export const reminderKey = (task: SeenTask): string => `task ${task.id} ${task.title} ${task.priority} ${startWords(task, nowHere())}`;
 
-/** The card: its name, when it starts, and Open, Put off and Done; `more`, how many wait behind it. */
-export function reminderCard(task: SeenTask, more: number, actions: TaskActions, show: () => void): HTMLElement {
+/** The card: its name, when it starts, and Open, Put off and Done; `more`, how many wait behind it; `fold`, on the closed island. */
+export function reminderCard(task: SeenTask, more: number, actions: TaskActions, show: () => void, fold?: () => void): HTMLElement {
   const card = el("div", `card remind tone-${TONE[task.priority]}`);
   card.setAttribute("role", "group");
   card.setAttribute("aria-label", `${t("tasks.reminder")} · ${task.title}`);
@@ -109,6 +109,12 @@ export function reminderCard(task: SeenTask, more: number, actions: TaskActions,
   head.append(clock(task), el("span", "title", t("tasks.reminder")));
   if (task.priority !== "normal") head.append(el("span", "task-tag", t(`tasks.priority.${task.priority}`)));
   head.append(el("span", "meta", startWords(task, nowHere())));
+  if (fold) {
+    const away = button("task-x", "–", fold);
+    away.title = t("tasks.fold");
+    away.setAttribute("aria-label", t("tasks.fold"));
+    head.append(away);
+  }
   const put = el("div", "remind-later");
   put.append(el("span", undefined, t("tasks.putOffLabel")));
   for (const [minutes, label] of [[10, "10 min"], [60, "1 h"]] as const) {

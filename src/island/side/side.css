@@ -203,5 +203,7 @@
   font-size: var(--text-sm);
   box-shadow: var(--shadow-card);
 }
+/* From a reminder, under the pill. */
+.panel > .toast { position: static; max-width: none; justify-content: space-between; animation: none; }
 .toast > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast > .btn.btn-text { flex: none; color: var(--brand); font-weight: 600; }

@@ -94,7 +94,7 @@ import { type Need, needsOf, pullOf, waits } from "./needs/needs";
 import { type Line, peek, turn, turns, waitingBadge } from "./pill/pill";
 import { watchPress } from "./press";
 import { dueTasks, loadTasks, nowHere, type SeenTask, tasksFailed, tasksNow, tasksStale } from "./tasks/store";
-import { closeTask, openTask, setDone, type TaskActions, taskItems, taskRow } from "./tasks/tasks";
+import { closeTask, openTask, setDone, type TaskActions, taskItems, taskRow, tasksClosed } from "./tasks/tasks";
 import { foldReminders, inSight, reminderCard, reminderKey, reminderLine, reminderTones, reminderUp, ringReminder, setTaskPrefs, settleSeen, told } from "./tasks/reminder";
 import { TONE } from "./tasks/words";
 import { type Section, sectionEmpty, sidebar, sideDragging, type SideItem } from "./side/side";
@@ -231,8 +231,8 @@ let scrollToPull = false;
 let cameFrom: "notices" | "tasks" | null = null;
 /** When Home was last drawn since the island opened: what it showed is not new the next time. */
 let homeAt: number | null = null;
-/** Just marked done: Undo brings it back for a moment; `end`, once it cannot. */
-let undo: { say: string; back: (() => void) | undefined; end: () => void; timer: number } | null = null;
+/** Just marked done: Undo brings it back for a moment; `end`, once it cannot. `closed`: on the closed island, from a reminder's card. */
+let undo: { say: string; back: (() => void) | undefined; end: () => void; timer: number; closed: boolean } | null = null;
 const UNDO_MS = 4500;
 /** The sidebar's width, as its line left it. */
 let sideNow = SIDE_NORMAL;
@@ -275,7 +275,7 @@ const DRAG_POINTS = 6;
 type Mode = "folded" | "peek" | "card" | "open";
 function modeNow(): Mode {
   if (view !== null && (pinned || hovered)) return "open";
-  if (!nothingWaits() || savedNote()) return "card";
+  if (!nothingWaits() || savedNote() || undo?.closed) return "card";
   if (fanOpen()) return "folded";
   // An agent's card first; with nobody looking, it waits for them (#307).
   if (!away && snapshot.approvals.length === 0 && reminderUp()) return "card";
@@ -687,6 +687,7 @@ function toast(say: string, back?: () => void, gone: () => void = () => undefine
       end();
       render();
     }, UNDO_MS),
+    closed: view === null,
   };
   render();
 }
@@ -1029,14 +1030,15 @@ function reminderStrip(): HTMLElement[] {
 }
 
 /** The one up, or in Tasks the first one standing. */
-function reminderNow(task: SeenTask | null): HTMLElement[] {
-  return task ? [reminderCard(task, dueTasks().length - 1, taskActions, () => goToTask(task))] : [];
+function reminderNow(task: SeenTask | null, fold?: () => void): HTMLElement[] {
+  return task ? [reminderCard(task, dueTasks().length - 1, taskActions, () => goToTask(task), fold)] : [];
 }
 
-/** The reminders this draw shows: all of them as lines, only the first as a card or over a section. */
+/** The reminders this draw shows: all of them on Home, the first as a card or over another section. The pill's turns, or its number alone, do not count. */
 function remindersDrawn(mode: Mode): SeenTask[] {
-  if (mode === "card") return snapshot.approvals.length > 0 || savedNote() ? [] : [reminderUp() ?? []].flat();
-  return mode === "open" && view !== "notices" ? dueTasks().slice(0, 1) : dueTasks();
+  if (mode === "card") return snapshot.approvals.length > 0 || savedNote() || undo ? [] : [reminderUp() ?? []].flat();
+  if (mode !== "open") return [];
+  return view === "notices" ? dueTasks() : dueTasks().slice(0, 1);
 }
 
 /** Home: what is late and what is for today; a reminder standing is a line above already. */
@@ -1418,7 +1420,8 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   lit = new Set();
   prOpen = null;
   cameFrom = null;
-  undo?.end();
+  if (!undo?.closed) undo?.end();
+  tasksClosed();
   if (homeAt !== null) {
     sawDay(homeAt);
     homeAt = null;
@@ -1503,7 +1506,11 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
     top.append(say);
   }
   const cards = mode === "card" ? cardsInView() : [];
-  const grown = mode === "card" ? panel(cards.length > 0 ? cards : reminderNow(reminderUp()))
+  const grown = mode === "card" ? panel(cards.length > 0 ? cards : undo?.closed ? undoToast() : reminderNow(reminderUp(), () => {
+    foldReminders(render);
+    foldNow();
+    render();
+  }))
     // At the side the balloon stays under the pointer while it speaks.
     : mode === "peek" && !(side && phrase) ? peek(waiting.lines, newsNow(waiting), () => openOn("notices"), updatePills()) : null;
   if (grown) {

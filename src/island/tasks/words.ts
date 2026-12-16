@@ -32,7 +32,7 @@ export function metaWords(task: Task, now: string): string {
   return [
     task.day ? dayWords(task.day, now) : "",
     task.time ?? "",
-    task.later ? t("tasks.putOff", `${daysTo(task.later, now) === 0 ? "" : `${dayWords(task.later, now)} `}${task.later.slice(11)}`) : task.time && task.lead > 0 ? leadWords(task.lead) : "",
+    task.later ? t("tasks.putOff", [daysTo(task.later, now) === 0 ? "" : dayWords(task.later, now), task.time ? task.later.slice(11) : ""].filter(Boolean).join(" ")) : task.time && task.lead > 0 ? leadWords(task.lead) : "",
     task.repeat ? t(`tasks.repeat.${task.repeat}`) : "",
     task.steps.length > 0 ? t("tasks.stepsOf", steps, task.steps.length) : "",
     task.note ? t("tasks.hasNote") : "",

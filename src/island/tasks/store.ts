@@ -44,7 +44,17 @@ function ask(call: () => Promise<TasksView>): Promise<TasksView | null> {
 }
 
 export const loadTasks = (): Promise<TasksView | null> => ask(() => api.tasksView(nowHere()));
-export const changeTasks = (change: TaskChange): Promise<TasksView | null> => ask(() => api.tasksChange(change, nowHere()));
+/** One change; as a function, made once the ones before it are in. */
+export const changeTasks = (change: TaskChange | (() => TaskChange)): Promise<TasksView | null> =>
+  ask(async () => {
+    try {
+      return await api.tasksChange(typeof change === "function" ? change() : change, nowHere());
+    } catch (error) {
+      // The file may have changed under it: what is there now is what is shown.
+      await api.tasksView(nowHere()).then((now) => { view = now; }).catch(() => { /* The same failure. */ });
+      throw error;
+    }
+  });
 
 /** A reminder's moment came, or a day turned: what is shown is no longer so. */
 export const tasksStale = (): boolean => nowHere() >= view.next;

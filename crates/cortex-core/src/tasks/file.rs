@@ -5,10 +5,10 @@
 use super::{Link, Priority, Repeat, Step, Task, Tasks, MAX_TASKS};
 use crate::tasks::clock::At;
 use serde::{Deserialize, Serialize};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 const TITLE: &str = "# Tarefas";
 const META: &str = "%% ferlo ";
-const MAX_OTHER: usize = 200;
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -95,20 +95,20 @@ pub fn write(tasks: &Tasks) -> String {
     out
 }
 
-/// "- [ ] text" or "- [x] text".
+/// "- [ ] text" or "- [x] text"; "-" is called off, any other mark is still to do.
 fn checkbox(line: &str) -> Option<(bool, &str)> {
     let rest = line
         .strip_prefix("- [")
         .or_else(|| line.strip_prefix("* ["))?;
     let mark = rest.chars().next()?;
     let text = rest[mark.len_utf8()..].strip_prefix("] ")?;
-    Some((!mark.is_whitespace(), text.trim()))
+    Some((['x', 'X', '-'].contains(&mark), text.trim()))
 }
 
 /// The line's signs, from its end back, and the name they leave.
-fn title(text: &str, checked: bool) -> Task {
+fn title(all: &str, checked: bool) -> Task {
     let mut task = Task::default();
-    let mut text = text.trim_end();
+    let mut text = all.trim_end();
     let mut done = None;
     while let Some(at) = text.rfind(['⏰', '⏫', '🔺', '🔁', '📅', '✅']) {
         let (before, sign) = text.split_at(at);
@@ -140,6 +140,11 @@ fn title(text: &str, checked: bool) -> Task {
             break;
         }
         text = before.trim_end();
+    }
+    let no_day = task.day.is_none() && (task.time.is_some() || task.repeat.is_some());
+    if text.is_empty() || no_day {
+        // Signs alone, or an hour of no day: they stay in its name, as written.
+        (task, text) = (Task::default(), all.trim());
     }
     if checked {
         // Checked by hand, without its day: as if done when it was due.
@@ -181,17 +186,20 @@ pub fn read(text: &str) -> Tasks {
         {
             tasks.tasks.push(title(text, done));
             under = true;
-        } else if tasks.other.len() < MAX_OTHER && !(line.is_empty() && under) {
+        } else if !(line.is_empty() && under) {
             tasks.other.push(raw.trim_end().to_owned());
             under = false;
         }
     }
     let read = std::mem::take(&mut tasks.tasks);
-    for (n, task) in read.into_iter().enumerate() {
+    for task in read {
         if let Some(mut task) = task.checked() {
-            // Written by hand, or copied with its comment: an id of its own.
+            // Written by hand, or copied with its comment: an id of its own, the
+            // same at each reading though other lines come before it.
             if task.id.is_empty() || tasks.tasks.iter().any(|t| t.id == task.id) {
-                task.id = format!("h{n}");
+                let mut hash = DefaultHasher::new();
+                task.title.hash(&mut hash);
+                task.id = format!("h{:x}", hash.finish());
                 while tasks.tasks.iter().any(|t| t.id == task.id) {
                     task.id.push('x');
                 }

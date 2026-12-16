@@ -8,7 +8,7 @@ import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import { api, MEETING_LEADS, type Task, type TaskLink, type TaskWhen } from "../../shared/ipc";
 import { focusOnDraw, keepFocus } from "../history/history";
-import { dropField, fillField, textField } from "../notices/field";
+import { dropField, fieldText, fillField, textField } from "../notices/field";
 import { changeTasks, nowHere, plain, type SeenTask, taskOf, tasksFailed, tasksNow } from "./store";
 import { columns, FIRST_HOUR, hourAt, LAST_HOUR } from "./when";
 import { dayWords, leadWords, metaWords, TONE, weekday } from "./words";
@@ -54,26 +54,52 @@ let saving: number | undefined;
 const FIELDS = ["name", "note", "step", "when"] as const;
 const field = (id: string, name: (typeof FIELDS)[number]): string => `task ${name} ${id}`;
 
-/** Saves the open task with what is written in it; nothing to save, nothing goes. */
-async function save(changes: Partial<Task> = {}): Promise<void> {
+/** The last save, while it is on its way. */
+let flying: Promise<boolean> | null = null;
+
+/** Saves the open task with what is written in it, over what it is by then; `false` when it could not: what was written stays. */
+async function save(changes?: (task: Task) => Partial<Task>): Promise<boolean> {
   window.clearTimeout(saving);
-  const task = open === null ? undefined : taskOf(open);
-  const written = { ...typed, ...changes };
+  const id = open;
+  const task = id === null ? undefined : taskOf(id);
+  const words = typed;
   typed = {};
+  if (!task || (!changes && Object.keys(words).length === 0)) return flying ?? true;
   // A name wiped out stays what it was.
-  if (written.title !== undefined && !written.title.trim()) delete written.title;
-  if (!task || Object.keys(written).length === 0) return;
-  await changeTasks({ do: "edit", task: { ...plain(task), ...written } });
+  const { title, ...rest } = words;
+  const going: Promise<boolean> = changeTasks(() => {
+    const now = plain(taskOf(task.id) ?? task);
+    return { do: "edit", task: { ...now, ...rest, ...(title?.trim() ? { title } : {}), ...changes?.(now) } };
+  }).then((kept) => {
+    if (!kept && open === id) typed = { ...words, ...typed };
+    if (flying === going) flying = null;
+    return kept !== null;
+  });
+  flying = going;
+  return going;
 }
 
-/** The task at `id` open, or none. */
+/** The task at `id` open, or none; one not saved stays open, with why. */
 function turnTo(id: string | null, actions: TaskActions): void {
-  const before = open;
-  void save().then(actions.redraw);
-  if (before !== null) for (const name of FIELDS) dropField(field(before, name));
-  open = id;
-  more = false;
-  linking = false;
+  const turn = (): void => {
+    if (open !== null) for (const name of FIELDS) dropField(field(open, name));
+    open = id;
+    more = false;
+    linking = false;
+  };
+  if (!flying && Object.keys(typed).length === 0) turn();
+  else void save().then((kept) => {
+    // Gone meanwhile: nothing to keep it for.
+    if (kept || (open !== null && !taskOf(open))) turn();
+    actions.redraw();
+  });
+}
+
+/** The island closed: an hour picked in the agenda was for that look. */
+export function tasksClosed(): void {
+  slot = null;
+  dayAt = 0;
+  allDone = false;
 }
 
 /** Esc: the open task closes; `false` when none is. */
@@ -81,6 +107,7 @@ export function closeTask(actions: TaskActions): boolean {
   if (open === null) return false;
   focusOnDraw(`task ${open}`);
   turnTo(null, actions);
+  actions.redraw();
   return true;
 }
 
@@ -118,7 +145,10 @@ export async function toTomorrow(task: SeenTask, actions: TaskActions): Promise<
 }
 
 async function remove(task: SeenTask, actions: TaskActions): Promise<void> {
-  await save();
+  if (!(await save())) {
+    actions.redraw();
+    return;
+  }
   const before = plain(taskOf(task.id) ?? task);
   turnTo(null, actions);
   if (await changeTasks({ do: "delete", id: task.id })) actions.toast(t("tasks.deletedSay", task.title), restore(before, actions));
@@ -228,8 +258,9 @@ export function taskRow(task: SeenTask, actions: TaskActions, go?: () => void): 
   if (shown) {
     row.append(named(task, actions));
     const close = keepFocus(button("task-x", "×", () => {
-      turnTo(null, actions);
       focusOnDraw(`task ${task.id}`);
+      turnTo(null, actions);
+      actions.redraw();
     }), `task close ${task.id}`);
     close.title = t("tasks.close");
     close.setAttribute("aria-label", t("tasks.close"));
@@ -267,7 +298,7 @@ const chip = (link: TaskLink, actions: TaskActions, shown?: string): HTMLElement
 const written = (change: typeof typed, actions: TaskActions): void => {
   typed = { ...typed, ...change };
   window.clearTimeout(saving);
-  saving = window.setTimeout(() => void save().then(() => tasksFailed() && actions.redraw()), SAVE_MS);
+  saving = window.setTimeout(() => void save().then((kept) => !kept && actions.redraw()), SAVE_MS);
 };
 
 function named(task: SeenTask, actions: TaskActions): HTMLElement {
@@ -304,13 +335,13 @@ function sheet(task: SeenTask, actions: TaskActions, withName = false): HTMLElem
   if (note instanceof HTMLTextAreaElement) note.rows = Math.min(Math.max(note.value.split("\n").length + 1, 2), 8);
   if (withName) node.append(named(task, actions));
   node.append(note, el("div", "main-title", task.steps.length > 0 ? `${t("tasks.steps")} · ${task.steps.filter((s) => s.done).length}/${task.steps.length}` : t("tasks.steps")));
-  const change = (changes: Partial<Task>): void => void save(changes).then(actions.redraw);
+  const change = (changes: (now: Task) => Partial<Task>): void => void save(changes).then(actions.redraw);
   task.steps.forEach((step, i) => {
     const line = el("div", `task-step${step.done ? " task--done" : ""}`);
-    const off = button("task-x", "×", () => change({ steps: task.steps.filter((_, at) => at !== i) }));
+    const off = button("task-x", "×", () => change((now) => ({ steps: now.steps.filter((_, at) => at !== i) })));
     off.setAttribute("aria-label", t("tasks.stepOff", step.text));
     line.append(
-      circle("task-circle--small", step.done, t("tasks.check", step.text), () => change({ steps: task.steps.map((s, at) => (at === i ? { ...s, done: !s.done } : s)) }), `task step ${task.id} ${i}`),
+      circle("task-circle--small", step.done, t("tasks.check", step.text), () => change((now) => ({ steps: now.steps.map((s, at) => (at === i ? { ...s, done: !step.done } : s)) })), `task step ${task.id} ${i}`),
       el("span", undefined, step.text),
       off,
     );
@@ -326,7 +357,7 @@ function sheet(task: SeenTask, actions: TaskActions, withName = false): HTMLElem
       const text = step.value.trim();
       if (!text) return;
       fillField(field(task.id, "step"), "", 0);
-      change({ steps: [...(taskOf(task.id)?.steps ?? []), { text, done: false }] });
+      change((now) => ({ steps: [...now.steps, { text, done: false }] }));
     },
     onEscape: () => step.blur(),
   });
@@ -343,11 +374,11 @@ function sheet(task: SeenTask, actions: TaskActions, withName = false): HTMLElem
   return node;
 }
 
-function tied(task: SeenTask, actions: TaskActions, change: (changes: Partial<Task>) => void): HTMLElement {
+function tied(task: SeenTask, actions: TaskActions, change: (changes: (now: Task) => Partial<Task>) => void): HTMLElement {
   const node = el("div", "task-ties");
   for (const link of task.links) {
     const one = el("span", "task-tie");
-    const off = button("task-x", "×", () => change({ links: task.links.filter((l) => l !== link) }));
+    const off = button("task-x", "×", () => change((now) => ({ links: now.links.filter((l) => l.kind !== link.kind || l.to !== link.to) })));
     off.setAttribute("aria-label", t("tasks.tieOff", linkWords(link)));
     one.append(chip(link, actions), off);
     node.append(one);
@@ -366,7 +397,7 @@ function tied(task: SeenTask, actions: TaskActions, change: (changes: Partial<Ta
     for (const link of free) {
       menu.append(button("task-chip", linkWords(link), () => {
         linking = false;
-        change({ links: [...task.links, link] });
+        change((now) => ({ links: [...now.links, link] }));
       }));
     }
     if (free.length === 0) menu.append(el("p", "tab-none", t("tasks.tieNone")));
@@ -395,15 +426,15 @@ function pills<T extends string | number | null>(name: string, key: string, opti
 }
 
 /** The urgency and the warning, in sight; the day, the hour and the repeat on a click. */
-function timing(task: SeenTask, actions: TaskActions, change: (changes: Partial<Task>) => void): HTMLElement[] {
-  const urgency = choice(t("tasks.urgency"), "urgency", PRIORITIES.map((p) => [p, t(`tasks.priority.${p}`)] as const), task.priority, (priority) => change({ priority }));
+function timing(task: SeenTask, actions: TaskActions, change: (changes: (now: Task) => Partial<Task>) => void): HTMLElement[] {
+  const urgency = choice(t("tasks.urgency"), "urgency", PRIORITIES.map((p) => [p, t(`tasks.priority.${p}`)] as const), task.priority, (priority) => change(() => ({ priority })));
   urgency.append(el("small", undefined, t(`tasks.does.${task.priority}`)));
   const leads = [...new Set([...MEETING_LEADS, task.lead])].sort((a, b) => a - b);
   const items = [urgency];
-  if (task.time) items.push(choice(t("tasks.tell"), "lead", leads.map((lead) => [lead, leadWords(lead)] as const), task.lead, (lead) => change({ lead })));
+  if (task.time) items.push(choice(t("tasks.tell"), "lead", leads.map((lead) => [lead, leadWords(lead)] as const), task.lead, (lead) => change(() => ({ lead }))));
   if (!more) return items;
   const now = nowHere();
-  items.push(choice(t("tasks.day"), "day", tasksNow().agenda.map(({ day }, i) => [day, i < 2 ? dayWords(day, now) : weekday(day)] as const), task.day ?? undefined, (day) => change({ day })));
+  items.push(choice(t("tasks.day"), "day", tasksNow().agenda.map(({ day }, i) => [day, i < 2 ? dayWords(day, now) : weekday(day)] as const), task.day ?? undefined, (day) => change(() => ({ day }))));
   const other = el("div", "task-choice");
   const write = textField(field(task.id, "when"), {
     placeholder: t("tasks.otherPlace"),
@@ -414,7 +445,7 @@ function timing(task: SeenTask, actions: TaskActions, change: (changes: Partial<
     onSubmit: () => {
       const text = write.value.trim();
       if (!text) return;
-      void save().then(() => changeTasks({ do: "when", id: task.id, text })).then((view) => {
+      void save().then((kept) => (kept ? changeTasks({ do: "when", id: task.id, text }) : null)).then((view) => {
         if (view) fillField(field(task.id, "when"), "", 0);
         actions.redraw();
       });
@@ -423,7 +454,7 @@ function timing(task: SeenTask, actions: TaskActions, change: (changes: Partial<
   });
   other.append(el("span", undefined, t("tasks.other")), write);
   items.push(other);
-  items.push(choice(t("tasks.repeats"), "repeat", REPEATS.map((repeat) => [repeat, repeat ? t(`tasks.repeat.${repeat}`) : t("tasks.repeat.no")] as const), task.repeat, (repeat) => change({ repeat })));
+  items.push(choice(t("tasks.repeats"), "repeat", REPEATS.map((repeat) => [repeat, repeat ? t(`tasks.repeat.${repeat}`) : t("tasks.repeat.no")] as const), task.repeat, (repeat) => change(() => ({ repeat }))));
   return items;
 }
 
@@ -459,7 +490,8 @@ function agenda(actions: TaskActions): HTMLElement[] {
     const time = `${String(hour).padStart(2, "0")}:00`;
     const free = button(`task-hour${slot?.time === time && slot.day === planned.day ? " on" : ""}`, time, () => {
       slot = { day: planned.day, time };
-      fillField(NEW, "", 0);
+      // The keys go to the field, with what is in it.
+      fillField(NEW, fieldText(NEW), fieldText(NEW).length);
       actions.redraw();
     });
     free.dataset.add = t("tasks.addHere");

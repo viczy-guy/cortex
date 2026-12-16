@@ -52,6 +52,9 @@ const LINKS: [&str; 12] = [
     "de", "que", "da", "do", "das", "dos", "pra", "para", "to", "that", "about", "of",
 ];
 
+/// Written with no day around them, they are parts of something: "cano 3/4".
+const FRACTIONS: [&str; 5] = ["1/2", "1/3", "2/3", "1/4", "3/4"];
+
 /// Lower case, without the accents Portuguese has.
 fn fold(text: &str) -> String {
     text.chars()
@@ -130,7 +133,8 @@ fn short_weekday(key: &str) -> Option<i64> {
         .map(|i| i as i64)
 }
 
-fn month(key: &str) -> Option<u32> {
+/// In Portuguese, then in English: only these come before their day ("Dec 20"; "set 2 alarms" is no date).
+fn month(key: &str, english: bool) -> Option<u32> {
     const MONTHS: [[&str; 4]; 12] = [
         ["janeiro", "jan", "january", "jan"],
         ["fevereiro", "fev", "february", "feb"],
@@ -147,7 +151,7 @@ fn month(key: &str) -> Option<u32> {
     ];
     MONTHS
         .iter()
-        .position(|names| names.contains(&key))
+        .position(|names| names[if english { 2 } else { 0 }..].contains(&key))
         .map(|i| i as u32 + 1)
 }
 
@@ -199,8 +203,8 @@ impl Reader<'_> {
             if rest.is_empty() {
                 return Some((i64::from(n) * unit(self.key(i + 1))?, 2));
             }
-            if let Some(minutes) = rest.strip_prefix('h').and_then(|m| m.parse::<i64>().ok()) {
-                return Some((i64::from(n) * 60 + minutes, 1));
+            if let Some(minutes) = rest.strip_prefix('h').and_then(|m| m.parse::<u8>().ok()) {
+                return Some((i64::from(n) * 60 + i64::from(minutes), 1));
             }
             return Some((i64::from(n) * unit(rest)?, 1));
         }
@@ -310,6 +314,10 @@ impl Reader<'_> {
                 .find(|&d| d >= today)
         };
         let key = self.key(i);
+        if FRACTIONS.contains(&key) && !BEFORE_WHEN.contains(&self.before(i)) && !self.hour_after(i)
+        {
+            return None;
+        }
         if let Some((day, rest)) = key.split_once('/') {
             let (day, _) = number(day).filter(|(_, rest)| rest.is_empty())?;
             let (month, said) = rest
@@ -329,7 +337,7 @@ impl Reader<'_> {
             };
             return found.map(|d| (d, 1));
         }
-        if let Some(month) = month(key) {
+        if let Some(month) = month(key, true) {
             let (day, rest) = number(self.key(i + 1))?;
             return ["", "st", "nd", "rd", "th"]
                 .contains(&rest)
@@ -343,7 +351,7 @@ impl Reader<'_> {
             return None;
         }
         let of = i + 1 + usize::from(["de", "of"].contains(&self.key(i + 1)));
-        if let Some(month) = month(self.key(of)) {
+        if let Some(month) = month(self.key(of), false) {
             return coming(month, day).map(|d| (d, of + 1 - i));
         }
         if self.before(i) == "dia" || (ordinal && self.before(i) == "the") {
@@ -732,6 +740,16 @@ mod tests {
                 "reunião às 14 com o João, importante",
                 "Reunião com o João | 12-17 14:00 ! moved",
             ),
+            ("comprar adaptador 3/4", "Comprar adaptador 3/4 |"),
+            (
+                "pagar o aluguel em 1/2 às 9h",
+                "Pagar o aluguel | 02-01 09:00",
+            ),
+            ("teste 366/1/2026", "Teste 366/1/2026 |"),
+            (
+                "teste em 1h9223372036854775807",
+                "Teste em 1h9223372036854775807 |",
+            ),
             (
                 "me lembra amanhã 9h de aplicar o plan",
                 "Aplicar o plan | 12-17 09:00",
@@ -822,6 +840,10 @@ mod tests {
             (
                 "remind me to call the bank tomorrow at 2pm",
                 "Call the bank | 12-17 14:00",
+            ),
+            (
+                "set 2 environment variables",
+                "Set 2 environment variables |",
             ),
             (
                 "meeting with Ana at 4, important",

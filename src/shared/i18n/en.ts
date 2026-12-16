@@ -777,6 +777,7 @@ export const en = {
   "tasks.count": (n: number) => `${n} ${plural(n, "task")}`,
   "tasks.reminder": "Reminder",
   "tasks.open": "Open",
+  "tasks.fold": "Put away: it stays in the island's line",
   "tasks.putOffLabel": "Put off:",
   "tasks.stays.normal": "With no answer, it stays on Home.",
   "tasks.stays.important": "Stays here until you answer.",
