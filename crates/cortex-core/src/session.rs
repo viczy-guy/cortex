@@ -247,6 +247,7 @@ impl Session {
         if self.stopped && !self.helpers.iter().any(|h| h.id == of.id) {
             return Some(false);
         }
+        let before = self.state;
         match self.state {
             SessionState::Idle => {
                 self.state = SessionState::Working;
@@ -283,7 +284,9 @@ impl Session {
                 }
                 None
             }
-            EventKind::SubagentStart => Some(self.helper(of, true, now_ms).is_some()),
+            EventKind::SubagentStart => {
+                Some(self.helper(of, true, now_ms).is_some() || self.state != before)
+            }
             EventKind::PreToolUse => {
                 if let Some(h) = self.helper(of, false, now_ms) {
                     h.doing = Some(tool_label(ev));
@@ -316,8 +319,8 @@ impl Session {
                 }
                 Some(true)
             }
-            // Anything else of its own only bumps liveness.
-            _ => Some(false),
+            // Anything else of its own only bumps liveness, or wakes it.
+            _ => Some(self.state != before),
         }
     }
 
@@ -893,6 +896,16 @@ mod tests {
             assert_eq!(state_after(&extra), SessionState::WaitingInput, "{asks}");
         }
         assert_eq!(state_after(""), SessionState::WaitingInput);
+    }
+
+    #[test]
+    fn a_helper_that_wakes_its_conversation_is_news_whatever_its_event() {
+        let mut board = SessionBoard::new();
+        on(&mut board, 0, "SessionStart", None, "");
+        let compact = ev(r#"{"hook_event_name":"PostCompact","session_id":"s1","agent_id":"h1"}"#);
+        assert!(board.apply(&compact, 1));
+        assert_eq!(board.snapshot()[0].state, SessionState::Working);
+        assert!(!board.apply(&compact, 2));
     }
 
     #[test]
