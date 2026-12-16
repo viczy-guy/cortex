@@ -218,8 +218,8 @@ function seed(view: RequestsView | null, folders: string[]): void {
   state.efforts = { "claude-code": last.claude_effort, codex: last.codex_effort };
 }
 
-/** The box at the top of the Agents tab, drawn again on every redraw (the text field is kept): one line closed, all of it open. */
-export function askBox(view: RequestsView | null, sessionFolders: string[]): HTMLElement {
+/** The box at the top of the Agents tab, drawn again on every redraw (the text field is kept): one line closed, all of it open. `bots`, after the terminal: each leads to its own section. */
+export function askBox(view: RequestsView | null, sessionFolders: string[], bots: HTMLElement[]): HTMLElement {
   const folders = [...new Set([...(state.folder ? [state.folder] : []), ...(view?.folders ?? []), ...sessionFolders])];
   lastView = view;
   seed(view, folders);
@@ -248,7 +248,7 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   });
   box.append(head());
   // One field shows the row while you pick.
-  if (!oneField || state.rowShown) box.append(whoRow(view));
+  if (!oneField || state.rowShown) box.append(whoRow(view, bots));
   if (state.menu === "yours") box.append(yoursNotice());
   if (state.trust) {
     box.append(trustPrompt(state.trust));
@@ -411,13 +411,13 @@ function keepCaret(): void {
 }
 
 /** "With" the programs, each by name; your own agents on the right (a notice, for now). */
-function whoRow(view: RequestsView | null): HTMLElement {
+function whoRow(view: RequestsView | null, bots: HTMLElement[]): HTMLElement {
   const row = el("div", "ask-who");
   row.setAttribute("role", "group");
   row.setAttribute("aria-label", t("ask.fan"));
   row.append(el("span", "ask-with", t("ask.with")));
   for (const who of WHO) row.append(puck(who, view, () => pick(who), true));
-  row.append(el("span", "ask-sep"));
+  row.append(...bots, el("span", "ask-sep"));
   const yours = button(`ask-yours${state.menu === "yours" ? " on" : ""}`, `+ ${t("ask.yours")}`, () => {
     state.menu = state.menu === "yours" ? null : "yours";
     rerender();

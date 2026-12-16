@@ -80,7 +80,7 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
-import { foldJira, type JiraActions, jiraAsking, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
+import { foldJira, type JiraActions, jiraAsking, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraPuck, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
 import { closeHistory, historyDrawn, historyItems, historyOpen, keepFocus, staleHistory } from "./history/history";
 import { replyEscape } from "./history/reply";
 import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, showNow, staleAll, viewSwitch } from "./history/list";
@@ -2172,7 +2172,7 @@ function agentItems(count: number): HTMLElement[] {
 /** The box, with the folders the agents at work are in to pick from. */
 function box(): HTMLElement {
   const folders = [...new Set(snapshot.sessions.map((s) => s.cwd).filter((c): c is string => Boolean(c)))];
-  return askBox(requestsView(), folders);
+  return askBox(requestsView(), folders, [jiraPuck(goToJira)]);
 }
 
 /** Stop on a request: one waiting leaves the queue; one running ends. */

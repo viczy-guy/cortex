@@ -758,7 +758,9 @@ invalid question among them. Anything else is left to the terminal.
   so the list stays in sight. Open: "New conversation" and **Close**; **With**
   who answers, by name (Claude Code, the Codex, the terminal), in their
   colors, the one answering now with a ring of it; a CLI Ferlo did not find
-  is greyed with "install". What you write goes in one field in that color,
+  is greyed with "install". After the terminal, each bot of Ferlo (JiraBot)
+  by its face alone, its name with the pointer on it; a click leads to its
+  section, the keys where you ask. What you write goes in one field in that color,
   its icon at the start; under it **Folder ▾**, **Model ▾** and **Mode ▾**,
   each with what is picked, and the experimental reviewer's switch. Enter
   sends; **Close** or Esc closes it and keeps what you wrote (Esc elsewhere

@@ -119,6 +119,15 @@ function face(size: number, thinks = false): SVGElement {
   );
 }
 
+/** Its face among who answers in Agents' box: its name with the pointer on it, its section on a click. */
+export function jiraPuck(go: () => void): HTMLButtonElement {
+  const node = button("ask-puck ask-bot", "", go);
+  node.dataset.who = "jira";
+  node.append(face(20));
+  node.setAttribute("aria-label", t("tabs.jira"));
+  return node;
+}
+
 /** A change that waits, or an answer that came, as a line: the pill's, the peek's and Home's. */
 export function jiraLine(item: JiraItem): HTMLElement[] {
   const sign = el("span", "say-sign");

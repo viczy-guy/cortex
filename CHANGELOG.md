@@ -30,7 +30,8 @@ follows [Semantic Versioning](https://semver.org).
   Claude account. It reads freely. To comment, move, edit or create a card,
   it first shows you exactly what would go, on one card with No, Edit and
   Allow; until then nothing is changed. It deletes nothing. Copy any message,
-  and rewrite one of yours to ask again in its place (#309).
+  and rewrite one of yours to ask again in its place. Its face is beside the
+  Terminal in Agents, too (#309).
 - **The analysis of a pull request:** when someone asks for your review,
   Claude Code can read it first and say the risk, why, and what to look at,
   with file and line. Off until you turn it on (PRs offers it once, or
