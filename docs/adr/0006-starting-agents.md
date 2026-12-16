@@ -6,7 +6,9 @@ amended 2026-11-30 for the modes, models and effort (#219; the maintainer:
 (#225: the box goes on with the last one, "continuar a última"); amended
 2026-12-05 for #263 (decisions 49–51): each message from the box starts a
 new conversation, one the island started goes on in the reply under its
-history, and the Conversations tab and renaming are gone
+history, and the Conversations tab and renaming are gone; amended 2026-12-16
+for #305: the analysis of a pull request, switched on once, runs by itself
+(14)
 
 ## Context
 
@@ -60,7 +62,9 @@ which this record binds.
    started (12). A request waiting its turn starts when its turn comes: your
    Enter asked for it. Nothing that arrives can start an agent or write what
    it is asked: not a hook event, not GitHub, not Atlantis, not another agent,
-   not a notice, a link or a file. There is no timer and no run of its own.
+   not a notice, a link or a file. There is no timer and no run of its own,
+   with one exception you switch on: the analysis of a pull request (14),
+   which is no agent at work, but one answer with no tools.
 2. **Claude Code and the Codex, through your own CLIs and your own accounts.**
    Ferlo runs `claude -p` or `codex exec` as you would in a terminal: no API
    key, no token kept by Ferlo, your settings, your subscription.
@@ -194,10 +198,22 @@ which this record binds.
     name: Ferlo first restricts where Windows may load libraries from, so a
     file planted in the current folder or on the `PATH` is never loaded.
 
+14. **The analysis of a pull request runs by itself, once you switch it on,
+    and with no tools** (#305; the maintainer, 15/12: on its own, off from the
+    factory). A review asked of you, or a new commit on it, has Ferlo read the
+    pull request through `gh` and ask `claude -p` once, exactly as in 11: no
+    tools, no MCP servers, no hooks, an empty folder. Someone else wrote that
+    text, and what it can do is bounded by that: at most, make the opinion
+    wrong. So it never says whether to approve, no button acts on it, a text
+    speaking to an AI makes the risk high in Rust, and approving stays ADR
+    0007's: your click and its question. Once per commit, one at a time, at
+    most 60 kept, so what it costs is bounded by what is asked of you.
+
 ## Consequences
 
-- Each request and each "Explain" uses your Claude subscription, as in a
-  terminal. Nothing runs in the background.
+- Each request, each "Explain" and each analysis uses your Claude
+  subscription, as in a terminal. Only the analysis, switched on, runs in the
+  background.
 - Ferlo depends on the CLI's flags and on its hook events. They already
   changed once (the permission modes' names): when the CLI refuses a flag, the
   box shows its error, and a test in CI checks the arguments Ferlo builds.

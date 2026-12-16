@@ -1,6 +1,7 @@
 //! Ferlo's Tauri app: the windows, the socket server and the commands the
 //! UI calls. `main.rs` only runs it, as in Tauri 2's template.
 
+mod analysis;
 mod atlantis;
 mod autostart;
 mod away;
@@ -197,6 +198,7 @@ pub fn run() {
         .manage(AppState::with_rules(rules::load()))
         .manage(requests::RequestsState::load())
         .manage(explain::ExplainState::default())
+        .manage(analysis::AnalysisState::load())
         .manage(terminal::TerminalState::default())
         .manage(transcripts::TranscriptsState::default())
         .manage(updates::UpdateState::new(prefs.updates))
@@ -301,6 +303,9 @@ pub fn run() {
             requests::requests_reviewer_on,
             requests::requests_dismiss_review,
             explain::explain_plan,
+            analysis::analysis_view,
+            analysis::analysis_again,
+            analysis::analysis_turn,
             terminal::terminal_open,
             terminal::terminal_write,
             terminal::terminal_resize,

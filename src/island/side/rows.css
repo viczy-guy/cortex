@@ -28,6 +28,22 @@
 .agent-stop { padding: 2px 8px; font-size: var(--text-xs); }
 .pr-chip { padding: 0 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--chip-tone) 16%, transparent); color: var(--chip-tone); font: 600 var(--text-xs) / 18px var(--font); white-space: nowrap; }
 .pr-chip.tone-gray { --chip-tone: var(--text-dim); }
+.pr-chip.tone-green { --chip-tone: var(--tone-green); }
 .pr-chip.tone-blue { --chip-tone: var(--tone-blue); }
 .pr-chip.tone-amber { --chip-tone: var(--tone-amber); }
 .pr-chip.tone-red { --chip-tone: var(--tone-red); }
+
+/* What Claude says of a pull request (#305). */
+.ana { display: flex; flex-direction: column; gap: 6px; margin: 2px 12px 10px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 4%, transparent); font-size: var(--text-sm); }
+.rev-rows > .ana { margin: 0; }
+.ana p, .ana ul { margin: 0; overflow-wrap: anywhere; }
+.ana ul { padding-left: 16px; }
+.ana li { margin: 2px 0; }
+.ana code { color: var(--text-dim); font: var(--text-xs) var(--font-mono); }
+.ana .ana-why { color: var(--text-dim); }
+.ana .ana-ai { padding: 6px 9px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); font-weight: 600; }
+.ana-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
+.ana-foot { display: flex; align-items: center; gap: 8px; color: var(--text-faint); font-size: var(--text-xs); }
+.ana-foot > .btn:first-of-type { margin-left: auto; }
+.risk { flex: none; }
+.risk::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; }

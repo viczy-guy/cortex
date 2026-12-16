@@ -18,6 +18,8 @@ const MAX_INSTRUCTION = 300;
 interface Controls {
   root: HTMLElement;
   on: SwitchRow;
+  pulls: SwitchRow;
+  pullsModel: Picker<Reviewer["pulls_model"]>;
   name: HTMLInputElement;
   color: Picker<string>;
   looks: Map<ReviewLook, HTMLButtonElement>;
@@ -43,8 +45,8 @@ function save(change: Partial<Reviewer>): void {
   const next = { ...current, ...change };
   current = next;
   if (controls) show(controls, next);
-  // The switch has its own call: an older copy here never turns it back on.
-  const call = queue.then(() => ("on" in change ? api.requestsReviewerOn(next.on) : api.requestsSetReviewer(next)));
+  // The switches have their own calls: an older copy here never turns one back on.
+  const call = queue.then(() => ("on" in change ? api.requestsReviewerOn(next.on) : "pulls" in change ? api.analysisTurn(next.pulls === true) : api.requestsSetReviewer(next)));
   pendingSaves++;
   queue = call.catch(() => undefined).finally(() => { pendingSaves--; });
   const mine = ++saving;
@@ -84,6 +86,8 @@ export function reviewerSection(): HTMLElement {
   node.append(waiting, root);
 
   const on = switchRow(t("reviewer.switch"), t("reviewer.note"), (value) => save({ on: value }));
+  const pulls = switchRow(t("reviewer.pulls"), t("reviewer.pullsNote"), (value) => save({ pulls: value }));
+  const pullsModel = segmented(t("reviewer.pullsModel"), (["fast", "same"] as const).map((choice) => [choice, t(`reviewer.pullsModel.${choice}`)] as const), (choice) => save({ pulls_model: choice }));
 
   const name = el("input", "text-input");
   name.type = "text";
@@ -165,6 +169,8 @@ export function reviewerSection(): HTMLElement {
   const error = errorLine();
   root.append(
     on.root,
+    pulls.root,
+    row(t("reviewer.pullsModel"), "", pullsModel.el).root,
     row(t("reviewer.name"), "", name).root,
     row(t("reviewer.color"), "", color.el).root,
     looksLine,
@@ -174,7 +180,7 @@ export function reviewerSection(): HTMLElement {
     stackRow(el("div", "row-title", t("reviewer.can")), can),
     error,
   );
-  controls = { root, on, name, color, looks, strictness, model, instruction, count: field.count, error, waiting };
+  controls = { root, on, pulls, pullsModel, name, color, looks, strictness, model, instruction, count: field.count, error, waiting };
   return node;
 }
 
@@ -191,6 +197,8 @@ export function showReviewer(reviewer: Reviewer | null): void {
 function show(c: Controls, reviewer: Reviewer): void {
   c.root.style.setProperty("--chip", reviewer.color);
   c.on.control.set(reviewer.on);
+  c.pulls.control.set(reviewer.pulls === true);
+  c.pullsModel.set(reviewer.pulls_model);
   if (document.activeElement !== c.name) c.name.value = reviewer.name;
   c.color.set(reviewer.color);
   // The state in words too, for a screen reader: the class only colors it.

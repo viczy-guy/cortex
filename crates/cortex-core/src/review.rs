@@ -97,6 +97,7 @@ mod tests {
             updated_at: String::new(),
             plan: None,
             head: String::new(),
+            head_oid: String::new(),
             requested_at: None,
             requested_by: Some("ana".into()),
             node_id: "PR_kwDOA1b2c35Rja3q".into(),

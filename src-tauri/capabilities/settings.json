@@ -8,6 +8,7 @@
     "allow-requests-reviewer",
     "allow-requests-set-reviewer",
     "allow-requests-reviewer-on",
+    "allow-analysis-turn",
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",

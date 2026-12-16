@@ -13,6 +13,7 @@ import { keepFocus } from "../history/history";
 import type { Tone } from "../notch";
 import { approvers, type BoxActions, buttons, checkChips, facts, noticeBox } from "../notices/boxes";
 import type { ViewNotice } from "../notices/notices";
+import { analysisBox, analysisOffer, riskChip } from "./analysis";
 import { verdictButtons, verdictPanel } from "./approve";
 import { readyToMerge } from "./cares";
 import type { SummarizedAccount } from "./github";
@@ -43,6 +44,8 @@ interface Row {
   end: HTMLElement;
   /** Under the title, after the repository. */
   who?: string;
+  /** And after them: the risk Claude saw (#305). */
+  chip?: HTMLElement | null;
   /** Opened in place: what it shows, before what was said of it. */
   body: () => HTMLElement[];
   /** Its buttons, or the question one of them opened. */
@@ -63,6 +66,7 @@ function pullRow(row: Row, actions: PullActions): HTMLElement {
   const sub = el("span", "rev-sub");
   if (row.fresh) sub.append(el("span", "rev-new", t("reviews.newTag")));
   sub.append(el("span", "rev-where", row.who ? `${pull.repo} · ${row.who}` : pull.repo));
+  if (row.chip) sub.append(row.chip);
   head.append(el("span", "rev-num", `#${pull.number}`), el("span", "rev-title", pull.title), row.end, sub);
   const line = atlantisLine(pull.url, pull.plan, name, actions);
   group.append(head, ...(line ? [line, ...atlantisBelow(pull.url, pull.plan, name, actions)] : []), ...(row.after ?? []));
@@ -83,6 +87,7 @@ function ways(url: string, open: "box.open" | "box.seeError", actions: PullActio
 export function reviewRows(rows: ReviewRow[], more: number, actions: PullActions): HTMLElement {
   const list = el("div", "rev-rows");
   if (rows.length === 0) list.append(el("p", "tab-none", t("reviews.empty")));
+  else list.append(...analysisOffer());
   for (const { pull, fresh } of rows) {
     const login = actions.reviewer(pull.url);
     list.append(pullRow({
@@ -91,7 +96,8 @@ export function reviewRows(rows: ReviewRow[], more: number, actions: PullActions
       tone: fresh ? "gray" : "blue",
       end: el("span", "rev-age", waited(pull.requested_at)),
       who: pull.requested_by ?? pull.author ?? undefined,
-      body: () => facts(pull),
+      chip: actions.shown === pull.url ? null : riskChip(pull.url),
+      body: () => [...facts(pull), ...analysisBox(pull.url, actions.redraw)],
       foot: (top) => (login ? verdictPanel(pull, login) : null) ?? buttons(top, ...ways(pull.url, "box.open", actions), ...(login ? verdictButtons(pull, login) : [])),
     }, actions));
   }

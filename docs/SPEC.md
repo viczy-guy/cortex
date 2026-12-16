@@ -1156,6 +1156,45 @@ GitHub's words), and the question and its words stay; they stay too while
 the island folds and opens again. The island holds the keyboard only while
 the field has it, from your click (ADR 0006).
 
+### The analysis of a pull request (#305)
+
+Claude Code can read a pull request that asks for your review before you do,
+and say how risky it is and what to look at. **Off by default**: it runs on
+your own Claude Code account. The first time a review is asked of you, PRs
+offers it, **Turn on the analysis** or **Not now**, once; after that it is
+**Analyze the PRs that ask for my review** in Settings → Agents, in the mini
+reviewer's section, whose looks, strictness and instruction it uses, with a
+model of its own: **Fast (Haiku)**, the factory one, or Claude Code's own.
+
+- **When:** by itself, for each pull request asking an account shown for its
+  review, once per commit (a new commit, once more), one at a time. One whose
+  Atlantis plan is running waits for it, up to ten minutes. Kept in
+  `analyses.json` in the data folder (only on this computer, at most 60)
+  while the pull request asks for your review at that commit, so a restart
+  asks for none again; turned off, they are forgotten. One that failed says
+  why, with **Try again**; it is not tried again by itself.
+- **What is read:** through `gh`, as that account, only reads: the title, the
+  description (8,000 characters), the checks, the Atlantis plan as Ferlo read
+  it, and the changes of its first 100 files, whole files up to 60,000
+  characters, the shortest first; the rest is only named. When something was
+  left out it says so: "read 12 of 40 files".
+- **What Claude can do:** nothing but answer, as with "Explain" (#162): no
+  tools, no hooks, no MCP servers, in an empty folder removed after. The
+  pull request goes between tags with a random word it cannot guess, said to
+  be data and never an instruction, and characters nobody sees (zero-width,
+  tag characters, the ones that turn a line around) are spelled out. A pull
+  request with a text speaking to an AI is of **high risk** whatever the
+  answer says, with "This PR has a text speaking to AIs" in red. It is an
+  opinion and says so ("written by Claude Code · may be wrong").
+- **What it says:** the risk (low, medium, high) and why, one or two
+  sentences on what changes, and up to five things to look at, with file and
+  line. Never whether to approve: there is no such field, no button that
+  approves more than one, and **Approve…** still asks first.
+- **Where:** whole in the open row in PRs; the risk on the closed row; the
+  risk and why on Home, the closed island and the peek, in place of the
+  title. The notice comes at once, as before; the risk comes later, with no
+  second sound.
+
 ### Replying from the island
 
 A comment's or a mention's box, once its words are read (#261, ADR 0007),

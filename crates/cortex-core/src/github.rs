@@ -176,7 +176,7 @@ pub const QUERY: &str = r#"query {
   }
   reviews: search(query: "is:open is:pr review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
     issueCount
-    nodes { ... on PullRequest { id number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login } additions deletions changedFiles
+    nodes { ... on PullRequest { id number title url isDraft reviewDecision updatedAt headRefOid repository { nameWithOwner } author { login } additions deletions changedFiles
       timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 10) { nodes { ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } } } } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
@@ -226,6 +226,9 @@ pub struct PullRequest {
     /// Its branch: a failed run there is this pull request failing.
     #[serde(skip)]
     pub head: String,
+    /// On a review request: the commit it is at, so each is analysed once (#305).
+    #[serde(skip)]
+    pub head_oid: String,
     /// On a review request: when the user's review was asked for, as GitHub
     /// writes it (ISO 8601), for how long it waits; and who asked (#179).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -583,6 +586,13 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                 head: n["headRefName"]
                     .as_str()
                     .filter(|h| h.chars().count() <= 255)
+                    .unwrap_or_default()
+                    .into(),
+                head_oid: n["headRefOid"]
+                    .as_str()
+                    .filter(|o| {
+                        (40..=64).contains(&o.len()) && o.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
                     .unwrap_or_default()
                     .into(),
                 requested_at,

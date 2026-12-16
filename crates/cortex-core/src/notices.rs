@@ -1056,6 +1056,7 @@ pub(crate) mod tests {
             updated_at: String::new(),
             plan: None,
             head: format!("feat/{number}"),
+            head_oid: String::new(),
             requested_at: None,
             requested_by: None,
             node_id: String::new(),

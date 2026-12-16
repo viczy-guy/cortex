@@ -17,6 +17,8 @@ import {
   type DayEntry,
   type Gaze,
   GITHUB_EVENT,
+  ANALYSIS_EVENT,
+  type AnalysisView,
   GITHUB_PHOTOS_EVENT,
   type GithubNotice,
   githubShown,
@@ -64,6 +66,7 @@ import { keepReviews, setReviewHooks } from "./github/approve";
 import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./github/reply";
 import { photoKey, setPhotos } from "./github/faces";
 import { shownAccounts } from "./github/github";
+import { setAnalyses } from "./github/analysis";
 import { endedRows, ownRows, type PullActions, reviewRows } from "./github/pulls";
 import { agentIcon, agentKnown, agentTag, byUrgency, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading, stir } from "./mascot/lively";
@@ -2280,6 +2283,18 @@ async function start(): Promise<void> {
     keepReplies(repliesRead());
     if (!same) render();
   });
+  let analysesChanged = false;
+  await listen<AnalysisView[]>(ANALYSIS_EVENT, ({ payload }) => {
+    analysesChanged = true;
+    setAnalyses(payload);
+    // It comes later than the notice, in silence.
+    render();
+  });
+  void api.analysisView().then((view) => {
+    if (analysesChanged) return;
+    setAnalyses(view);
+    render();
+  }).catch(() => { /* The next one's event brings them all. */ });
   let photosChanged = false;
   await listen<Record<string, string>>(GITHUB_PHOTOS_EVENT, (event) => {
     photosChanged = true;

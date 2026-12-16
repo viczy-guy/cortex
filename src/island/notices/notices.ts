@@ -11,6 +11,7 @@ import type { GithubNotice, Plan, PullRequest, SessionView } from "../../shared/
 import { agentIcon, agentName, atlantisIcon, prIcon, sessionKey, type Tone } from "../notch";
 import { planSay } from "../atlantis/plans";
 import { face } from "../github/faces";
+import { riskLine } from "../github/analysis";
 import { listed, words } from "../github/reviews";
 
 export interface ViewNotice {
@@ -221,8 +222,10 @@ export function noticeLine(first: ViewNotice, pull: PullLookup, whole = false): 
   // A team's request names nobody who asks: the notice's own place names who opened it, whose photo leads.
   const where = found && (github?.kind !== "review" || asks) ? pullWhere(found) : first.detail;
   const who = facedBy(first, pull);
+  // The risk and why, once Claude read it (#305), says more than its title.
+  const risk = github?.kind === "review" ? riskLine(github.url) : "";
   // The approval's own words already hold the title.
-  const title = whole && github && (github.kind !== "approved" || github.by) ? github.title : "";
+  const title = risk ? risk : whole && github && (github.kind !== "approved" || github.by) ? github.title : "";
   return [who ? photo(who) : signs([first]), text(say, title ? `${where} · ${title}` : where)];
 }
 

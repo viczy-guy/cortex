@@ -480,7 +480,23 @@ export interface Reviewer {
   model: "same" | "fast";
   /** Up to 300 characters: changes what it comments on, never what it may do. */
   instruction: string;
+  /** It reads the pull requests that ask for your review (#305); `null`: not answered yet, so off. */
+  pulls: boolean | null;
+  pulls_model: "same" | "fast";
 }
+/** What Claude said of a pull request (#305): an opinion, and never whether to approve. */
+export interface Analysis {
+  risk: "low" | "medium" | "high";
+  why: string;
+  summary: string;
+  points: { file: string; line: number | null; text: string }[];
+  /** It has a text speaking to an AI: the risk is high. */
+  talks_to_ai: boolean;
+  /** How many of its files were read, of how many. */
+  read: number;
+  files: number;
+}
+export type AnalysisView = { url: string } & ({ state: "reading" } | { state: "done"; analysis: Analysis } | { state: "failed"; error: string });
 /** A model as the agent's own CLI lists it (#219): `id` "" is its default. */
 export interface ModelInfo {
   id: string;
@@ -537,6 +553,8 @@ export interface RequestsView {
   reviewer: Reviewer;
 }
 export const REQUESTS_EVENT = "cortex://requests";
+/** Where each analysis of a pull request is (#305). */
+export const ANALYSIS_EVENT = "analysis";
 export const REQUEST_REVIEW_EVENT = "cortex://request-review";
 export const REQUEST_DONE_EVENT = "cortex://request-done";
 export const REQUEST_UNANSWERED_EVENT = "cortex://request-unanswered";
@@ -701,6 +719,10 @@ export const api = {
   requestsSetReviewer: (reviewer: Reviewer) => invoke<Reviewer>("requests_set_reviewer", { reviewer }),
   requestsReviewerOn: (on: boolean) => invoke<Reviewer>("requests_reviewer_on", { on }),
   requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
+  analysisView: () => invoke<AnalysisView[]>("analysis_view"),
+  /** Only for one that failed: a commit is read once. */
+  analysisAgain: (url: string) => invoke<void>("analysis_again", { url }),
+  analysisTurn: (on: boolean) => invoke<Reviewer>("analysis_turn", { on }),
   /** "Explain" under a plan (#162), the run the card shows: refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
   explainPlan: (url: string, plannedAt: string) => invoke<Explanation>("explain_plan", { url, plannedAt }),
   /** The terminal (#86, ADR 0006, 13): your shell starts, or the agent going on with `resume` (#262; refused with `gone`, `no-folder` or `no-agent`); what it prints comes as bytes, its end as `{ exit }`. */

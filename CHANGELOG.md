@@ -17,6 +17,12 @@ follows [Semantic Versioning](https://semver.org).
   and × to mark it done, with Undo; then what happened today and yesterday,
   kept on this computer only: a title, a time and where it leads. With the
   keyboard, J and K walk the lines and E marks one done (#305).
+- **The analysis of a pull request:** when someone asks for your review,
+  Claude Code can read it first and say the risk, why, and what to look at,
+  with file and line. Off until you turn it on (PRs offers it once, or
+  Settings → Agents): it uses your Claude Code account, once per commit. It
+  has no tools, warns in red about a text trying to influence it, and never
+  says whether to approve: that stays your click (#266, #305).
 - **PRs open in place:** a click on a pull request's row shows its checks,
   what was said on it, Reply…, Approve… and Request changes…, without
   leaving the island (#305).

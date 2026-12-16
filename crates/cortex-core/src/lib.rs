@@ -4,6 +4,7 @@
 //! [`event::HookEvent`] values and plain timestamps, which keeps it fully
 //! unit-testable.
 
+pub mod analysis;
 pub mod approval;
 pub mod atlantis;
 pub mod autostart;

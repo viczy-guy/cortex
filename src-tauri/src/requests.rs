@@ -83,6 +83,8 @@ pub const CHAT_BUSY: &str = "chat-busy";
 pub const CODEX_MCP: &str = "codex-mcp";
 /// Ferlo is quitting: nothing new starts.
 pub const CLOSING: &str = "closing";
+/// What a run that analyses a pull request is kept by (`analysis.rs`).
+pub(crate) const ANALYSIS_KEY: &str = "analysis:";
 
 #[derive(Default)]
 pub struct RequestsState {
@@ -190,6 +192,8 @@ impl RequestsState {
     /// conversations, running or waiting their turn, the review of one that
     /// just ended (marked before its process starts) and "Explain". An update
     /// waits for none to be left, and is never started over a new one (#265).
+    /// Not an analysis of a pull request: nobody asked for it, and it runs
+    /// again by itself.
     pub fn live(&self) -> HashSet<String> {
         let inner = self.lock();
         let reviews = inner.saved.log.iter().filter(|r| {
@@ -202,9 +206,19 @@ impl RequestsState {
             .keys()
             .cloned()
             .chain(inner.queue.iter().map(|job| job.id.clone()))
-            .chain(inner.once.keys().cloned())
+            .chain(
+                inner
+                    .once
+                    .keys()
+                    .filter(|key| !key.starts_with(ANALYSIS_KEY))
+                    .cloned(),
+            )
             .chain(reviews.map(|r| r.id.clone()))
             .collect()
+    }
+
+    pub(crate) fn reviewer(&self) -> Reviewer {
+        self.lock().saved.reviewer.clone()
     }
 
     /// The agents' own ids of the conversations asked from the island (#262).
@@ -440,19 +454,25 @@ pub fn requests_start(
 /// The mini reviewer's settings (Settings → Agents, and its switch in the box).
 #[tauri::command(async)]
 pub fn requests_reviewer(state: State<'_, RequestsState>) -> Reviewer {
-    state.lock().saved.reviewer.clone()
+    state.reviewer()
 }
 
 /// Change the mini reviewer: kept as it may be (`Reviewer::clean`). Its
-/// switch is not one of what changes here (`requests_reviewer_on`): a copy
-/// of the settings older than your last click never turns it back on.
+/// switches are not among what changes here (`requests_reviewer_on`,
+/// `analysis_turn`): a copy of the settings older than your last click never
+/// turns one back on.
 #[tauri::command(async)]
 pub fn requests_set_reviewer(app: AppHandle, reviewer: Reviewer) -> Reviewer {
     let kept = {
         let state = app.state::<RequestsState>();
         let mut inner = state.lock();
-        let on = inner.saved.reviewer.on;
-        inner.saved.reviewer = Reviewer { on, ..reviewer }.clean();
+        let Reviewer { on, pulls, .. } = inner.saved.reviewer;
+        inner.saved.reviewer = Reviewer {
+            on,
+            pulls,
+            ..reviewer
+        }
+        .clean();
         persist(&inner.saved);
         inner.saved.reviewer.clone()
     };
@@ -463,14 +483,24 @@ pub fn requests_set_reviewer(app: AppHandle, reviewer: Reviewer) -> Reviewer {
 /// The mini reviewer's switch, in the box or in Settings.
 #[tauri::command(async)]
 pub fn requests_reviewer_on(app: AppHandle, on: bool) -> Reviewer {
+    set_reviewer(&app, |reviewer| reviewer.on = on)
+}
+
+/// Whether it reads the pull requests that ask for your review (#305):
+/// `analysis_turn` does the rest.
+pub(crate) fn set_pulls(app: &AppHandle, on: bool) -> Reviewer {
+    set_reviewer(app, |reviewer| reviewer.pulls = Some(on))
+}
+
+fn set_reviewer(app: &AppHandle, change: impl FnOnce(&mut Reviewer)) -> Reviewer {
     let kept = {
         let state = app.state::<RequestsState>();
         let mut inner = state.lock();
-        inner.saved.reviewer.on = on;
+        change(&mut inner.saved.reviewer);
         persist(&inner.saved);
         inner.saved.reviewer.clone()
     };
-    emit_view(&app);
+    emit_view(app);
     kept
 }
 

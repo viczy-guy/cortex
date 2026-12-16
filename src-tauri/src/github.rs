@@ -188,6 +188,26 @@ impl GithubState {
         })
     }
 
+    /// Every pull request asking for a review of the accounts Ferlo reads,
+    /// each once, with the account it asks first; and whether all of those
+    /// accounts answered the last time, so one missing is really gone (#305).
+    pub fn asked(&self) -> (Vec<(String, cortex_core::github::PullRequest)>, bool) {
+        let inner = self.lock();
+        let mut asked: Vec<(String, cortex_core::github::PullRequest)> = Vec::new();
+        if !inner.status.enabled {
+            return (asked, false);
+        }
+        let shown = || inner.status.accounts.iter().filter(|a| a.shown);
+        for account in shown().filter(|a| a.state == "ok") {
+            for pull in account.summary.iter().flat_map(|s| &s.review_requests) {
+                if !asked.iter().any(|(_, p)| p.url == pull.url) {
+                    asked.push((account.login.clone(), pull.clone()));
+                }
+            }
+        }
+        (asked, shown().all(|a| a.state == "ok"))
+    }
+
     /// Where a reply from the box with this notice (`key`) goes, as `login`,
     /// while Ferlo reads that account: only beside the comment the box
     /// showed (`url`) (#261).
@@ -1543,6 +1563,7 @@ pub async fn poller(app: AppHandle) {
             .flat_map(people)
             .collect();
         crate::photos::fetch_soon(&app, people);
+        crate::analysis::look(&app);
         // Woken every POLL_SECS to look whether anybody is (#157): somebody
         // coming back is seen within 5 s.
         let failing = state.lock().status.state == "error";
