@@ -161,7 +161,9 @@ fn quit(app: AppHandle) {
 }
 
 pub fn run() {
-    crash::watch();
+    let context = tauri::generate_context!();
+    // The app's version, which a local build sets over the crate's.
+    crash::watch(context.package_info().version.to_string());
     if server::already_served() {
         eprintln!("cortex: another copy is already running; this one quits");
         return;
@@ -441,7 +443,7 @@ pub fn run() {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Cortex")
         .run(|app, event| {
             // Requests asked from the island, and the terminal, end with

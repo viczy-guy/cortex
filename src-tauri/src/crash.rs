@@ -14,15 +14,14 @@ fn path() -> Result<PathBuf, String> {
 /// Before anything else runs. A panic ends the released app (`panic =
 /// "abort"`); what stops it from outside (a kill, WebKit, the system) leaves
 /// nothing here.
-pub fn watch() {
+pub fn watch(version: String) {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         before(info);
         let (Ok(path), Some(at)) = (path(), info.location()) else {
             return;
         };
-        let version = env!("CARGO_PKG_VERSION");
-        let crash = Crash::new(crate::state::now_ms(), version, at.file(), at.line());
+        let crash = Crash::new(crate::state::now_ms(), &version, at.file(), at.line());
         let _ = crate::files::write_private(&path, crash.to_json().as_bytes());
     }));
 }
