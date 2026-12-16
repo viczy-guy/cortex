@@ -64,9 +64,22 @@ const WANTS = new Map<string, "card.wantsRun" | "card.wantsEdit" | "card.wantsWr
 
 /**
  * A permission (#256): who asks for what, in words, and where; what runs;
- * the risks Rust found to be facts; one filled button, Allow, with Deny
- * beside it and Always far to the left, as it counts for good.
+ * the risks Rust found to be facts; one filled button, Allow once, with Deny
+ * beside it. Always counts for good: it is a click away, far to the left,
+ * and says exactly what it would allow.
  */
+let moreOpen: string | null = null;
+
+/** A card as a line: who wants what, and where. */
+export function cardLine(approval: PendingApproval): HTMLElement[] {
+  const wants = WANTS.get(approval.tool_name);
+  const asks = approval.questions.length > 0 ? t("island.asks") : wants ? t(wants) : t("card.wantsTool", approval.tool_name);
+  const folder = approval.folder?.split(/[\\/]/).filter(Boolean).at(-1);
+  const words = el("span", "say-text");
+  words.append(el("b", undefined, `${agentName(approval.session.agent)} ${asks}`), el("small", undefined, [folder, approval.detail].filter(Boolean).join(" · ")));
+  return [agentIcon(approval.session.agent), words];
+}
+
 export function approvalCard(approval: PendingApproval, mascot: Mascot, rerender: () => void): HTMLElement {
   const id = approval.request_id;
   const card = el("div", "card approval permission");
@@ -120,14 +133,23 @@ export function approvalCard(approval: PendingApproval, mascot: Mascot, rerender
   const actions = el("div", "actions");
   const rule = approval.always_rule;
   if (rule) {
-    const always = button("btn-neutral card-always", alwaysLabel(rule), settled(id, () =>
-      void api.respond(id, "always").then((holds) => {
-        // Only a rule written down: not for a card gone meanwhile, nor one the disk refused.
-        if (holds) ruleSaved(rule, rerender);
-      }),
-    ));
-    always.title = alwaysScope(rule);
-    actions.append(always);
+    const open = moreOpen === id;
+    if (open) {
+      const always = button("card-rule", "", settled(id, () =>
+        void api.respond(id, "always").then((holds) => {
+          // Only a rule written down: not for a card gone meanwhile, nor one the disk refused.
+          if (holds) ruleSaved(rule, rerender);
+        }),
+      ));
+      always.append(el("b", undefined, alwaysLabel(rule)), el("small", undefined, alwaysScope(rule)));
+      card.append(always);
+    }
+    const more = button("btn-neutral card-always", t("card.more"), () => {
+      moreOpen = open ? null : id;
+      rerender();
+    });
+    more.setAttribute("aria-expanded", String(open));
+    actions.append(more);
   }
   actions.append(button("btn-neutral card-deny", t("card.deny"), settled(id, () => void api.respond(id, "deny"))));
   actions.append(button("btn-allow", t("card.allow"), settled(id, () => void api.respond(id, "allow"))));
@@ -275,6 +297,7 @@ export function pruneSelections(liveRequestIds: Set<string>): void {
   for (const id of shownAt.keys()) {
     if (!liveRequestIds.has(id)) shownAt.delete(id);
   }
+  if (moreOpen && !liveRequestIds.has(moreOpen)) moreOpen = null;
 }
 
 export function questionCard(approval: PendingApproval, rerender: () => void): HTMLElement {

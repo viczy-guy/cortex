@@ -3,12 +3,14 @@
    specificity, so a new rule goes in its feature's file, not here. */
 @import "./base.css";
 @import "./mascot/mascot.css";
-@import "./bar.css";
+@import "./tags.css";
 @import "./cards/cards.css";
 @import "./notices/notices.css";
 @import "./notices/boxes.css";
 @import "./steps/steps.css";
-@import "./tabs/tabs.css";
+@import "./side/rows.css";
+@import "./pill/pill.css";
+@import "./side/side.css";
 @import "./updates/updates.css";
 @import "./atlantis/atlantis.css";
 @import "./box/box.css";

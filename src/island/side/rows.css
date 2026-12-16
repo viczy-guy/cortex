@@ -1,0 +1,31 @@
+/* A section with nothing in it: the mascot asleep, small and gray, and what comes there. */
+.tab-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 16px; text-align: center; }
+.tab-empty b { font-size: var(--text-md); }
+.tab-empty p { max-width: 320px; margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
+.tab-empty .m3d { color: var(--text-faint); }
+
+.tab-none { margin: 0; padding: 0 4px; color: var(--text-dim); font-size: var(--text-sm); }
+
+/* The rows of Agents and PRs (#255): the reviews' row, ringed in its color
+   when it asks for something. */
+/* With its helpers under it (#257), a conversation's row and their list are one card. */
+:is(.rev-row, .agent-group, .pr-group):is(.tone-green, .tone-blue, .tone-amber, .tone-red, .tone-atlantis) { box-shadow: var(--shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--row-tone) 45%, transparent); }
+:is(.rev-row, .agent-group, .pr-group).tone-green { --row-tone: var(--tone-green); }
+:is(.rev-row, .agent-group, .pr-group).tone-blue { --row-tone: var(--tone-blue); }
+:is(.rev-row, .agent-group, .pr-group).tone-amber { --row-tone: var(--tone-amber); }
+:is(.rev-row, .agent-group, .pr-group).tone-red { --row-tone: var(--tone-red); }
+:is(.rev-row, .agent-group, .pr-group).tone-atlantis { --row-tone: var(--tone-atlantis); }
+.agent-row { align-items: center; }
+.agent-row .tag { align-self: start; }
+.agent-doing { color: var(--text); }
+.agent-row:is(.tone-green, .tone-amber, .tone-red) .agent-doing { color: var(--row-tone); }
+.agent-trail { overflow: hidden; color: var(--text-faint); text-overflow: ellipsis; white-space: nowrap; }
+/* A message from the box with no conversation yet (#263): not a button itself, its Stop in place of the age. */
+.agent-pending { cursor: default; }
+.agent-pending:hover { background: var(--surface-raised); }
+.agent-stop { padding: 2px 8px; font-size: var(--text-xs); }
+.pr-chip { padding: 0 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--chip-tone) 16%, transparent); color: var(--chip-tone); font: 600 var(--text-xs) / 18px var(--font); white-space: nowrap; }
+.pr-chip.tone-gray { --chip-tone: var(--text-dim); }
+.pr-chip.tone-blue { --chip-tone: var(--tone-blue); }
+.pr-chip.tone-amber { --chip-tone: var(--tone-amber); }
+.pr-chip.tone-red { --chip-tone: var(--tone-red); }

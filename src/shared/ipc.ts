@@ -284,12 +284,12 @@ export interface IslandPrefs {
   box_layout: BoxLayout;
   /** The open island's size dragged by its grip (#221); `null` is as it comes. */
   size: [number, number] | null;
+  /** The open island's sidebar, in points. */
+  side: number;
   /** How the closed island shows an agent at work (#226). */
   working: WorkingLook;
   /** The mascot's size on the island (#254). */
   mascot_size: MascotSize;
-  /** The open island's tabs, in the order they are shown (#255). */
-  tabs: IslandTab[];
   /** Notices alike join until you look (#258). */
   join_notices: boolean;
   /** The notices' sounds (#259): the family, the volume (0 to 100), which notices ring and the quiet hours. */
@@ -316,12 +316,11 @@ export const NOTICE_SWITCH: Partial<Record<GithubNotice["kind"], NoticeSwitch>> 
   merged: "merged",
   merged_unapplied: "merged",
 };
-/** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
+/** The open island's sections What's new can point at, as `cortex_core::prefs::ISLAND_TABS`; "notices" is Home. */
 export type IslandTab = "notices" | "agents" | "prs" | "atlantis";
 /** Settings' pages, in the sidebar's order: each one a place to open Settings at (`SETTINGS_PLACES`). */
 export const SETTINGS_PAGES = ["overview", "agents", "skills", "island", "look", "notices", "github", "general", "about"] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
-/** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
 export const ISLAND_TABS: readonly IslandTab[] = ["notices", "agents", "prs", "atlantis"];
 /** What an agent has installed (#227), by name and what for: only shown. */
 export interface ExtensionItem {
@@ -595,6 +594,8 @@ export const api = {
   islandFit: (width: number, height: number) => invoke<void>("island_fit", { width, height }),
   /** The grip let go (#221); `null` puts the size as it comes back. */
   islandSetSize: (size: [number, number] | null) => invoke<void>("island_set_size", { size }),
+  /** The sidebar's line let go. */
+  islandSetSide: (width: number) => invoke<void>("island_set_side", { width }),
   /** Opened by a click, the island stays open until a click outside (#173). */
   islandPin: (pinned: boolean) => invoke<void>("island_pin", { pinned }),
   islandCutout: () => invoke<IslandCutout | null>("island_cutout"),
@@ -606,8 +607,6 @@ export const api = {
   lookSetBoxLayout: (layout: BoxLayout) => invoke<void>("look_set_box_layout", { layout }),
   lookSetWorking: (look: WorkingLook) => invoke<void>("look_set_working", { look }),
   islandSetMascotSize: (size: MascotSize) => invoke<void>("island_set_mascot_size", { size }),
-  /** Every tab, in its new order; the factory order puts them back (#255). */
-  islandSetTabs: (tabs: IslandTab[]) => invoke<void>("island_set_tabs", { tabs }),
   /** Settings → Skills and plugins (#227). */
   /** `ask`: ask Claude Code again if it has not answered (the page shown). */
   agentsExtensions: (ask: boolean) => invoke<ExtensionsView>("agents_extensions", { ask }),

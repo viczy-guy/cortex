@@ -147,6 +147,7 @@
   --line-dashed: rgba(255, 255, 255, 0.16);
   --line-hover: rgba(255, 255, 255, 0.3);
   --fill-hover: rgba(255, 255, 255, 0.08);
+  --fill-faint: rgba(255, 255, 255, 0.035);
   /* A shadow cast by a drawn figure. */
   --figure-shadow: rgba(0, 0, 0, 0.25);
 
@@ -369,7 +370,6 @@
   --btn-deny-fg: var(--red-300);
   --btn-neutral-bg: rgba(255, 255, 255, 0.07);
   --btn-neutral-fg: var(--text-dim);
-  --btn-pink-bg: rgba(249, 168, 212, 0.18);
 
   /* Geometry */
   --radius-bar: 19px;

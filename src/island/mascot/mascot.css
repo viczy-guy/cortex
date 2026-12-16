@@ -18,14 +18,11 @@
   0%, 100% { transform: translateY(0); }
   45% { transform: translateY(-3px); }
 }
-/* New review requests (#179): the pull request count hops, once. */
-.pr-count--hop { animation: hop 0.42s ease-in-out 2; }
 /* Agents at work (working.css) wiggle and shake with these. */
 @keyframes shake { 25% { transform: translateX(-1.6px); } 75% { transform: translateX(1.6px); } }
 @keyframes wiggle { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .bounce,
-  .pr-count--hop { animation: none; }
+  .bounce { animation: none; }
 }
 /* Nobody looking (#51): nothing of the mascot moves, even with the mouse left near. */
 .island--away .mascot * { animation: none !important; }
@@ -36,22 +33,6 @@
   border-radius: 50%;
   background: var(--tone);
   flex: none;
-}
-
-.pr-count {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.pr-failing {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--tone-red);
 }
 
 .pr-icon {

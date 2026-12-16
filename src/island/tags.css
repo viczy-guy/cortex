@@ -1,13 +1,4 @@
-/* ---- Unfolded: agent tags around the mascot ---------------------------- */
-
-.bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: var(--notch-height);
-  overflow: hidden;
-}
+/* ---- Beside the camera, and the agents' tags ---------------------------- */
 
 .island--cutout {
   min-width: min(460px, calc(var(--cutout-width) + 128px));
@@ -38,24 +29,6 @@
 .notch .cutout-left,
 .notch .cutout-right {
   justify-content: center;
-}
-
-.bar-center {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 4px;
-}
-
-.queue,
-.more {
-  color: var(--text);
-  background: var(--btn-neutral-bg);
-  border-radius: 6px;
-  padding: 1px 6px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  flex: none;
 }
 
 .tag {
@@ -113,15 +86,6 @@
 .agent-c3 { background: var(--agent-4); }
 .agent-c4 { background: var(--agent-5); }
 .agent-c5 { background: var(--agent-6); }
-
-.btn-pr {
-  background: none;
-  border: none;
-  padding: 2px 4px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-pr:hover { background: var(--btn-neutral-bg); }
 
 /* Session states, in the cards below. Working is gray, as on the island:
    blue means a review was requested (#131). */

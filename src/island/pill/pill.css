@@ -1,0 +1,101 @@
+/* ---- The closed island: what waits for you in turns, and the peek ------- */
+
+/* The pill and, under it, what it grew: the peek, or a card. Hung from the
+   bottom, it grows upwards, so the pill stays under the pointer. */
+.closed { display: flex; flex-direction: column; }
+.island[data-position^="bottom"] .closed { flex-direction: column-reverse; }
+.closed--grown { width: 436px; }
+.closed > :is(.peek, .panel) { padding: 4px 0 10px; }
+.island[data-position^="bottom"] .closed > :is(.peek, .panel) { padding: 10px 0 4px; }
+.closed > .panel { max-height: 440px; }
+
+/* The one number: how many things wait, in the most urgent one's color. */
+.badge {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--badge);
+  color: var(--accent-ink);
+  font: 700 var(--text-xs) / 18px var(--font);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.badge.tone-green { --badge: var(--tone-green); }
+.badge.tone-atlantis { --badge: var(--tone-atlantis); }
+.badge.tone-blue { --badge: var(--tone-blue); }
+.badge.tone-amber { --badge: var(--tone-amber); }
+.badge.tone-red { --badge: var(--tone-red); }
+/* How many a section holds, none of them waiting for you. */
+.badge.tone-gray { min-width: 0; padding: 0; background: none; color: var(--text-faint); font-weight: 600; }
+
+.notch > .badge { margin-left: auto; }
+.calm { color: var(--text-dim); font-size: var(--text-md); white-space: nowrap; }
+
+/* One line at a time, all in one cell: the widest gives the pill its width. */
+.turns { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.turns-lines { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 320px; }
+.turns-line {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  visibility: hidden;
+  opacity: 0;
+  translate: 0 4px;
+}
+.turns-line.on {
+  visibility: visible;
+  opacity: 1;
+  translate: none;
+  transition: opacity var(--base) var(--ease), translate var(--base) var(--ease);
+}
+.turns-dots { display: inline-flex; flex: none; gap: 3px; }
+.turns-dots > i { width: 5px; height: 5px; border-radius: 50%; background: var(--line-hover); }
+.turns-dots > i.on { background: var(--text); }
+
+.peek { display: flex; flex-direction: column; gap: 6px; }
+.peek-row,
+.peek-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fill-faint);
+  color: var(--text);
+  font: var(--text-sm) var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.peek-row:is(.tone-amber, .tone-red, .tone-blue) { box-shadow: inset 3px 0 0 var(--row-tone); }
+.peek-row.tone-amber { --row-tone: var(--tone-amber); }
+.peek-row.tone-red { --row-tone: var(--tone-red); }
+.peek-row.tone-blue { --row-tone: var(--tone-blue); }
+:is(.peek-row, .peek-all):hover { background: var(--fill-hover); }
+:is(.peek-row, .peek-all):focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.peek-end { flex: none; margin-left: auto; color: var(--text-faint); }
+.peek-foot { display: flex; align-items: center; gap: 8px; }
+.peek-all { background: none; color: var(--text-dim); }
+.peek-all .peek-end { color: var(--text-dim); font-weight: 600; }
+.peek-none { margin: 0; padding: 6px 10px; color: var(--text-dim); font-size: var(--text-sm); }
+
+/* Standing at a side, what it grew comes out of the pill's middle. */
+.side-grown {
+  box-sizing: border-box;
+  width: 410px;
+  padding: 10px;
+  background: var(--notch);
+  border-radius: var(--radius-card);
+}
+.side-grown > .panel { max-height: 440px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .turns-line { translate: none; }
+  .turns-line.on { transition: none; }
+}

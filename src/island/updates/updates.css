@@ -1,9 +1,5 @@
-/* ---- A ready update (#265): the pill at the end of the tabs' row, and the
+/* ---- A ready update (#265): the pill on Home and in the peek, and the
    question before updating over the island's conversations */
-
-/* The tabs and, after them, the pill. */
-.tabs-row { display: flex; align-items: center; gap: 8px; }
-.tabs-row > .tabs { flex: 1 1 auto; min-width: 0; }
 
 .btn.upd-pill,
 .upd-pill {

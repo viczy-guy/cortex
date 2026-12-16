@@ -4,7 +4,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: calc(330px + var(--grow-h, 0px));
   overflow-y: auto;
 }
 
@@ -256,38 +255,21 @@
   color: var(--brand);
 }
 
-/* ---- Settings button --------------------------------------------------- */
-
-.btn-icon {
-  margin-left: auto;
-  flex: none;
-  padding: 2px 4px;
-  border: none;
-  background: transparent;
-  color: var(--text-faint);
-  font-size: var(--text-lg);
-  font-weight: 400;
-  line-height: 1;
-}
-
-.btn-icon:hover { color: var(--text-dim); }
-
 .github-more { color: var(--text-faint); font-size: var(--text-xs); }
 
-.cutout-row .bar-center {
-  flex: none;
-  gap: 4px;
-  padding: 0;
+/* Always, out of its "⋯": what it would allow, and where, in whole. */
+.btn.card-rule {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--surface-border);
+  border-radius: 10px;
+  background: var(--fill-faint);
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
 }
-
-/* A glyph and a dot do not shrink as initials did: the tag keeps its size. */
-.cutout-row .tag {
-  gap: 4px;
-  padding-inline: 4px;
-  flex: none;
-}
-
-.cutout-row .tag-dot { flex: none; }
-.cutout-row .more { padding-inline: 4px; }
-.cutout-row .btn-pr { padding-inline: 1px; }
-.cutout-row .btn-icon { padding-inline: 2px; }
+.btn.card-rule:hover { background: var(--fill-hover); }
+.card-rule > small { color: var(--text-dim); font-size: var(--text-xs); }
