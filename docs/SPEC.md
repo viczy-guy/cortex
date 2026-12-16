@@ -1193,7 +1193,10 @@ model of its own: **Fast (Haiku)**, the factory one, or Claude Code's own.
   Atlantis plan is running waits for it, up to ten minutes. Kept in
   `analyses.json` in the data folder (only on this computer, at most 60)
   while the pull request asks for your review at that commit, so a restart
-  asks for none again; turned off, they are forgotten. One that failed says
+  asks for none again; an account that does not answer for a moment keeps
+  its own; turned off, or with their account hidden, they are forgotten, and
+  one not yet handed to Claude is not. A newer commit takes the old one's
+  off the island at once. One that failed says
   why, with **Try again**; it is not tried again by itself.
 - **What is read:** through `gh`, as that account, only reads: the title, the
   description (8,000 characters), the checks, the Atlantis plan as Ferlo read
@@ -1206,8 +1209,11 @@ model of its own: **Fast (Haiku)**, the factory one, or Claude Code's own.
   be data and never an instruction, and characters nobody sees (zero-width,
   tag characters, the ones that turn a line around) are spelled out. A pull
   request with a text speaking to an AI is of **high risk** whatever the
-  answer says, with "This PR has a text speaking to AIs" in red. It is an
-  opinion and says so ("written by Claude Code · may be wrong").
+  answer says, with "This PR has a text speaking to AIs" in red: when Claude
+  says so, or when Ferlo itself finds a plain sign of it ("ignore the
+  previous instructions", hidden words) anywhere in what it read. No list
+  covers every wording: a text that fools both only makes the opinion wrong,
+  and it says it may be ("written by Claude Code · may be wrong").
 - **What it says:** the risk (low, medium, high) and why, one or two
   sentences on what changes, and up to five things to look at, with file and
   line. Never whether to approve: there is no such field, no button that

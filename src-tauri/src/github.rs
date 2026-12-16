@@ -117,6 +117,14 @@ pub struct GithubState {
     answered_ms: AtomicU64,
 }
 
+/// What asks for your review ([`GithubState::asked`]).
+#[derive(Default)]
+pub struct Asked {
+    pub pulls: Vec<(String, cortex_core::github::PullRequest)>,
+    /// The accounts shown that did not answer.
+    pub silent: Vec<String>,
+}
+
 impl GithubState {
     pub fn new(prefs: Prefs) -> Self {
         Self {
@@ -189,23 +197,27 @@ impl GithubState {
     }
 
     /// Every pull request asking for a review of the accounts Ferlo reads,
-    /// each once, with the account it asks first; and whether all of those
-    /// accounts answered the last time, so one missing is really gone (#305).
-    pub fn asked(&self) -> (Vec<(String, cortex_core::github::PullRequest)>, bool) {
+    /// each once, with the account it asks first; and the ones that did not
+    /// answer the last time: what is missing of theirs may still be there
+    /// (#305). `None` while no account is known.
+    pub fn asked(&self) -> Option<Asked> {
         let inner = self.lock();
-        let mut asked: Vec<(String, cortex_core::github::PullRequest)> = Vec::new();
-        if !inner.status.enabled {
-            return (asked, false);
+        if !inner.status.enabled || inner.status.accounts.is_empty() {
+            return None;
         }
-        let shown = || inner.status.accounts.iter().filter(|a| a.shown);
-        for account in shown().filter(|a| a.state == "ok") {
+        let mut asked = Asked::default();
+        for account in inner.status.accounts.iter().filter(|a| a.shown) {
+            if account.state != "ok" {
+                asked.silent.push(account.login.clone());
+                continue;
+            }
             for pull in account.summary.iter().flat_map(|s| &s.review_requests) {
-                if !asked.iter().any(|(_, p)| p.url == pull.url) {
-                    asked.push((account.login.clone(), pull.clone()));
+                if !asked.pulls.iter().any(|(_, p)| p.url == pull.url) {
+                    asked.pulls.push((account.login.clone(), pull.clone()));
                 }
             }
         }
-        (asked, shown().all(|a| a.state == "ok"))
+        Some(asked)
     }
 
     /// Where a reply from the box with this notice (`key`) goes, as `login`,

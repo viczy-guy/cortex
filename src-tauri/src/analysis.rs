@@ -15,7 +15,7 @@ use cortex_core::github::PullRequest;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::github::{self, GhError, GithubState};
+use crate::github::{self, Asked, GhError, GithubState};
 use crate::requests::{self, RequestsState};
 
 const EVENT: &str = "analysis";
@@ -34,12 +34,19 @@ pub struct AnalysisState {
 #[derive(Default)]
 struct Inner {
     kept: Vec<Kept>,
-    /// By address and commit: not asked again by itself, only on a click.
-    failed: Vec<(String, String, String)>,
+    /// Not asked again by itself, only on a click.
+    failed: Vec<Failed>,
     /// One at a time.
     running: Option<String>,
-    /// Waiting for its plan, since when.
-    planning: Vec<(String, Instant)>,
+    /// Waiting for its plan, by address and commit, since when.
+    planning: Vec<(String, String, Instant)>,
+}
+
+struct Failed {
+    login: String,
+    url: String,
+    head: String,
+    error: String,
 }
 
 /// Where each one is, for the island: no line, waiting for its turn.
@@ -80,26 +87,28 @@ impl AnalysisState {
             url: k.url.clone(),
             analysis: k.analysis.clone(),
         });
-        let failed = inner.failed.iter().map(|(url, _, error)| View::Failed {
-            url: url.clone(),
-            error: error.clone(),
+        let failed = inner.failed.iter().map(|f| View::Failed {
+            url: f.url.clone(),
+            error: f.error.clone(),
         });
         reading.chain(done).chain(failed).collect()
     }
 }
 
 impl Inner {
-    /// Forgets what no longer asks for your review, and every older commit.
-    /// Whether anything went.
-    fn keep_only(&mut self, asked: &[(String, PullRequest)]) -> bool {
+    /// Forgets what no longer asks for your review, and every older commit;
+    /// an account that did not answer now keeps its own. Whether anything went.
+    fn keep_only(&mut self, asked: &Asked) -> bool {
         let before = self.kept.len() + self.failed.len();
-        let still = |url: &str, head: &str| {
-            asked
-                .iter()
-                .any(|(_, p)| p.url == url && p.head_oid == head)
+        let still = |login: &String, url: &str, head: &str| {
+            asked.silent.contains(login)
+                || asked
+                    .pulls
+                    .iter()
+                    .any(|(_, p)| p.url == url && p.head_oid == head)
         };
-        self.kept.retain(|k| still(&k.url, &k.head));
-        self.failed.retain(|(url, head, _)| still(url, head));
+        self.kept.retain(|k| still(&k.login, &k.url, &k.head));
+        self.failed.retain(|f| still(&f.login, &f.url, &f.head));
         before != self.kept.len() + self.failed.len()
     }
 
@@ -109,8 +118,11 @@ impl Inner {
         asked: &[(String, PullRequest)],
         now: Instant,
     ) -> Option<(String, PullRequest)> {
-        self.planning
-            .retain(|(url, _)| asked.iter().any(|(_, p)| p.url == *url));
+        self.planning.retain(|(url, head, _)| {
+            asked
+                .iter()
+                .any(|(_, p)| p.url == *url && p.head_oid == *head)
+        });
         if self.running.is_some() || self.kept.len() >= MAX_KEPT {
             return None;
         }
@@ -122,7 +134,7 @@ impl Inner {
                 || self
                     .failed
                     .iter()
-                    .any(|(url, head, _)| *url == pull.url && *head == pull.head_oid);
+                    .any(|f| f.url == pull.url && f.head == pull.head_oid);
             if known || pull.head_oid.is_empty() {
                 continue;
             }
@@ -131,10 +143,12 @@ impl Inner {
                 .as_ref()
                 .is_some_and(|p| p.stage == Stage::Planning)
             {
-                let since = match self.planning.iter().find(|(url, _)| *url == pull.url) {
-                    Some((_, since)) => *since,
+                // Per commit: a new one's plan gets its own ten minutes.
+                let since = match self.planning.iter().find(|(url, ..)| *url == pull.url) {
+                    Some((.., since)) => *since,
                     None => {
-                        self.planning.push((pull.url.clone(), now));
+                        self.planning
+                            .push((pull.url.clone(), pull.head_oid.clone(), now));
                         now
                     }
                 };
@@ -179,36 +193,42 @@ pub fn look(app: &AppHandle) {
     if app.state::<RequestsState>().reviewer().pulls != Some(true) {
         return;
     }
-    let (asked, whole) = app.state::<GithubState>().asked();
+    let Some(asked) = app.state::<GithubState>().asked() else {
+        return;
+    };
     let state = app.state::<AnalysisState>();
-    let next = {
+    let (went, next) = {
         let mut inner = state.lock();
-        // An account that did not answer now keeps its own.
-        if whole && inner.keep_only(&asked) {
+        let went = inner.keep_only(&asked);
+        if went {
             persist(&inner.kept);
         }
-        let next = inner.next(&asked, Instant::now());
+        let next = inner.next(&asked.pulls, Instant::now());
         if let Some((_, pull)) = &next {
             inner.running = Some(pull.url.clone());
         }
-        next
+        (went, next)
     };
+    // What went goes from the island at once: it was about another commit.
+    if went || next.is_some() {
+        emit(app);
+    }
     let Some((login, pull)) = next else { return };
-    emit(app);
     let app = app.clone();
     std::thread::spawn(move || {
         let read = analyse(&app, &login, &pull);
+        let wanted = wanted(&app, &login, &pull);
         let again = {
             let state = app.state::<AnalysisState>();
-            let on = app.state::<RequestsState>().reviewer().pulls == Some(true);
             let mut inner = state.lock();
             inner.running = None;
             inner.kept.retain(|k| k.url != pull.url);
             match read {
-                // Turned off meanwhile: nothing of it stays.
-                _ if !on => false,
+                // Turned off, hidden or at a newer commit meanwhile: nothing of it stays.
+                _ if !wanted => true,
                 Ok(analysis) => {
                     inner.kept.push(Kept {
+                        login,
                         url: pull.url.clone(),
                         head: pull.head_oid.clone(),
                         analysis,
@@ -220,9 +240,12 @@ pub fn look(app: &AppHandle) {
                 // next answer from GitHub looks again.
                 Err(error) if error == requests::CLOSING || error == MOVED => false,
                 Err(error) => {
-                    inner
-                        .failed
-                        .push((pull.url.clone(), pull.head_oid.clone(), error));
+                    inner.failed.push(Failed {
+                        login,
+                        url: pull.url.clone(),
+                        head: pull.head_oid.clone(),
+                        error,
+                    });
                     true
                 }
             }
@@ -234,13 +257,30 @@ pub fn look(app: &AppHandle) {
     });
 }
 
-/// It got new commits since Ferlo last looked.
+/// It got new commits since Ferlo last looked, or is not to be read anymore.
 const MOVED: &str = "moved";
+
+/// Whether this commit is still one to read: the analysis on, its account
+/// shown, your review still asked. One whose account does not answer now is.
+fn wanted(app: &AppHandle, login: &str, pull: &PullRequest) -> bool {
+    app.state::<RequestsState>().reviewer().pulls == Some(true)
+        && app.state::<GithubState>().asked().is_none_or(|asked| {
+            asked.silent.iter().any(|l| l == login)
+                || asked
+                    .pulls
+                    .iter()
+                    .any(|(_, p)| p.url == pull.url && p.head_oid == pull.head_oid)
+        })
+}
 
 fn analyse(app: &AppHandle, login: &str, pull: &PullRequest) -> Result<Analysis, String> {
     let claude = requests::claude_path(app).ok_or(requests::MISSING_AGENT)?;
     let gh = github::find_gh().ok_or("GitHub CLI not found")?;
     let told = read(&gh, login, pull)?;
+    // Turned off, or its account hidden, while GitHub answered: Claude gets nothing.
+    if !wanted(app, login, pull) {
+        return Err(MOVED.into());
+    }
     let reviewer = app.state::<RequestsState>().reviewer();
     let portuguese = crate::language::current(&crate::prefs::load()) == "pt";
     let nonce = format!("{:032x}", requests::random_u128());
@@ -278,11 +318,13 @@ fn read(gh: &Path, login: &str, pull: &PullRequest) -> Result<Told, String> {
         .map_err(|GhError(e)| e)
     };
     let odd = "unexpected response from gh";
+    // Its files first: GitHub gives the latest commit's, so the one it is at
+    // after them is the one they are of.
+    let files = get(&format!("{path}/files?per_page=100"), core::FILES_JQ)?;
     let (head, body) = core::read_pull(&get(&path, core::PULL_JQ)?).ok_or(odd)?;
     if head != pull.head_oid {
         return Err(MOVED.into());
     }
-    let files = get(&format!("{path}/files?per_page=100"), core::FILES_JQ)?;
     Ok(core::told(
         pull,
         &body,
@@ -302,7 +344,7 @@ pub fn analysis_again(app: AppHandle, url: String) {
     app.state::<AnalysisState>()
         .lock()
         .failed
-        .retain(|(failed, ..)| *failed != url);
+        .retain(|f| f.url != url);
     emit(&app);
     look(&app);
 }
@@ -355,6 +397,7 @@ mod tests {
 
     fn kept(pull: &PullRequest) -> Kept {
         Kept {
+            login: "me".into(),
             url: pull.url.clone(),
             head: pull.head_oid.clone(),
             analysis: Analysis {
@@ -382,18 +425,25 @@ mod tests {
         inner.running = None;
         inner.kept.push(kept(&one));
         assert_eq!(inner.next(&first, now).unwrap().1.number, 2);
-        inner.failed.push((
-            first[1].1.url.clone(),
-            first[1].1.head_oid.clone(),
-            "x".into(),
-        ));
+        inner.failed.push(Failed {
+            login: "me".into(),
+            url: first[1].1.url.clone(),
+            head: first[1].1.head_oid.clone(),
+            error: "x".into(),
+        });
         assert!(inner.next(&first, now).is_none());
 
         let pushed = [asked(1, 'c', false), asked(2, 'b', false)];
-        assert!(inner.keep_only(&pushed));
+        let of = |pulls: &[(String, PullRequest)], silent: &[&str]| Asked {
+            pulls: pulls.to_vec(),
+            silent: silent.iter().map(|l| (*l).to_owned()).collect(),
+        };
+        // Its account not answering now, nothing of it is taken for gone.
+        assert!(!inner.keep_only(&of(&[], &["me"])));
+        assert!(inner.keep_only(&of(&pushed, &["other"])));
         assert!(inner.kept.is_empty() && inner.failed.len() == 1);
         assert_eq!(inner.next(&pushed, now).unwrap().1.head_oid, "c".repeat(40));
-        assert!(inner.keep_only(&[]) && inner.failed.is_empty());
+        assert!(inner.keep_only(&of(&[], &[])) && inner.failed.is_empty());
     }
 
     #[test]
@@ -404,6 +454,9 @@ mod tests {
         assert!(inner.next(&planning, now).is_none());
         assert!(inner.next(&planning, now + PLAN_WAIT / 2).is_none());
         assert!(inner.next(&planning, now + PLAN_WAIT).is_some());
+        // A new commit's plan is waited for anew.
+        let pushed = [asked(1, 'b', true)];
+        assert!(inner.next(&pushed, now + PLAN_WAIT).is_none());
         assert!(inner.next(&[asked(1, 'a', false)], now).is_some());
     }
 
