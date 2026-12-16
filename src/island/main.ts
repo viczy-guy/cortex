@@ -89,7 +89,7 @@ import { chatOf, doneNotice, failureText, pendingRecords, pendingRow, requestByI
 import { openShell, setShellHooks, shellDrawn, shellItems, shellLive, shellOpened } from "./box/shell";
 import { updatePill, updateQuestion } from "./updates/updates";
 import { cornerMoves } from "./fit/fit";
-import { type Need, needsOf, pullOf } from "./needs/needs";
+import { type Need, needsOf, pullOf, waits } from "./needs/needs";
 import { type Line, peek, turn, turns, waitingBadge } from "./pill/pill";
 import { watchPress } from "./press";
 import { type Section, sectionEmpty, sidebar, sideDragging, type SideItem } from "./side/side";
@@ -157,6 +157,8 @@ const unseen = new Map<string, ViewNotice>();
 const seenNotices = new Set<string>();
 /** Each account's GitHub notices already there; an account's first answer is not news. */
 const knownNotices = new Map<string, Set<string>>();
+/** The notices of each account hidden since: what was marked done of them stays so until it is shown again. shortcut: only while Ferlo runs; on disk, if a restart in between bothers. */
+const hiddenNotices = new Map<string, Set<string>>();
 /** The notices each account's last answer had turned off (#260): turned back on, what stood is not news. */
 const offBefore = new Map<string, readonly NoticeSwitch[]>();
 /** GitHub's notices of the shown accounts, worked out once per render. */
@@ -202,6 +204,10 @@ let pinned = false;
 let justSent: string | null = null;
 /** The section the open island shows; `null` while it is closed (the pill, the peek, a card). */
 let view: Section | null = null;
+/** The card a line led to: it goes before the ones that came earlier. */
+let cardFirst: string | null = null;
+/** The card on top as last drawn in Agents: another one comes into view. */
+let cardOnTop: string | null = null;
 /** The section just changed: it comes in once, softly. */
 let entering = false;
 /** The section picked last, and when: the island opens on it for ten minutes. */
@@ -218,8 +224,8 @@ let prOpen: string | null = null;
 let scrollToPull = false;
 /** A line of Home led here: "‹ Home" goes back. */
 let fromHome = false;
-/** Home was in sight: what it showed is not new the next time. */
-let homeShown = false;
+/** When Home was last drawn since the island opened: what it showed is not new the next time. */
+let homeAt: number | null = null;
 /** Just marked done: Undo brings it back for a moment; `end`, once it cannot. */
 let undo: { say: string; back: () => void; end: () => void; timer: number } | null = null;
 const UNDO_MS = 4500;
@@ -364,12 +370,19 @@ function freshGithubNotices(): ViewNotice[] {
   const standing = new Set(githubNow.map((n) => n.key));
   const fresh: ViewNotice[] = [];
   const accounts = github?.enabled ? shownAccounts(github.accounts) : [];
+  for (const [login, keys] of knownNotices) {
+    if (accounts.some((a) => a.login === login)) continue;
+    knownNotices.delete(login);
+    hiddenNotices.set(login, keys);
+  }
+  for (const login of hiddenNotices.keys()) {
+    // Shown again, or signed out.
+    if (accounts.some((a) => a.login === login) || (github?.enabled && !github.accounts.some((a) => a.login === login))) hiddenNotices.delete(login);
+  }
   // Only once every account answered: one that failed for a moment would bring back what you marked done.
   if (accounts.length > 0 && github?.accounts.every((a) => !a.shown || (a.state === "ok" && a.summary !== null))) {
-    for (const key of seenNotices) if (!standing.has(key)) seenNotices.delete(key);
-  }
-  for (const login of knownNotices.keys()) {
-    if (!accounts.some((a) => a.login === login)) knownNotices.delete(login);
+    const hidden = [...hiddenNotices.values()];
+    for (const key of seenNotices) if (!standing.has(key) && !hidden.some((keys) => keys.has(key))) seenNotices.delete(key);
   }
   for (const { login, summary, new_since_last_run: news } of accounts) {
     const keys = new Set(summary.notices.map((n) => githubNotice(n).key));
@@ -560,7 +573,8 @@ function openOn(section: Section, keys = true): void {
   if (keys) {
     // Yours now: the first steps or the update's question closing no longer let it go (#264).
     pinnedByItself = false;
-    if (!askOpen()) holdKeys("click", true);
+    // Beside the box's own: closed with Esc, the island keeps them for the next one.
+    holdKeys("click", true);
   }
   entering ||= view !== section;
   if (section === "terminal") shellOpened();
@@ -899,7 +913,7 @@ function waitingNow(stand: ViewNotice[]): Waiting {
   const needs = needsOf(stand);
   return {
     lines: [
-      ...cards.map((card): Line => ({ key: card.request_id, tone: "amber", parts: () => cardLine(card), act: t("needs.answer"), go: () => goToCards() })),
+      ...cards.map((card): Line => ({ key: card.request_id, tone: "amber", parts: () => cardLine(card), act: t("needs.answer"), go: () => goToCards(card.request_id) })),
       ...needs.map((need): Line => ({ key: need.key, tone: need.tone, parts: (whole) => noticeLine(need.lead, pullByUrl, whole), act: act(need.lead), go: () => goTo(need.lead), done: () => markDone(need) })),
     ],
     tone: topTone([...cards.map((): Tone => "amber"), ...needs.map((n) => n.tone)]),
@@ -908,8 +922,9 @@ function waitingNow(stand: ViewNotice[]): Waiting {
   };
 }
 
-/** Agentes, on the card that waits for your answer. */
-function goToCards(): void {
+/** Agents, on that card: the others wait under it. */
+function goToCards(id: string): void {
+  cardFirst = id;
   fromHome = view === "notices" && pinned;
   if (historyOpen()) closeHistory(false);
   openOn("agents");
@@ -1259,9 +1274,9 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   prOpen = null;
   fromHome = false;
   undo?.end();
-  if (homeShown) {
-    homeShown = false;
-    sawDay();
+  if (homeAt !== null) {
+    sawDay(homeAt);
+    homeAt = null;
     homeClosed();
   }
   for (const key of reviewsSeen) arrived.delete(key);
@@ -1369,6 +1384,8 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   });
   keepScroll(() => root.replaceChildren(top));
   fieldsDrawn();
+  // What grows under it is as wide as it at least: its end, the mascot's, would leave the pointer that came to it.
+  if (mode === "folded") root.style.setProperty("--pill-w", `${node.offsetWidth}px`);
   root.classList.toggle("island--fan", fanOpen());
   if (fanOpen()) root.append(fanNode(requestsView(), (picked) => openBox(picked)));
   void fitWindowToContent(before, drawnMode !== mode);
@@ -1403,6 +1420,8 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   setReading(false);
   // You looked: the line empties and the groups close (#258); the phrase's color goes with it.
   quiet();
+  // Told, and nothing to do about them: the day has them from now on.
+  for (const map of [unseen, requestNotices]) for (const [key, notice] of map) if (!waits(notice)) map.delete(key);
   tone = colorNow(activeNotices());
   // Out of the fan, it opens without easing from the fan's window.
   const before = fanFit ? undefined : sizeBefore();
@@ -1413,6 +1432,10 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   root.classList.remove("island--fan");
   keepScroll(() => root.replaceChildren(wide, gripNode()));
   if (!resizing) applySize();
+  // Below in a long list you would not see it come, and a click outside puts it away.
+  const card = view === "agents" ? (cardsInOrder()[0]?.request_id ?? null) : null;
+  if (card !== null && card !== cardOnTop) root.querySelector(".main")?.scrollTo(0, 0);
+  cardOnTop = card;
   // What a click led to comes into view (#255).
   if (scrollToLit) {
     scrollToLit = false;
@@ -1635,11 +1658,14 @@ function unpinOwn(): void {
   if (pinnedByItself && !steps && !updateAsk) setPinned(false);
 }
 
+/** The cards as they came, the one a line led to first. */
+const cardsInOrder = (): PendingApproval[] => [...snapshot.approvals].sort((a, b) => Number(b.request_id === cardFirst) - Number(a.request_id === cardFirst));
+
 /** One card at a time; the ones after it wait in view below. "Rule saved" stays a moment on top (#256). */
 function cardsInView(): HTMLElement[] {
   const note = savedNote();
   const top = note ? [note] : [];
-  const [first, ...rest] = snapshot.approvals;
+  const [first, ...rest] = cardsInOrder();
   if (!first) return top;
   const card = first.questions.length > 0 ? questionCard(first, render) : approvalCard(first, mascot, render);
   return rest.length === 0 ? [...top, card] : [...top, card, nextUp(rest)];
@@ -1659,9 +1685,9 @@ function nextUp(rest: PendingApproval[]): HTMLElement {
   return node;
 }
 
-/** What the agents' steps leave as it was: who they are and how they stand, the cards, what they wait on. */
+/** What the agents' steps leave as it was: who they are and how they stand (one marked done that asks again, in its color), the cards, what they wait on. */
 const STEPS: ReadonlySet<string> = new Set(["ticker", "current", "changes", "doing", "last_event_ms"]);
-const besidesSteps = (of: Snapshot): string => JSON.stringify(of, (key, value: unknown) => (STEPS.has(key) ? undefined : value));
+const besidesSteps = (of: Snapshot): string => of.sessions.map(toneOf).join() + JSON.stringify(of, (key, value: unknown) => (STEPS.has(key) ? undefined : value));
 
 /** Who works now, for the open island's top line. */
 const atWorkNow = (): number => snapshot.sessions.filter((s) => s.state === "working" || s.state === "thinking").length;
@@ -1691,7 +1717,7 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   const body = el("div", `main main--${section}${entering ? " main--enter" : ""}`);
   entering = false;
   body.dataset.scroll = `main ${section}`;
-  if (section === "notices") homeShown = true;
+  if (section === "notices") homeAt = Date.now();
   else if (fromHome) body.append(button("main-back", `‹ ${t("tabs.notices")}`, () => pick("notices")));
   body.append(...sectionItems(section, accounts, reviews, waiting));
   return [
@@ -1726,7 +1752,7 @@ function sectionHead(section: "agents" | "prs" | "atlantis"): HTMLElement {
 function stoppedLine(): HTMLElement[] {
   const [first] = snapshot.approvals;
   if (!first) return [];
-  const line = button("stopped", "", () => openOn("agents"));
+  const line = button("stopped", "", () => goToCards(first.request_id));
   line.append(...cardLine(first), el("span", "say-act", `${t("needs.answer")} ›`));
   return [line];
 }
@@ -1792,7 +1818,7 @@ function homeItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
         return place ? `${t(`tabs.${place}`)} ›` : "GitHub ↗";
       },
       seen: () => {
-        sawDay();
+        sawDay(Date.now());
         render();
       },
       redraw: render,

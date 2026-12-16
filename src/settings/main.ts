@@ -219,8 +219,8 @@ function showCrash(): void {
   showSuggestion();
   api.crashLast().then((crash) => {
     if (!crash) return;
-    draftSuggestion("broken", t("suggest.crashed", new Date(crash.at_ms).toLocaleString(), crash.version, crash.place));
-    return api.crashSeen();
+    // Not written over what you typed: it is told again at the next launch.
+    if (draftSuggestion("broken", t("suggest.crashed", new Date(crash.at_ms).toLocaleString(), crash.version, crash.place))) return api.crashSeen();
   }).catch(() => { /* An empty suggestion, then. */ });
 }
 const at = new URLSearchParams(window.location.search).get("at");

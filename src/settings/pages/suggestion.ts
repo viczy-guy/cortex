@@ -25,9 +25,9 @@ function sender(): string | null {
 let focus: () => void = () => undefined;
 /** The menu bar's "Send a suggestion…" (#250): the box, the cursor in it. */
 export const focusSuggestion = (): void => focus();
-let draft: (kind: SuggestionKind, text: string) => void = () => undefined;
-/** The update screen's "Report the problem" (#265): written for the user to read, never over what they typed. */
-export const draftSuggestion = (kind: SuggestionKind, text: string): void => draft(kind, text);
+let draft: (kind: SuggestionKind, text: string) => boolean = () => false;
+/** The update screen's "Report the problem" (#265): written for the user to read, never over what they typed (`false`). */
+export const draftSuggestion = (kind: SuggestionKind, text: string): boolean => draft(kind, text);
 
 export function suggestionSection(): HTMLElement {
   let kind: SuggestionKind = "idea";
@@ -124,13 +124,14 @@ export function suggestionSection(): HTMLElement {
     field.input.focus();
   };
   draft = (k, text) => {
-    if (sending || field.input.value.trim() !== "") return;
+    if (sending || field.input.value.trim() !== "") return false;
     kind = k;
     kinds.set(k);
     field.input.value = text.slice(0, MAX);
     // The count and the buttons: a value set from here fires no input.
     field.input.dispatchEvent(new Event("input"));
     focus();
+    return true;
   };
   field.input.addEventListener("input", draw);
   onChange(draw);

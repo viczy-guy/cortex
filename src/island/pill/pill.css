@@ -4,7 +4,7 @@
    bottom, it grows upwards, so the pill stays under the pointer. */
 .closed { display: flex; flex-direction: column; }
 .island[data-position^="bottom"] .closed { flex-direction: column-reverse; }
-.closed--grown { width: 436px; }
+.closed--grown { width: max(436px, var(--pill-w, 0px)); }
 .closed > :is(.peek, .panel) { padding: 4px 0 10px; }
 .island[data-position^="bottom"] .closed > :is(.peek, .panel) { padding: 10px 0 4px; }
 .closed > .panel { max-height: 440px; }

@@ -43,6 +43,9 @@ pub struct Entry {
     /// Its notice's: the same thing is never there twice.
     pub key: String,
     pub at_ms: u64,
+    /// When Ferlo knew of it: GitHub tells minutes later. New is by this.
+    #[serde(default)]
+    pub came_ms: u64,
     pub area: Area,
     pub tone: Tone,
     pub say: String,
@@ -61,7 +64,7 @@ pub struct Entry {
 #[serde(default)]
 pub struct Day {
     pub entries: Vec<Entry>,
-    /// What came after it is new.
+    /// What came (`came_ms`) after it is new.
     pub seen_ms: u64,
     /// The notices marked done, by their keys, the last one last.
     pub done: Vec<String>,
@@ -106,6 +109,7 @@ impl Day {
     pub fn cut(mut self, now_ms: u64) -> Day {
         for entry in &mut self.entries {
             entry.at_ms = entry.at_ms.min(now_ms);
+            entry.came_ms = entry.came_ms.min(now_ms);
             clip(&mut entry.say);
             clip(&mut entry.place);
         }
@@ -150,6 +154,7 @@ mod tests {
         Entry {
             key: key.into(),
             at_ms,
+            came_ms: at_ms,
             area: Area::Prs,
             tone: Tone::Blue,
             say: "bruno approved your PR #268".into(),

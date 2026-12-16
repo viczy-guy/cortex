@@ -119,8 +119,8 @@ export function happenedRows(entries: DayEntry[], seenMs: number, news: number, 
   const start = midnight(now);
   for (const entry of listed.slice(0, all ? undefined : SHOWN)) {
     const row = keepFocus(button("home-day", "", () => actions.go(entry)), `day ${entry.key}`);
-    const fresh = el("span", entry.at_ms > seenMs ? "home-new" : "home-new seen");
-    if (entry.at_ms > seenMs) {
+    const fresh = el("span", entry.came_ms > seenMs ? "home-new" : "home-new seen");
+    if (entry.came_ms > seenMs) {
       fresh.setAttribute("role", "img");
       fresh.setAttribute("aria-label", t("reviews.newTag"));
     }

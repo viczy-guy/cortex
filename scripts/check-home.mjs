@@ -6,7 +6,7 @@ import { happenedNow, midnight, newsCount, today, withEntry } from "../src/islan
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime();
 const HOUR = 3_600_000;
-const entry = (key, area, hoursAgo, more = {}) => ({ key, area, at_ms: NOW - hoursAgo * HOUR, tone: "blue", say: key, place: "", ...more });
+const entry = (key, area, hoursAgo, more = {}) => ({ key, area, at_ms: NOW - hoursAgo * HOUR, came_ms: NOW - hoursAgo * HOUR, tone: "blue", say: key, place: "", ...more });
 
 const entries = [
   entry("yesterday", "prs", 16, { url: "https://github.com/acme/api/pull/1" }),
@@ -26,6 +26,8 @@ assert.deepEqual(today([], NOW), { talks: 0, pulls: 0, steps: 0 });
 
 assert.deepEqual(happenedNow(entries, new Set(["g", "b"])).map((e) => e.key), ["f", "e", "d", "c", "a", "yesterday"]);
 assert.equal(newsCount(entries, NOW - 1.5 * HOUR), 3);
+// GitHub told it only now: new, though it happened before you last looked.
+assert.equal(newsCount([entry("late", "prs", 5, { came_ms: NOW })], NOW - HOUR), 1);
 
 // Told again, it is there once, in its new place; one from before goes where its time says.
 assert.deepEqual(withEntry(entries, entry("c", "infra", 0), 99).at(-1).key, "c");

@@ -10,6 +10,8 @@ import { withEntry } from "./count";
 
 /** As `cortex_core::day::MAX_ENTRIES` cuts it. */
 const MAX_ENTRIES = 200;
+/** As `cortex_core::day::KEPT_MS`: the island may stay open for weeks. */
+const KEPT_MS = 48 * 3_600_000;
 /** Several changes in a row are one write. */
 const SAVE_MS = 800;
 
@@ -26,10 +28,10 @@ export async function loadDay(): Promise<void> {
 
 export const dayNow = (): Readonly<Day> => day;
 
-/** You saw Home: what came until now is not new anymore. */
-export function sawDay(): void {
-  if (!day.entries.some((entry) => entry.at_ms > day.seen_ms)) return;
-  day = { ...day, seen_ms: Date.now() };
+/** You saw Home, last `at`: what had come by then is not new anymore. */
+export function sawDay(at: number): void {
+  if (!day.entries.some((entry) => entry.came_ms > day.seen_ms && entry.came_ms <= at)) return;
+  day = { ...day, seen_ms: at };
   save();
 }
 
@@ -46,7 +48,7 @@ export function keepDone(keys: ReadonlySet<string>): void {
 export function happened(notice: ViewNotice): void {
   const entry = entryOf(notice);
   if (!entry || day.entries.some((e) => e.key === entry.key && e.at_ms === entry.at_ms)) return;
-  day = { ...day, entries: withEntry(day.entries, entry, MAX_ENTRIES) };
+  day = { ...day, entries: withEntry(day.entries.filter((e) => e.at_ms > Date.now() - KEPT_MS), entry, MAX_ENTRIES) };
   save();
 }
 
@@ -55,7 +57,7 @@ export const dayKey = (notice: ViewNotice): string => (notice.session ? `${notic
 
 function entryOf(notice: ViewNotice): DayEntry | null {
   const now = Date.now();
-  const base = { key: dayKey(notice), tone: notice.tone, say: notice.say, place: notice.where ?? notice.detail };
+  const base = { key: dayKey(notice), came_ms: now, tone: notice.tone, say: notice.say, place: notice.where ?? notice.detail };
   if (notice.github) {
     const at = Date.parse(notice.github.at ?? "");
     return { ...base, at_ms: Number.isFinite(at) ? Math.min(at, now) : now, area: isAtlantis(notice) ? "infra" : "prs", url: notice.github.url };

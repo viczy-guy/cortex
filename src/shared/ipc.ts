@@ -569,6 +569,8 @@ export const REQUEST_UNANSWERED_EVENT = "cortex://request-unanswered";
 export interface DayEntry {
   key: string;
   at_ms: number;
+  /** When Ferlo knew of it: new is by this. */
+  came_ms: number;
   area: "agents" | "prs" | "infra";
   tone: "green" | "blue" | "atlantis" | "amber" | "red";
   say: string;

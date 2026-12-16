@@ -43,7 +43,7 @@ export const happenedNow = (entries: readonly DayEntry[], waiting: ReadonlySet<s
   entries.filter((entry) => !waiting.has(entry.key)).reverse();
 
 /** How many came since you last saw them. */
-export const newsCount = (entries: readonly DayEntry[], seenMs: number): number => entries.filter((entry) => entry.at_ms > seenMs).length;
+export const newsCount = (entries: readonly DayEntry[], seenMs: number): number => entries.filter((entry) => entry.came_ms > seenMs).length;
 
 /** One more thing that happened: told again, it takes its new place. The oldest first. */
 export function withEntry(entries: readonly DayEntry[], entry: DayEntry, max: number): DayEntry[] {
