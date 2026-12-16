@@ -36,6 +36,9 @@ follows [Semantic Versioning](https://semver.org).
 
 - The island's Terminal has its own place in the sidebar, as tall as the
   island, with a green dot while it runs (#305).
+- Lighter: the Terminal's code is read only when you open it, the open island
+  is drawn again only when what it shows changed, and the mascot's eyes rest
+  while nobody is there (#305).
 - On a permission, **Always** moved into "⋯ Always…", which says exactly what
   it would allow before you allow it; Allow is now "Allow once" (#305).
 - Opening a review request, a failure or changes asked on GitHub no longer

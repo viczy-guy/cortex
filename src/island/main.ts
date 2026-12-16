@@ -1659,6 +1659,10 @@ function nextUp(rest: PendingApproval[]): HTMLElement {
   return node;
 }
 
+/** What the agents' steps leave as it was: who they are and how they stand, the cards, what they wait on. */
+const STEPS: ReadonlySet<string> = new Set(["ticker", "current", "changes", "doing", "last_event_ms"]);
+const besidesSteps = (of: Snapshot): string => JSON.stringify(of, (key, value: unknown) => (STEPS.has(key) ? undefined : value));
+
 /** Who works now, for the open island's top line. */
 const atWorkNow = (): number => snapshot.sessions.filter((s) => s.state === "working" || s.state === "thinking").length;
 
@@ -2526,7 +2530,10 @@ async function start(): Promise<void> {
   }).catch(() => { /* The box and the replies wait for the first request's view. */ });
   await listen<Snapshot>(STATE_EVENT, (event) => {
     snapshotChanged = true;
+    const before = snapshot;
     snapshot = event.payload;
+    // Every step of every agent comes here, and only Agents shows them (#305).
+    if (modeNow() === "open" && drawnMode === "open" && view !== "agents" && besidesSteps(before) === besidesSteps(snapshot)) return;
     render();
   });
   const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the first steps leave updates out until the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); sideNow = value.side; ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
