@@ -39,6 +39,7 @@ for (const notice of [agent("claude-code/1", "green"), github("merged", "blue"),
   assert.equal(waits(notice), false, notice.key);
 }
 assert.equal(waits(agent("codex/1", "red")), true, "an agent that failed");
+assert.equal(waits(agent("request-review:1", "blue")), true, "what the island's reviewer found");
 assert.deepEqual(needsOf([]), []);
 
 assert.equal(pullOf(`${PULL}/files#r1`), PULL);

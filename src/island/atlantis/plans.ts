@@ -16,8 +16,6 @@ const CHIPS: PlanOp[] = ["add", "change", "replace", "destroy"];
 /** An apply's three numbers, as Terraform says them (#248). */
 const DONE = { add: "plan.done.add", change: "plan.done.change", destroy: "plan.done.destroy" } as const;
 type Done = Record<keyof typeof DONE, number>;
-/** And a plan's, before it applies (#255). */
-const TO = { add: "plan.to.add", change: "plan.to.change", destroy: "plan.to.destroy" } as const;
 
 /**
  * The commonest AWS types by a name people say (Portuguese keeps the words
@@ -183,14 +181,6 @@ function applied(plan: Plan): Done {
 
 /** A plan's three numbers as Terraform prints them: a replacement adds one and destroys one. */
 export const printed = (plan: Plan): Done => ({ add: plan.add + plan.replace, change: plan.change, destroy: plan.destroy + plan.replace });
-
-/** A plan's three numbers in its notice's box (#255): "+2 to add ~1 to change −0 to destroy", a zero dimmed. */
-export function planCounts(plan: Plan): HTMLElement {
-  const counts = printed(plan);
-  const chips = el("span", "plan-chips");
-  for (const op of keys(TO)) chips.append(el("span", `plan-chip plan-chip--${op}${counts[op] > 0 ? " on" : ""}`, `${SIGNS[op]}${t(TO[op], counts[op])}`));
-  return chips;
-}
 
 /** One tag per account a plan touches; production in red. */
 export function envTags(plan: Plan): HTMLElement {

@@ -32,6 +32,9 @@ export interface ViewNotice {
   github?: GithubNotice;
   /** A reply's box kept once its notice moved on (#261): the account the reply goes as. */
   replier?: string;
+  /** A conversation asked from the island: its folder and its id, as the day keeps them (#305). */
+  where?: string;
+  conversation?: string;
   /** The same notice made again, in the language shown now (#154). */
   again: () => ViewNotice;
 }
@@ -147,7 +150,8 @@ const ACTS: Record<GithubNotice["kind"], "say.review" | "box.open" | "box.see" |
 /** Told by Atlantis: its place is its pull request's card there. */
 export const isAtlantis = (notice: ViewNotice): boolean => notice.github !== undefined && ATLANTIS.has(notice.github.kind);
 
-const act = (notice: ViewNotice): string => t(notice.github ? ACTS[notice.github.kind] : notice.tone === "red" ? "box.seeError" : "box.see");
+/** What a click on it leads to, in a word: "Review", "See the error". */
+export const act = (notice: ViewNotice): string => t(notice.github ? ACTS[notice.github.kind] : notice.tone === "red" ? "box.seeError" : "box.see");
 
 /** Who: the agents' icons, GitHub's or Atlantis's, each once. */
 function signs(notices: ViewNotice[]): HTMLElement {
@@ -206,8 +210,8 @@ export function sayLine(phrase: Phrase, pull: PullLookup): HTMLElement[] {
   return [...noticeLine(first, pull), go];
 }
 
-/** One notice's line: who · what happened · where. */
-export function noticeLine(first: ViewNotice, pull: PullLookup): HTMLElement[] {
+/** One notice's line: who · what happened · where; `whole`, with its pull request's title, where there is room. */
+export function noticeLine(first: ViewNotice, pull: PullLookup, whole = false): HTMLElement[] {
   // A review says who asks, an approval who gave it, a failure which pull
   // request: GitHub's own facts.
   const github = first.github;
@@ -217,7 +221,9 @@ export function noticeLine(first: ViewNotice, pull: PullLookup): HTMLElement[] {
   // A team's request names nobody who asks: the notice's own place names who opened it, whose photo leads.
   const where = found && (github?.kind !== "review" || asks) ? pullWhere(found) : first.detail;
   const who = facedBy(first, pull);
-  return [who ? photo(who) : signs([first]), text(say, where)];
+  // The approval's own words already hold the title.
+  const title = whole && github && (github.kind !== "approved" || github.by) ? github.title : "";
+  return [who ? photo(who) : signs([first]), text(say, title ? `${where} · ${title}` : where)];
 }
 
 /** The kinds whose notice names a person (#90), who Rust says; Atlantis and the agents keep their signs. */

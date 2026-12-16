@@ -52,7 +52,7 @@ const GLYPHS = {
 };
 
 /** A section with nothing in it: the mascot asleep, small and gray, and what comes there. */
-export function sectionEmpty(section: IslandTab, mascot: Mascot): HTMLElement {
+export function sectionEmpty(section: "agents" | "atlantis", mascot: Mascot): HTMLElement {
   const node = el("div", "tab-empty");
   const sleeping = layeredMascot(mascot, { w: 44, island: true, float: "always", floatPx: 1, floatS: 5.2, gray: true }, "tab-sleep");
   if (sleeping) {

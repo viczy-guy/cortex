@@ -35,51 +35,72 @@ are doing.
   edge. Settings remembers the selected screen and one of five positions: top
   center, left side, right side, bottom-left corner or bottom-right corner.
   Away from the top it is a tab on the edge of the work area and grows inward.
-  At the left and right sides the tab stands: folded, the mascot on top and
-  the counts under it, a phrase in a balloon beside it (#183); open, it grows
-  along the edge into a column with the bar's mascot, counts, agent tags and
-  gear, and the panel comes out of it beside, in one piece, with the update
-  chip on top of the panel (#189).
+  At the left and right sides the tab stands: closed, the mascot on top and
+  the number and the signs under it, a phrase, the peek or a card in a
+  balloon beside it (#183); open, it is the same island, narrower, its
+  sidebar down to the icons.
   If the chosen screen disconnects, the island moves to the main screen and
   returns when the chosen screen reconnects.
 - At top center on a MacBook display with a camera cutout, the top row matches
   the cutout height and leaves its center, the camera's width, empty: the
-  mascot and at most two agent tags on the left; the counter of the others,
-  the pull request count and the gear on the right; cards below.
-- States: `folded` (no card waiting — **0% CPU**, no timers, no animation
-  frames) → `bar` (on hover) → `expanded` (session detail, approval/question
-  cards) on click, or by itself when a card needs the user.
+  mascot on the left; the number, who works and Atlantis's sign on the right.
+  What it says goes in a row under it. Open, everything is under the camera.
+- **Closed, peek, card, open** (#305). *Closed*, a pill that says what waits
+  for you, one thing at a time (at most five, a new one every 2.6 s, with
+  dots), and how many there are; "all good" with none. It stays closed while
+  sessions run. *Peek*, the pointer over it: the first two things, how many
+  more, how much is new, and **See all**; it closes 0.35 s after the pointer
+  leaves. *Card*, an agent stopped on a permission or a question: the pill
+  grows into that card, and goes back once the last one is answered.
+  *Open*, a click on the pill: the island is 660 × 600 points, with a sidebar,
+  until a click outside or Esc. It opens on Home, or on the section picked in
+  the last ten minutes. **0% CPU** while nothing changes: the turns stop with
+  one thing, a phrase, the island open or nobody looking.
+- **What waits for you** (`src/island/needs/needs.ts`): the agents stopped on
+  a card; then the notices you have to do something about: an agent waiting
+  or failed, what the island's reviewer found, and, from GitHub, a review
+  asked, checks or an action failed, a plan or an apply failed, a plan that
+  destroys, changes asked, a mention, an assignment, a comment, your pull
+  request approved, one merged without its apply. A pull request counts
+  once, with its strongest reason. What is only to know (an agent done, a
+  plan ready, an apply done, a merge) does not count: it is told once and
+  goes to what happened.
 - **The grip** (#221): open, the island has two strokes in the corner away
   from its edge (bottom right; bottom left at the right side; the top corner
   at the bottom corners). Pressed and dragged, the open island grows with the
-  pointer: wider, and taller before its list scrolls (answers, the terminal,
-  cards). Never smaller than as it comes (460 × 440 points) nor larger than
-  the screen; the size is kept, and a double click on the grip puts it back
-  as it came.
-- **The tabs** (#255): open, the island has Notices and Agents always, PRs
-  while GitHub is on with an account shown, and Atlantis from the first time
-  the island has a plan's card to show since Ferlo started, in the user's
-  order (dragged on the island or in Settings → Island). Each counts what it
-  holds, in the color of its most urgent; an empty one is dimmed and opens
-  on the mascot asleep. The island opens on what needs the user, a click
-  keeps it open, and ← → go through the tabs.
-- Folded, the island is a black notch at the top (the shape of the MacBook
-  camera cutout) or a tab at the selected edge. It shows the mascot in the
-  middle and, when pull requests wait for the user's review, the pull request
-  sign and their count.
-  It stays folded while sessions run. Hovering the notch (or clicking it)
-  brings the bar back; it folds again shortly after the pointer leaves, and
-  once the last card is answered.
-- The bar shows one tag per session (the agent's glyph on its own color,
-  and a dot in the session's color), at most four, the most urgent first.
-  The glyphs are Cortex's own (#195), drawn to recall each maker's mark
+  pointer. Never smaller than as it comes nor larger than the screen; the
+  size is kept, and a double click on the grip puts it back as it came.
+- **The sidebar** (#305): Home; Work: Agents always, PRs while GitHub is on
+  with an account shown, and Atlantis from the first time the island has a
+  plan's card to show since Ferlo started; Settings at its foot, which opens
+  its window. Always in that order. Each counts what it holds; Home's number
+  is what waits for you, in the color of the most urgent. The line beside it
+  drags it from 46 to 280 points (178 as it comes; a double click or Home and
+  End, ← and → by the keyboard): under 110 it shrinks to its icons, and
+  leaves them past 118. The width is kept (`island_side`). The order of the
+  tabs of older versions is no longer used; the file keeps it for them.
+- **Home** (#305): a greeting and the day in one sentence, counted here, with
+  no AI; the other sections at a glance; **Waiting for you**, a line per
+  thing, each leading to its exact place (the card in Agents, the pull
+  request open in PRs, its card in Atlantis), which lights up for a moment,
+  with "‹ Home" to go back; × marks it done, with an **Undo** for 4.5 s. A
+  card has no ×: only its answer ends it. Then **What happened**, the newest
+  first: the time, a dot on what came since you last looked, and where it
+  leads (in Ferlo while it still shows it, else its page on GitHub), of
+  everything or of Agents, PRs or Infra. With the island's keyboard, J and K
+  walk the lines, ↵ opens one, E marks it done.
+- **The day on disk** (`day.json` in the data folder, `cortex_core::day`):
+  what happened in the last 48 hours, at most 200 lines, each a title, a
+  time, a folder or a repository and where it leads, never a conversation's
+  words, a comment's, nor code; when you last looked; and the notices marked
+  done, so a restart does not bring them back. A notice done comes back only
+  when it goes and happens again. Only on this computer.
+- The agents' glyphs are Cortex's own (#195), drawn to recall each maker's mark
   without copying it: a burst of rays for Claude Code, a six-petalled flower
   for Codex, a four-pointed spark for Gemini, a cell for any other agent
   (whose name is then written in the rows of the cards waiting). The makers'
   logos are their trademarks and are never shown as they are; the agent's
-  name is the tag's label, for a pointer and a screen reader. The
-  rest is a counter ("+2"). Then the pull request count and the gear to
-  Settings.
+  name is the tag's label, for a pointer and a screen reader.
 - One color per meaning, on the mascot and the island's border at once: gray
   while agents work, **amber** while one waits for the user, **green** when
   one finished, **red** when one failed. With GitHub on (#131), **blue** when
@@ -89,15 +110,13 @@ are doing.
   failed, or an Atlantis plan destroys something (see [GitHub](#github)), and
   **turquoise** (Atlantis's, #173) when an own Atlantis plan is ready and
   only adds or changes, or is applied. The most urgent shows: red, amber,
-  blue, turquoise, green. Amber and red stay on the folded island until the
+  blue, turquoise, green. Amber and red stay on the closed island until the
   user acts; green, blue and turquoise color it only while their phrase
-  speaks, then pass to the number in the mascot's corner (#258). Amber from a card lasts until
+  speaks (#258). Amber from a card lasts until
   the card is answered or expires. Every other notice lasts until its cause
   goes (the agent moves on, the checks pass, the review is given) or the user
-  clicks; green and red stay even after the session is gone. A click on the
-  island's bar (its buttons included) clears them all, a click on a session's
-  card clears that session. Hovering opens the island in the color and clears
-  nothing (#126). When the color rises, the mascot jumps twice, then stays
+  marks it done; red stays even after the session is gone. Opening the island
+  clears nothing (#126, #305): × on Home does, or a click on a session's row. When the color rises, the mascot jumps twice, then stays
   still (not at all with reduced motion).
 - The lively mascot (#145, on by default; Settings → Island turns it off):
   its eyes follow the mouse anywhere, on any screen (the pixel penguin's a
@@ -172,10 +191,9 @@ are doing.
   comes in once: the island grows, the words slide in, the island glows
   once. A card opening the island over a phrase holds the line; the phrase
   is said again, whole, once it folds. Opening the island, or a click on
-  it, ends the line: nothing waits. A click on GitHub's line does what it
-  says: it opens the pull request or the run, the plan's card in the
-  Atlantis tab, or a group's tab (PRs, or Atlantis for plans), and closes
-  the groups and the number.
+  it, ends the line: nothing waits. A click on a line leads to its exact place
+  in the island, lit for a moment: the pull request in PRs, the plan's card
+  in Atlantis, the agent's row, or a group's section.
 - Notices alike join until the user looks (#258; Settings → Notices &
   sounds → "Join similar notices until you look", on by default): review
   requests, own pull requests approved, agents that finished, plans ready or
@@ -189,17 +207,8 @@ are doing.
   different kinds; a notice that comes again as something else (an agent
   that finished, then failed) leaves its group. A conversation asked from
   the island never joins: its answer names it.
-- The number in the mascot's corner (#258): the notices that came since the
-  user last looked (opened the island or clicked it) and still stand, in
-  the color of the most urgent of them; opening the island zeroes it.
-  Hovering lists every standing notice, the most urgent first (not over a
-  card); a click on a row clears that one, and a GitHub one also opens on
-  GitHub. With two or more, "Clear all" on top of the list clears every one,
-  as a click on the island does. An Atlantis notice (#161) carries its plan:
-  its row shows the counts that are not zero (`+` add, `~` change, `±`
-  replace, `−` destroy), and a click clears it and opens its pull request's
-  card in the Atlantis tab (#173), with the plan's summary inside, instead
-  of GitHub. The summary: one sentence of what the plan does (the most dangerous
+- An Atlantis notice (#161) carries its plan and leads to its pull request's
+  card in Atlantis (#173), with the plan's summary inside. The summary: one sentence of what the plan does (the most dangerous
   first, the commonest AWS types by name, "and N more", where or across how
   many projects), the alerts (data at risk: an RDS database, an S3 bucket, a
   DynamoDB table, a KMS key, a secret, a user pool, a DNS zone… destroyed or
@@ -214,7 +223,7 @@ are doing.
   is the review's.
 - Atlantis, live (#173). While plans or applies run on the user's pull
   requests or on those asking for their review, the island shows Atlantis's
-  sign beside the pull request count: a round icon of our own (waves on a
+  sign beside who works: a round icon of our own (waves on a
   disc; Atlantis's logo is the Linux Foundation's trademark), a ring turning
   around it, and how many run now (a plan waiting on another pull request's
   lock does not count). A click on it, or on an Atlantis notice, opens the
@@ -246,23 +255,17 @@ are doing.
   launch. Meanwhile nothing rings or speaks, the folded island
   is not redrawn (a locked repaint costs CPU, #51) and the notices that come
   are kept; a card still opens the island, silently. Coming back with
-  something kept, the folded island turns light pink with "While you were
-  away", a count per color, **See all** (the list of notices; the pink goes)
-  and **Dismiss** (everything seen, as a click on the island), and plays its
-  soft pink sound once (with "Play a sound for: what needs me", none; #259). A waiting card comes first (its sound rings once on
-  coming back), the summary after it. A click on the pink island is See all.
-  A notice that comes after is a normal one, phrase and sound, and stays out
-  of the summary; leaving again before a click adds to it; a notice clicked
-  away or gone leaves it, and each counts in its color of now. Cortex
-  closed: the GitHub notice keys of the last check are kept in
+  something kept, the mascot jumps and the soft pink sound plays once (with
+  "Play a sound for: what needs me", none; #259); what came is on Home, with
+  its dot. A waiting card comes first (its sound rings once on coming back).
+  Ferlo closed: the GitHub notice keys of the last check are kept in
   `github-notices.json` in the app data directory (not while a shown account
   has no answer yet), and the first good answer of each account after launch
   (not after turning GitHub on or showing an account) names the new ones,
-  which make the summary once the opening screen goes; against a file saved
-  before #260, which holds none of its kinds, those are not new. Dismiss leaves the
-  island folded until the pointer comes back. On Linux only a sleep and a closed Cortex count.
-- Cards come one at a time; the ones after it wait in view below, and the
-  bar says "1 of N".
+  which join what happened; against a file saved before #260, which holds
+  none of its kinds, those are not new. On Linux only a sleep and a closed
+  Ferlo count.
+- Cards come one at a time; the ones after it wait in view below.
 - A click anywhere outside the island folds it, even over a waiting card: the
   notch stays amber until every folded card is answered or expires, and
   hovering brings the cards back. A new card opens the island again. (macOS: a
@@ -299,8 +302,8 @@ happened: green goes up, turquoise up with an echo, blue knocks, amber asks
 (down a little, then up), red goes down, low, pink is two soft touches. In
 all three, one more joining a group (#258) is a quiet "tic". If several
 come together, the most urgent plays; a lower one arriving while a higher
-one plays is not played. Coming back to a pink summary plays its sound
-once, under any other sound.
+one plays is not played. Coming back to what came meanwhile plays the pink
+sound once, under any other sound.
 
 What plays is the user's (#259): the sounds on or off (on by default; off,
 the opening is silent too); a volume for every Ferlo sound (all of it by
@@ -360,9 +363,9 @@ when the opening's own way out ran. On macOS the check that the island is
 really drawn (#115) runs again 30 seconds after it appears.
 
 On a new install (no saved version and no "open at login" answer), the
-island then opens by itself (at once, with no opening screen), once, on its
-Notices tab with **First steps**
-(#264): one box, counted in the tab, with a row per step and how many are
+island then opens by itself (at once, with no opening screen), once, on
+Home with **First steps**
+(#264): one box, over what waits, with a row per step and how many are
 done ("1 of 4"):
 
 - **Mascot**, always done (one is picked from the start); **Change** opens
@@ -431,9 +434,9 @@ The same window shows the updates (#127):
   novelty (picture, title, one sentence), the fixes
   folded, and each version skipped before it in a folded section of its own,
   the last 5 at most. A card can end in **See where it is ›**: it opens the
-  Settings page or the island's tab where the novelty lives (Notices or
-  Agents, the tabs always there), and the list goes. The island opens on
-  that tab as a click on it would, but without taking the keyboard: on
+  Settings page or the island's section where the novelty lives (Home or
+  Agents, always there), and the list goes. The island opens on
+  that section as a click on it would, but without taking the keyboard: on
   Windows and Linux it stays until a click in it, as with the first steps.
   The list stays until **Let's get to work** or the X: no
   timer, no click elsewhere, and it never takes the keyboard. The island
@@ -520,7 +523,7 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
   one is not kept.
 - The island: on the closed island (the ring look), the stickers of the
   helpers at work stick to their agent's icon, three at most, then "+N". In
-  the Agents tab, under the conversation's row, "helpers", three stickers and
+  Agents, under the conversation's row, "helpers", three stickers and
   "2 working · 1 done"; a click opens the list: name, what it was asked, what
   it runs now ("thinking…" between tools), and for how long. A sticker is the
   mascot picked in Settings (its initial with none), small, in a color fixed
@@ -659,8 +662,11 @@ Ferlo reads them on Claude Code's events only (no `cortex_agent`, or
 - A `PermissionRequest` shows a card: who asks and for what, in words
   ("Claude Code wants to run a command", the tool's name beside it), the
   folder ("in the folder api" · "Answer in terminal"), the detail (command /
-  file path / notebook path / URL), and **Always** on the left, **Deny** and
-  **Allow** on the right, Allow the only filled button. A helper's (#257)
+  file path / notebook path / URL), and **⋯ Always…** on the left, **Deny** and
+  **Allow once** on the right, Allow once the only filled button. "⋯ Always…"
+  (#305) allows nothing yet: it opens a row that says exactly what Always
+  would allow ("Always allow npm: every "npm" command, without asking"),
+  and a click on that row does. A helper's (#257)
   says which, with its sticker ("Explore (helper) wants to run a command",
   "for the conversation in api").
 - A risk shows only as a fact, never a guess from the command's text: "outside
@@ -1132,8 +1138,9 @@ the text stays.
 
 A review request's box (#91, ADR 0007) has **Approve…** and **Request
 changes…** beside **Open**, as the first shown account the request asks; in
-a deck of review requests, a line opens its box in place. **Approve…** asks
-first, in the box ("Approve #412 in infra-live, as @you?"), with what
+PRs, a click on a pull request's row opens it in place, with them (#305);
+opening it on GitHub leaves it waiting, until it is reviewed or marked
+**Done**. **Approve…** asks first, in the row ("Approve #412 in infra-live, as @you?"), with what
 deserves care when it is true: the checks still running or failing, and
 what its Atlantis plan destroys or replaces ("⚠ This PR destroys 2
 resources in production"). **Request changes…** asks the same, with a field
@@ -1171,7 +1178,7 @@ reply also goes while the island folds, or when a newer comment came in its
 next answer moves the notice on (a newer comment gets a box of its own):
 its Undo, the words of a send that failed, and "Replied ✓" for a minute;
 **Open on GitHub** there still opens the comment, and Esc lets it go, with
-its words. **Open**, **Clear all** or a click on the island lets a reply's
+its words. **Open** or **Done** (once its Undo is over) lets a reply's
 box go, as any notice's, and the reply still goes, as when the island folds.
 A reply goes only while its account is shown: hidden by then, it fails, and
 its box comes back with the account. A newer comment while you write takes
@@ -1181,7 +1188,7 @@ while the field has it, from your click (ADR 0006).
 ### Atlantis from the island
 
 A pull request with Atlantis has a line under its checks (#163), in a
-review request's box and on its row in the PRs tab, both lists: where its
+its row in PRs, the reviews and yours: where its
 latest plan stands, "Atlantis: plan ✓ PROD · +2 to add · ~1 to change · −0
 to destroy" (the numbers as Terraform prints them, a replacement counted in
 both; the account's tag when it is production; what goes in red),
@@ -1193,19 +1200,15 @@ line), **Explain** (#162, its answers under the line too) and **Full
 plan**; what is open stays open for that pull request wherever it shows
 (More only when it holds something; a long plan's partial list counts no
 action).
-An Atlantis notice's box has the Summary on a button that says the plan in
-a sentence, **Open PR** (the notice goes) and **More** (Explain, Full plan),
-or **Full plan** when it failed. One of your pull requests approved, with
+An Atlantis notice leads to its pull request's card (#173, #305). One of your pull requests approved, with
 its checks green (or none) and its plan applied (or no Atlantis; a plan of
 zeros still waits for its apply: an import or a forget shows as zeros),
-says "✓ Ready to merge · Open on GitHub" on its row, its approval's box, its
-applied plan's box and its Atlantis card: the merge stays on GitHub, which
+says "✓ Ready to merge · Open on GitHub" on its row and its Atlantis card: the merge stays on GitHub, which
 opens on the pull request.
 
 **Run plan** and **Apply…** ask Atlantis by a comment on the pull request,
 as the account shown whose pull request it is (its own first, else the one
-asked to review it), on the line, in an Atlantis notice's box and on its
-card (ADR 0007). Run plan (Run plan again after a failure) comments
+asked to review it), on the line and on its card (ADR 0007). Run plan (Run plan again after a failure) comments
 `atlantis plan` at once: the plan changes nothing. Apply… shows only on a
 plan whose statuses Atlantis's own account wrote, every one (named for
 Atlantis), and
@@ -1247,15 +1250,14 @@ build. A package that fails verification is discarded and reported in Settings.
 
 A verified update waits for a click, which opens the update screen (see
 "Opening screen"): **Update and restart** in Settings → General, or on the
-open island a small **↑ 0.3.2** at the end of the tabs' row (#265). The
-pill is not a notice: no sound, no number on the mascot, nothing on the
-folded island. Cortex never restarts on its own, and the pill is not offered
+open island a small **↑ 0.3.2** on top of Home, and in the peek (#265). The
+pill is not a notice: no sound, no number, nothing on the closed island. Cortex never restarts on its own, and the pill is not offered
 (and both commands refuse) while an approval card is waiting.
 
 A restart stops the conversations started from the island and its Terminal,
 which run inside Cortex; the ones in VS Code and in a terminal go on. So
 while one of the island's conversations runs or waits its turn, the click
-(on the island or in Settings) first opens the island on Notices with a
+(on the island or in Settings) first opens the island on Home with a
 question: "Updating now stops 2 island conversations", the list (agent, name,
 folder, since when), a word that the island's Terminal closes too when it is
 open, **Update now** and **When they finish** (the default). With only the

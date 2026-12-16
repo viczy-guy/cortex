@@ -45,6 +45,8 @@ const COMMANDS: &[&str] = &[
     "conversation_history",
     "conversation_folder",
     "conversations_hide",
+    "day_load",
+    "day_save",
     "conversations_trash",
     "language_set",
     "island_gaze_origin",

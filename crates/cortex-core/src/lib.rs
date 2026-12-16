@@ -8,6 +8,7 @@ pub mod approval;
 pub mod atlantis;
 pub mod autostart;
 pub mod away;
+pub mod day;
 pub mod diff;
 pub mod event;
 pub mod explain;

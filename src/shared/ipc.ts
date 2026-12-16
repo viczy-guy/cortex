@@ -540,6 +540,26 @@ export const REQUESTS_EVENT = "cortex://requests";
 export const REQUEST_REVIEW_EVENT = "cortex://request-review";
 export const REQUEST_DONE_EVENT = "cortex://request-done";
 export const REQUEST_UNANSWERED_EVENT = "cortex://request-unanswered";
+/** One thing that happened (#305): its title, its time and where it leads; never a conversation's words. */
+export interface DayEntry {
+  key: string;
+  at_ms: number;
+  area: "agents" | "prs" | "infra";
+  tone: "green" | "blue" | "atlantis" | "amber" | "red";
+  say: string;
+  place: string;
+  agent?: string;
+  session?: string;
+  url?: string;
+}
+/** What Home keeps on disk, for two days at most. */
+export interface Day {
+  entries: DayEntry[];
+  /** What came after it is new. */
+  seen_ms: number;
+  /** The notices marked done, by their keys. */
+  done: string[];
+}
 /** A suggestion's kind (#250), as `cortex_core::suggestion::Kind` reads it. */
 export type SuggestionKind = "idea" | "broken" | "other";
 
@@ -621,6 +641,9 @@ export const api = {
   conversationsHide: (items: Pick<ConversationListed, "agent" | "id">[], hidden: boolean) => invoke<void>("conversations_hide", { items, hidden }),
   /** To the system's Trash, each only when stopped (#262): Rust finds them by their ids. */
   conversationsTrash: (items: Pick<ConversationListed, "agent" | "id">[]) => invoke<TrashedOne[]>("conversations_trash", { items }),
+  /** What happened, and what was marked done (#305), as Ferlo's own file keeps it. */
+  dayLoad: () => invoke<Day>("day_load"),
+  daySave: (day: Day) => invoke<void>("day_save", { day }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),

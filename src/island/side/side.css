@@ -177,3 +177,29 @@
   text-align: left;
 }
 .stopped .say-act { color: var(--tone-amber); }
+
+/* Where a click led: lit for a moment, for the eye to find it (main.ts's LIT_MS). Drawn again meanwhile, it goes on from where it was. */
+.lit { animation: lit 1.8s ease var(--lit-since, 0s) both; }
+@keyframes lit { 0%, 45% { outline: 2px solid var(--brand); outline-offset: 0; } 100% { outline: 2px solid transparent; outline-offset: 0; } }
+
+/* Just marked done: Undo, for a moment, over the section's foot. */
+.wide { position: relative; }
+.toast {
+  position: absolute;
+  z-index: 3;
+  right: 12px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 70%;
+  padding: 6px 12px;
+  border: 1px solid var(--surface-border);
+  border-radius: 10px;
+  background: var(--surface-raised-solid);
+  color: var(--text);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-card);
+}
+.toast > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast > .btn.btn-text { flex: none; color: var(--brand); font-weight: 600; }

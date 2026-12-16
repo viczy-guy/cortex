@@ -1,14 +1,12 @@
 /**
- * Review requests (#179): the PRs tab, every pull request waiting for the
- * user's review. The facts come from GitHub through Rust; only the words and
- * the order are made here.
+ * Review requests (#179): every pull request waiting for the user's review,
+ * in order, and the words its rows and boxes share. The facts come from
+ * GitHub through Rust.
  */
 
-import { el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import type { PullRequest } from "../../shared/ipc";
 import type { ViewNotice } from "../notices/notices";
-import { atlantisBelow, atlantisLine, type AtlantisActions } from "../atlantis/act";
 
 /** A review request's notice, as `githubNotice` keys it. */
 export const isReview = (notice: ViewNotice): boolean => notice.key.startsWith("github:review:");
@@ -57,41 +55,4 @@ export function longestFirst(x: string | undefined, y: string | undefined): numb
 export function reviewOrder(rows: ReviewRow[]): ReviewRow[] {
   const waiting = (a: ReviewRow, b: ReviewRow): number => longestFirst(a.pull.requested_at, b.pull.requested_at);
   return [...rows].sort((a, b) => Number(b.fresh) - Number(a.fresh) || (a.fresh ? newestFirst(a.pull, b.pull) : waiting(a, b)));
-}
-
-/** The Reviews tab: one row per pull request, a click opens it on GitHub; its Atlantis line under it (#163). */
-export function reviewRows(rows: ReviewRow[], more: number, open: (row: ReviewRow) => void, atlantis: AtlantisActions): HTMLElement {
-  const list = el("div", "rev-rows");
-  if (rows.length === 0) list.append(el("div", "atl-empty", t("reviews.empty")));
-  for (const row of rows) {
-    const { pull } = row;
-    const node = el("button", `rev-row${row.fresh ? " rev-row--new" : ""}`);
-    node.type = "button";
-    node.title = t("rows.open", `${pull.repo}#${pull.number} ${pull.title}`);
-    const sub = el("span", "rev-sub");
-    if (row.fresh) sub.append(el("span", "rev-new", t("reviews.newTag")));
-    sub.append(el("span", "rev-where", pull.author ? `${pull.repo} · ${pull.author}` : pull.repo));
-    node.append(el("span", "rev-num", `#${pull.number}`), el("span", "rev-title", pull.title), el("span", "rev-age", waited(pull.requested_at)), sub);
-    node.addEventListener("click", (event) => {
-      event.stopPropagation();
-      open(row);
-    });
-    list.append(withLine(node, pull, atlantis, row.fresh ? "rev-row--new" : ""));
-  }
-  if (more > 0) list.append(el("div", "github-more", t("github.more", more)));
-  return list;
-}
-
-/**
- * A pull request's row and, under it, its Atlantis line and what the line
- * opened, and `after` (Ready to merge), as one card in the row's ring
- * (`ring`); the row alone without them.
- */
-export function withLine(row: HTMLElement, pull: PullRequest, atlantis: AtlantisActions, ring: string, ...after: HTMLElement[]): HTMLElement {
-  const name = `${pull.repo}#${pull.number}`;
-  const line = atlantisLine(pull.url, pull.plan, name, atlantis);
-  if (!line && after.length === 0) return row;
-  const group = el("div", `pr-group${ring ? ` ${ring}` : ""}`);
-  group.append(row, ...(line ? [line, ...atlantisBelow(pull.url, pull.plan, name, atlantis)] : []), ...after);
-  return group;
 }

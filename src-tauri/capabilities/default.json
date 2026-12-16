@@ -18,6 +18,8 @@
     "allow-conversation-history",
     "allow-conversation-folder",
     "allow-conversations-hide",
+    "allow-day-load",
+    "allow-day-save",
     "allow-conversations-trash",
     "allow-opening-shown",
     "allow-away-now",

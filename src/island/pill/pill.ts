@@ -12,9 +12,13 @@ import type { Tone } from "../notch";
 export interface Line {
   key: string;
   tone: Tone;
-  /** Drawn anew each time: the same line may be in the pill and in the peek. */
-  parts: () => HTMLElement[];
+  /** Drawn anew each time: the same line may be in the pill, in the peek and on Home (`whole`: there is room for more). */
+  parts: (whole?: boolean) => HTMLElement[];
+  /** What its place is for, in a word: "Review". */
+  act: string;
   go: () => void;
+  /** Marks it done; a card only its answer ends. */
+  done?: () => void;
 }
 
 /** The pill shows the first ones, in turns; the number counts them all. */

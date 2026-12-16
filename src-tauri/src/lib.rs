@@ -4,6 +4,7 @@
 mod atlantis;
 mod autostart;
 mod away;
+mod day;
 mod displays;
 mod explain;
 mod extensions;
@@ -259,6 +260,8 @@ pub fn run() {
             transcripts::conversation_folder,
             transcripts::tidy::conversations_hide,
             transcripts::tidy::conversations_trash,
+            day::day_load,
+            day::day_save,
             prefs::language_set,
             gaze::island_gaze_origin,
             windows::splash_done,

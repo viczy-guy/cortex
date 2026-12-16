@@ -6,6 +6,31 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- **The new island.** Closed, it says only what waits for you, one thing at
+  a time, with one number. The pointer over it peeks at the first two; a
+  click opens it, wider, with a sidebar: Home, Agents, PRs, Atlantis and
+  Settings. The line beside the sidebar makes it wider, or only icons
+  (#305).
+- **Home:** what waits for you, each line one click from its exact place,
+  and × to mark it done, with Undo; then what happened today and yesterday,
+  kept on this computer only: a title, a time and where it leads. With the
+  keyboard, J and K walk the lines and E marks one done (#305).
+- **PRs open in place:** a click on a pull request's row shows its checks,
+  what was said on it, Reply…, Approve… and Request changes…, without
+  leaving the island (#305).
+
+### Changed
+
+- On a permission, **Always** moved into "⋯ Always…", which says exactly what
+  it would allow before you allow it; Allow is now "Allow once" (#305).
+- Opening a review request, a failure or changes asked on GitHub no longer
+  clears it: it waits until it is over, or until you mark it done. What you
+  marked done stays done after a restart (#305).
+- Settings → Island no longer orders the tabs: the sidebar has one order
+  (#305).
+
 ## [0.12.1] - 2026-12-14
 
 ### Fixed

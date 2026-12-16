@@ -1,14 +1,6 @@
 /* ---- A box per kind of notice (#255): the same top line, a body of its kind */
 
-.notice-boxes {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 330px;
-}
-.notice-boxes > .btn-clear { align-self: flex-end; }
-
-/* A button in text alone: "Clear all", "Review the first ›". */
+/* A button in text alone. */
 .btn.btn-text {
   padding: 4px;
   border: 0;
@@ -37,8 +29,6 @@
 .box.tone-amber { --ring: var(--tone-amber); }
 .box.tone-red { --ring: var(--tone-red); }
 .box.tone-atlantis { --ring: var(--tone-atlantis); }
-/* The notice whose phrase was on screen as the island opened. */
-.box--lit { box-shadow: var(--shadow-card), inset 0 0 0 1.5px var(--ring); }
 
 .box-head {
   display: flex;
@@ -124,27 +114,7 @@
   white-space: nowrap;
 }
 
-/* A review request: a ticket, who asks on its stub. */
-.box-ticket {
-  position: relative;
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  border-radius: var(--radius-sm);
-  background: var(--btn-neutral-bg);
-}
-.box-ticket::before,
-.box-ticket::after {
-  content: "";
-  position: absolute;
-  left: 34px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--surface-solid);
-}
-.box-ticket::before { top: -6px; }
-.box-ticket::after { bottom: -6px; }
-.box-stub { display: grid; place-items: center; border-right: 1px dashed var(--line-dashed); color: var(--text-dim); }
+/* Somebody's photo, or their initial. */
 .box-face {
   display: grid;
   place-items: center;
@@ -161,15 +131,6 @@
 .box-face--small { width: 16px; height: 16px; font-size: 9px; }
 .box-faces { display: inline-flex; gap: 2px; margin-right: 6px; vertical-align: middle; }
 .box-head > .box-face { margin-left: 6px; }
-.box-ticket-body { min-width: 0; padding: 8px 12px; }
-.box-title {
-  display: block;
-  overflow: hidden;
-  font-size: var(--text-md);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .box-meta {
   display: flex;
   flex-wrap: wrap;
@@ -260,51 +221,6 @@
 .box-check--pending { color: var(--tone-amber); }
 .box-check--failing { background: color-mix(in srgb, var(--tone-red) 18%, transparent); color: var(--tone-red); }
 
-/* An Atlantis plan: its three numbers and where. */
-.box-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.box-plan .atl-envs { margin-left: auto; }
-
-/* Several review requests: a deck, the edges of the cards behind it showing. */
-.box-deck { margin-bottom: 8px; }
-.box-deck::before,
-.box-deck::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 12px;
-  right: 12px;
-  height: 4px;
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-  background: var(--surface-raised-solid);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ring) 30%, transparent);
-}
-.box-deck::after { top: calc(100% + 4px); left: 24px; right: 24px; background: var(--surface-solid); }
-.box-deck-rows { display: flex; flex-direction: column; }
-.box-deck-row {
-  display: grid;
-  /* A long login is cut, not the title. */
-  grid-template-columns: 48px minmax(0, 1fr) fit-content(96px) 64px;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-btn);
-  background: none;
-  color: var(--text-dim);
-  font: var(--text-sm) var(--font);
-  text-align: left;
-  cursor: pointer;
-}
-.box-deck-row:hover { background: var(--fill-hover); }
-.box-deck-row--lit { background: color-mix(in srgb, var(--ring) 12%, transparent); }
-.box-deck-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.box-deck-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.box-deck-num { color: var(--text); font: 600 var(--text-xs) var(--font-mono); }
-.box-deck-title { display: flex; align-items: baseline; gap: 8px; }
-.box-deck-title .plan-chips--mini { margin-left: 0; }
-.box-deck-ago { color: var(--text-faint); font-size: var(--text-xs); text-align: right; }
-
 /* Approve… or Request changes… (#91): the question, your words, what came of it. */
 .box-gap { flex: 1; }
 .box-confirm {
@@ -336,5 +252,3 @@
 .box-as { color: var(--text-dim); font-size: var(--text-sm); }
 .box-done .box-inline { padding: 0 2px; color: var(--text); font-size: var(--text-sm); text-decoration: underline; }
 .box-left { margin-left: 8px; color: var(--text-dim); font-weight: 500; font-variant-numeric: tabular-nums; }
-/* A deck's line opened in place: its box, on the deck's own ground (the ticket's notches cut into it). */
-.box-deck-open { display: grid; gap: 8px; margin: 4px 0 8px; }

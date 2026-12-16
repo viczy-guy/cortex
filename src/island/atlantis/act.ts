@@ -14,7 +14,7 @@ import { fromRust, t } from "../../shared/i18n";
 import { api, type Plan } from "../../shared/ipc";
 import { atlantisIcon } from "../notch";
 import { explainButton, explanation } from "./explain";
-import { doneWords, kindName, printed, resumo, sentence } from "./plans";
+import { doneWords, kindName, printed, resumo } from "./plans";
 
 export interface AtlantisActions {
   /** A page on GitHub: the pull request, the plan's comment. */
@@ -369,42 +369,6 @@ async function send(url: string, plan: Plan, login: string, ask: "plan" | "apply
     Object.assign(step, { phase: "failed", error: String(error) });
   }
   redraw();
-}
-
-/**
- * An Atlantis notice's box (3.10): what was asked and its refusal; the
- * Resumo, its sentence on the button, and what was opened; Apply…'s
- * question; then its buttons, Open PR (`go`: the notice goes; none beside
- * "Ready to merge", which opens it too), More (Explain, Full plan), or
- * Full plan when it failed: its comment not read yet, See the error
- * (`card`: its card in the Atlantis tab, with its projects' logs); and Run
- * plan, Apply…. `name`: the pull request, for a screen reader.
- */
-export function atlantisKit(url: string, raw: Plan, name: string, go: (() => void) | null, card: () => void, actions: AtlantisActions): { above: HTMLElement[]; buttons: HTMLElement[]; below: HTMLElement[] } {
-  const plan = asPlanned(raw);
-  const { top, question: panel } = asking(url, raw, name, actions);
-  const above: HTMLElement[] = [...top];
-  const buttons: HTMLElement[] = go ? [button("btn-neutral", t("plan.openPr"), go)] : [];
-  const below: HTMLElement[] = [];
-  if (planned(plan)) {
-    if (plan.groups.length > 0) {
-      const says = sentence(plan);
-      const sum = toggle(url, "resumo", t("line.resumo"), "btn-text box-sum", actions.redraw, el("span", "box-sum-says", says));
-      sum.setAttribute("aria-label", `${t("line.resumo")} · ${says} · ${name}`);
-      above.push(sum);
-    }
-    above.push(...openedBelow(url, raw, name, actions));
-    const more = moreButtons(url, plan, actions, "btn-neutral", false);
-    if (more.length > 0) buttons.push(toggle(url, "more", t("line.more"), "btn-neutral", actions.redraw));
-    if (more.length > 0 && openOf(url).more) below.push(...more);
-  } else {
-    const comment = plan.comment_url;
-    buttons.push(comment ? button("btn-neutral", t("plan.full"), () => actions.open(comment)) : button("btn-neutral", t("box.seeError"), card));
-  }
-  const asks = atlantisAsks(url, raw, name, actions);
-  if (asks) buttons.push(asks);
-  if (panel) above.push(panel);
-  return { above, buttons, below };
 }
 
 /** "✓ Ready to merge · Open on GitHub" (#163): the merge stays on GitHub. `name`: the pull request, for a screen reader. */

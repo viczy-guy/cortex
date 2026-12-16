@@ -42,8 +42,9 @@ export const pullOf = (url: string): string | null => /^https:\/\/[^/]+\/[^/]+\/
 
 const reason = (notice: ViewNotice): number => (notice.github ? (REASONS[notice.github.kind] ?? Infinity) : 0);
 
-/** A notice you have to do something about: an agent stopped or failed, or one of GitHub's above. */
-export const waits = (notice: ViewNotice): boolean => (notice.github ? reason(notice) < Infinity : notice.tone === "amber" || notice.tone === "red");
+/** A notice you have to do something about: an agent stopped or failed, what the island's reviewer found, or one of GitHub's above. */
+export const waits = (notice: ViewNotice): boolean =>
+  notice.github ? reason(notice) < Infinity : notice.tone === "amber" || notice.tone === "red" || notice.key.startsWith("request-review:");
 
 /** What waits among `notices`, given the most urgent first, in that order. */
 export function needsOf(notices: readonly ViewNotice[]): Need[] {

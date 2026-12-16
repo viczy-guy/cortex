@@ -14,6 +14,7 @@ import {
   type ReplyTurn,
   HOOKS_EVENT,
   GAZE_EVENT,
+  type DayEntry,
   type Gaze,
   GITHUB_EVENT,
   GITHUB_PHOTOS_EVENT,
@@ -62,26 +63,30 @@ import { agentRow, approvalCard, armCard, cardKey, cardLine, cardsOutOfSight, pr
 import { keepReviews, setReviewHooks } from "./github/approve";
 import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./github/reply";
 import { photoKey, setPhotos } from "./github/faces";
-import { ownRows, shownAccounts } from "./github/github";
+import { shownAccounts } from "./github/github";
+import { endedRows, ownRows, type PullActions, reviewRows } from "./github/pulls";
 import { agentIcon, agentKnown, agentTag, byUrgency, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading, stir } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
-import { noticeBoxes } from "./notices/boxes";
+import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
+import { happenedNow, newsCount } from "./home/count";
+import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
+import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
 import { closeHistory, historyDrawn, historyItems, historyOpen, staleHistory } from "./history/history";
 import { replyEscape } from "./history/reply";
 import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, showNow, staleAll, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
-import { agentNotice, facedBy, githubNotice, isAtlantis, joinKind, noticeLine, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
+import { act, agentNotice, facedBy, githubNotice, isAtlantis, joinKind, noticeLine, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
 import { type Onboarding, type Steps, stepsDone } from "./steps/count";
 import { stepsBox } from "./steps/steps";
-import { isReview, reviewOrder, type ReviewRow, reviewRows, waited } from "./github/reviews";
+import { isReview, reviewOrder, type ReviewRow, waited } from "./github/reviews";
 import { chatOf, doneNotice, failureText, pendingRecords, pendingRow, requestById, requestsView, reviewNotice, runningChats, setRequestsView, unansweredNotice } from "./conversations/conversations";
 import { terminalState } from "./box/terminal";
 import { updatePill, updateQuestion } from "./updates/updates";
 import { cornerMoves } from "./fit/fit";
-import { needsOf } from "./needs/needs";
+import { type Need, needsOf, pullOf } from "./needs/needs";
 import { type Line, peek, turn, turns, waitingBadge } from "./pill/pill";
 import { type Section, sectionEmpty, sidebar, sideDragging, type SideItem } from "./side/side";
 import { SIDE_MIN, SIDE_NORMAL } from "./side/width";
@@ -144,7 +149,7 @@ const seen = new Map<string, number>();
 const rungCards = new Set<string>();
 /** Green (finished) or red (failed) sessions nobody clicked yet, kept after the session is gone. */
 const unseen = new Map<string, ViewNotice>();
-/** GitHub notices clicked away; forgotten once the notice goes, so its return is news. */
+/** GitHub notices marked done, on disk too (#305); forgotten once the notice goes, so its return is news. */
 const seenNotices = new Set<string>();
 /** Each account's GitHub notices already there; an account's first answer is not news. */
 const knownNotices = new Map<string, Set<string>>();
@@ -197,9 +202,23 @@ let view: Section | null = null;
 let entering = false;
 /** The section picked last, and when: the island opens on it for ten minutes. */
 let picked: { section: Section; at: number } | null = null;
-/** The notices a click led to: lit where they are, and scrolled to once. */
+/** What a click led to, by its key or its address: lit for a moment where it is, and scrolled to once. */
 let lit = new Set<string>();
+let litAt = 0;
 let scrollToLit = false;
+/** As the `lit` animation lasts in side.css. */
+const LIT_MS = 1800;
+/** The pull request open in PRs, by its address. */
+let prOpen: string | null = null;
+/** It just opened there: it comes into view whole. */
+let scrollToPull = false;
+/** A line of Home led here: "‹ Home" goes back. */
+let fromHome = false;
+/** Home was in sight: what it showed is not new the next time. */
+let homeShown = false;
+/** Just marked done: Undo brings it back for a moment; `end`, once it cannot. */
+let undo: { say: string; back: () => void; end: () => void; timer: number } | null = null;
+const UNDO_MS = 4500;
 /** The sidebar's width, as its line left it. */
 let sideNow = SIDE_NORMAL;
 /** The pill's lines take turns. */
@@ -339,9 +358,12 @@ function freshGithubNotices(): ViewNotice[] {
   const before = new Set(githubNow.map((n) => n.key));
   githubNow = allGithubNotices();
   const standing = new Set(githubNow.map((n) => n.key));
-  for (const key of seenNotices) if (!standing.has(key)) seenNotices.delete(key);
   const fresh: ViewNotice[] = [];
   const accounts = github?.enabled ? shownAccounts(github.accounts) : [];
+  // Only once every account answered: one that failed for a moment would bring back what you marked done.
+  if (accounts.length > 0 && github?.accounts.every((a) => !a.shown || (a.state === "ok" && a.summary !== null))) {
+    for (const key of seenNotices) if (!standing.has(key)) seenNotices.delete(key);
+  }
   for (const login of knownNotices.keys()) {
     if (!accounts.some((a) => a.login === login)) knownNotices.delete(login);
   }
@@ -357,6 +379,7 @@ function freshGithubNotices(): ViewNotice[] {
         const view = githubNotice(notice);
         if (news?.includes(notice.key) && !seenNotices.has(view.key)) {
           cameAway = true;
+          happened(view);
           if (isReview(view)) arrived.add(view.key);
         }
       }
@@ -403,6 +426,8 @@ function updateTone(): void {
   for (const id of cards) rungCards.add(id);
   spoken.push(...requestSpoken.splice(0));
   const came = [...spoken, ...freshGithubNotices()].sort((a, b) => rank(b.tone) - rank(a.tone));
+  for (const view of came) happened(view);
+  keepDone(seenNotices);
   let ring: Tone = newCard ? "amber" : "gray";
   if (away) {
     // Nobody is looking (#157): what came waits on Home, without a sound or a phrase.
@@ -513,7 +538,7 @@ function atlantisWriter(url: string): string | null {
   return owner?.login ?? null;
 }
 
-/** The Reviews tab's rows, and how many more wait than GitHub listed. */
+/** The review requests in PRs, and how many more wait than GitHub listed. */
 function reviewsNow(): { rows: ReviewRow[]; more: number } {
   const rows = [...reviewPulls().values()].map((pull) => {
     const key = `github:review:${pull.url}`;
@@ -523,14 +548,6 @@ function reviewsNow(): { rows: ReviewRow[]; more: number } {
   let more = 0;
   for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) more += Math.max(0, summary.review_requests_total - summary.review_requests.length);
   return { rows: reviewOrder(rows), more };
-}
-
-/** A click on a review row: it opens on GitHub, and its notice goes. */
-function openReview(row: ReviewRow): void {
-  seenNotices.add(row.key);
-  arrived.delete(row.key);
-  void api.openUrl(row.pull.url).catch(() => { /* The notice is cleared either way. */ });
-  render();
 }
 
 /** The island open on a section until a click outside; `keys`: on your click, it takes the keyboard too. */
@@ -550,6 +567,7 @@ function openOn(section: Section, keys = true): void {
 function pick(section: Section): void {
   picked = { section, at: Date.now() };
   lit = new Set();
+  fromHome = false;
   openOn(section);
 }
 
@@ -567,18 +585,79 @@ function foldNow(): void {
   hovered = false;
 }
 
-/** "Clear all" over the notices: each goes, GitHub's included. */
-function clearAll(): void {
-  for (const session of snapshot.sessions) seen.set(sessionKey(session), session.last_event_ms);
-  unseen.clear();
-  requestNotices.clear();
-  failedAlone.clear();
-  for (const notice of githubNow) {
-    seenNotices.add(notice.key);
-    letReplyGo(notice);
+/** What a click led to lights up for a moment, in sight. */
+function light(...keys: string[]): void {
+  lit = new Set(keys);
+  litAt = Date.now();
+  scrollToLit = true;
+}
+
+const isLit = (key: string): boolean => lit.has(key) && Date.now() - litAt < LIT_MS;
+
+/** Done (#305): everything that need stands for goes, with an Undo for a moment. */
+function markDone(need: Need): void {
+  undo?.end();
+  const back: (() => void)[] = [];
+  for (const { key, ...notice } of need.notices) {
+    if (notice.github) {
+      const fresh = arrived.delete(key);
+      seenNotices.add(key);
+      back.push(() => {
+        seenNotices.delete(key);
+        if (fresh) arrived.add(key);
+      });
+    } else if (requestNotices.delete(key)) back.push(() => requestNotices.set(key, { key, ...notice }));
+    else {
+      const before = seen.get(key);
+      const gone = unseen.get(key);
+      if (notice.session) seen.set(key, notice.session.last_event_ms);
+      unseen.delete(key);
+      back.push(() => {
+        if (before === undefined) seen.delete(key);
+        else seen.set(key, before);
+        if (gone) unseen.set(key, gone);
+      });
+    }
   }
-  quiet();
+  const end = (): void => {
+    window.clearTimeout(undo?.timer);
+    undo = null;
+    // Not before: the words of a reply you were writing come back with it.
+    for (const notice of need.notices) {
+      letReplyGo(notice);
+      failedAlone.delete(notice.key.replace(/^request(-wait)?:/, ""));
+    }
+  };
+  undo = {
+    say: noticeLine(need.lead, pullByUrl)[1]?.querySelector("b")?.textContent ?? need.lead.say,
+    back: () => {
+      window.clearTimeout(undo?.timer);
+      undo = null;
+      for (const one of back) one();
+      render();
+    },
+    end,
+    timer: window.setTimeout(() => {
+      end();
+      render();
+    }, UNDO_MS),
+  };
+  // The keys go on to the next line.
+  const held = document.activeElement?.closest(".home-need") !== null && document.activeElement !== null;
+  const rows = [...root.querySelectorAll<HTMLElement>(".home-go")].map((row) => row.dataset.focus);
+  const at = rows.indexOf(`need ${need.key}`);
+  const next = rows[at + 1] ?? rows[at - 1];
   render();
+  if (held && next) [...root.querySelectorAll<HTMLElement>(".home-go")].find((row) => row.dataset.focus === next)?.focus({ preventScroll: true });
+}
+
+/** "Done: ana asks for your review · Undo", over the section's foot. */
+function undoToast(): HTMLElement[] {
+  if (!undo) return [];
+  const node = el("div", "toast");
+  node.setAttribute("role", "status");
+  node.append(el("span", undefined, t("needs.doneSay", undo.say)), button("btn-text", t("reply.undo"), undo.back));
+  return [node];
 }
 
 /** Opened by a click, the island stays open until a click outside; Rust reports that click (#173). */
@@ -605,6 +684,7 @@ function setPinned(on: boolean): void {
 function openAtlantis(url: string | null): void {
   focus = url;
   scrollToFocus = true;
+  if (url) light(url);
   openOn("atlantis");
 }
 
@@ -615,16 +695,74 @@ function goToCard(notice: ViewNotice): void {
   else actOn(notice);
 }
 
-/** A notice's exact place, the notice staying: its card, its row, its box. */
+/** A notice's exact place, the notice staying: its card, its pull request, its conversation. */
 function goTo(notice: ViewNotice): void {
-  lit = new Set([notice.key]);
-  scrollToLit = true;
+  fromHome = view === "notices" && pinned;
+  light(notice.key);
   if (!notice.github) {
-    // A conversation asked from the island opens its history; one in a terminal, its row.
+    // A conversation asked from the island opens its history; one in a terminal, its row among those at work.
     if (requestNotices.has(notice.key)) actOn(notice);
-    else openOn("agents");
+    else {
+      if (historyOpen()) closeHistory(false);
+      showNow();
+      openOn("agents");
+    }
   } else if (isAtlantis(notice)) goToCard(notice);
-  else openOn("notices");
+  else openPull(notice.github.url, notice.key);
+}
+
+/** PRs with that pull request open and lit; `key`, the notice that has a box of its own there. */
+function openPull(url: string, key = ""): void {
+  prOpen = pullOf(url) ?? url;
+  light(prOpen, key);
+  openOn("prs");
+}
+
+/** Whether PRs shows it: among the reviews asked, yours, or the ones that ended. */
+const inPulls = (url: string): boolean => {
+  const pull = pullOf(url);
+  return pull !== null && (pullByUrl(pull, true) ?? pullByUrl(pull, false) ?? endedPulls().find((p) => p.url === pull)) !== undefined;
+};
+
+/** The pull requests that ended lately: the ones you approved, and yours Atlantis still tells of. */
+function endedPulls(): PullRequest[] {
+  const open = new Set([...reviewPulls().keys()]);
+  const ended = new Map<string, PullRequest>();
+  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
+    for (const pull of summary.mine) open.add(pull.url);
+    for (const pull of [...summary.approved_merged, ...summary.atlantis.filter((w) => w.merged).map((w) => w.pull)]) ended.set(pull.url, pull);
+  }
+  return [...ended.values()].filter((pull) => !open.has(pull.url));
+}
+
+/** Where a line of what happened leads (#305): in Ferlo while it still shows it, else its page on GitHub. */
+function placeOf(entry: DayEntry): Section | null {
+  if (entry.area === "agents") return "agents";
+  const pull = entry.url ? pullOf(entry.url) : null;
+  if (entry.area === "infra" && atlantisCards(pull).some((w) => w.pull.url === pull)) return "atlantis";
+  return entry.url && inPulls(entry.url) ? "prs" : null;
+}
+
+function goToEntry(entry: DayEntry): void {
+  const place = placeOf(entry);
+  if (place === null) {
+    if (entry.url) openLink(entry.url);
+    return;
+  }
+  fromHome = true;
+  if (place === "agents") openConversation(entry.agent ?? "", entry.session ?? null);
+  else if (place === "atlantis") openAtlantis(pullOf(entry.url ?? ""));
+  else openPull(entry.url ?? "");
+}
+
+/** A conversation's history (#263), once listed; without one, the list. */
+function openConversation(agent: string, session: string | null): void {
+  const known = agent === "claude-code" ? "claude" : agent === "codex" ? "codex" : null;
+  openListed(known && session ? { agent: known, id: session } : null);
+  if (historyOpen()) closeHistory(false);
+  // The box gives way, what you wrote kept: the history is what you asked for.
+  closeAsk();
+  openOn("agents");
 }
 
 /** At most this many cards in the Atlantis section, as each account sends them. */
@@ -671,7 +809,10 @@ function setClock(on: boolean): void {
   }
 }
 
-/** A click on one notice in the list: that one goes, and GitHub's open. */
+/** What only a change on GitHub ends, or your Done: opened, it still waits for you (#305). */
+const STAYS: ReadonlySet<GithubNotice["kind"]> = new Set(["review", "failed", "action", "changes_requested", "plan_destroys", "plan_failed", "apply_failed"]);
+
+/** A notice's own button: what was only to read goes, and GitHub's open. */
 function actOn(notice: ViewNotice): void {
   if (requestNotices.delete(notice.key)) {
     // Its conversation's history, with its reply (#263): a reply that failed before it ran has no session of its own, its conversation has.
@@ -686,17 +827,15 @@ function actOn(notice: ViewNotice): void {
     }
     const record = requestById(id);
     const session = record?.session ?? chatOf(id)?.session;
-    openListed(record && session ? { agent: record.agent === "claude-code" ? "claude" : "codex", id: session } : null);
-    if (historyOpen()) closeHistory(false);
-    // The box gives way, what you wrote kept: the history is what you asked for.
-    closeAsk();
-    openOn("agents");
+    openConversation(record?.agent ?? "", session ?? null);
     return;
   }
   if (notice.url) {
-    seenNotices.add(notice.key);
-    letReplyGo(notice);
-    arrived.delete(notice.key);
+    if (!notice.github || !STAYS.has(notice.github.kind)) {
+      seenNotices.add(notice.key);
+      letReplyGo(notice);
+      arrived.delete(notice.key);
+    }
     void api.openUrl(notice.url).catch(() => { /* The notice is cleared either way. */ });
     render();
     return;
@@ -738,6 +877,7 @@ interface Waiting {
   tone: Tone;
   /** What they say: the same, nothing to draw again. */
   key: string;
+  needs: Need[];
 }
 
 function waitingNow(stand: ViewNotice[]): Waiting {
@@ -745,12 +885,20 @@ function waitingNow(stand: ViewNotice[]): Waiting {
   const needs = needsOf(stand);
   return {
     lines: [
-      ...cards.map((card): Line => ({ key: card.request_id, tone: "amber", parts: () => cardLine(card), go: () => openOn("agents") })),
-      ...needs.map((need): Line => ({ key: need.key, tone: need.tone, parts: () => noticeLine(need.lead, pullByUrl), go: () => goTo(need.lead) })),
+      ...cards.map((card): Line => ({ key: card.request_id, tone: "amber", parts: () => cardLine(card), act: t("needs.answer"), go: () => goToCards() })),
+      ...needs.map((need): Line => ({ key: need.key, tone: need.tone, parts: (whole) => noticeLine(need.lead, pullByUrl, whole), act: act(need.lead), go: () => goTo(need.lead), done: () => markDone(need) })),
     ],
     tone: topTone([...cards.map((): Tone => "amber"), ...needs.map((n) => n.tone)]),
     key: [...cards.map((c) => c.request_id), ...needs.map((n) => lineKey(n.lead))].join(),
+    needs,
   };
+}
+
+/** Agentes, on the card that waits for your answer. */
+function goToCards(): void {
+  fromHome = view === "notices" && pinned;
+  if (historyOpen()) closeHistory(false);
+  openOn("agents");
 }
 
 /** Everything the folded pill shows: the same key means nothing to repaint. */
@@ -1089,6 +1237,14 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   // The update's question was for that look (#265): the pill asks again.
   updateAsk = false;
   lit = new Set();
+  prOpen = null;
+  fromHome = false;
+  undo?.end();
+  if (homeShown) {
+    homeShown = false;
+    sawDay();
+    homeClosed();
+  }
   for (const key of reviewsSeen) arrived.delete(key);
   reviewsSeen.clear();
   focus = null;
@@ -1169,7 +1325,7 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   }
   const grown = mode === "card" ? panel(cardsInView())
     // At the side the balloon stays under the pointer while it speaks.
-    : mode === "peek" && !(side && phrase) ? peek(waiting.lines, 0, () => openOn("notices"), updatePills()) : null;
+    : mode === "peek" && !(side && phrase) ? peek(waiting.lines, newsNow(waiting), () => openOn("notices"), updatePills()) : null;
   if (grown) {
     if (side) {
       const body = el("div", "side-grown");
@@ -1214,8 +1370,7 @@ function openPhrase(phrase: Phrase): void {
     goTo(one);
     return;
   }
-  lit = new Set(phrase.notices.map((n) => n.key));
-  scrollToLit = true;
+  light(...phrase.notices.flatMap((n) => [n.key, ...(n.github ? [pullOf(n.github.url) ?? ""] : [])]));
   // Mentions, comments, assignments and merges (#260) are told only on Home.
   if (!one || phrase.many || (one.github && NOTICE_SWITCH[one.github.kind])) openOn("notices");
   else openOn(!one.github ? "agents" : isAtlantis(one) ? "atlantis" : "prs");
@@ -1235,13 +1390,19 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   const wide = el("div", "wide");
   wide.append(...openNodes(shown, waiting));
   setClass(true);
+  root.style.setProperty("--lit-since", `${litAt - Date.now()}ms`);
   root.classList.remove("island--fan");
   keepScroll(() => root.replaceChildren(wide, gripNode()));
   if (!resizing) applySize();
   // What a click led to comes into view (#255).
   if (scrollToLit) {
     scrollToLit = false;
-    (root.querySelector(".box-deck-row--lit") ?? root.querySelector(".box--lit, .row--lit"))?.scrollIntoView({ block: "nearest" });
+    // The most inner one: a comment's box, in its pull request's row.
+    [...root.querySelectorAll(".lit")].at(-1)?.scrollIntoView({ block: "nearest" });
+  }
+  if (scrollToPull) {
+    scrollToPull = false;
+    [...root.querySelectorAll<HTMLElement>(".pr-group")].find((row) => row.dataset.url === prOpen)?.scrollIntoView({ block: "nearest" });
   }
   if (scrollToFocus) {
     scrollToFocus = false;
@@ -1504,7 +1665,9 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   const body = el("div", `main main--${section}${entering ? " main--enter" : ""}`);
   entering = false;
   body.dataset.scroll = `main ${section}`;
-  body.append(...sectionItems(section, accounts, reviews));
+  if (section === "notices") homeShown = true;
+  else if (fromHome) body.append(button("main-back", `‹ ${t("tabs.notices")}`, () => pick("notices")));
+  body.append(...sectionItems(section, accounts, reviews, waiting));
   return [
     ...sidebar({
       mascot: mascotNode(),
@@ -1520,6 +1683,7 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
       dropped: render,
     }),
     body,
+    ...undoToast(),
   ];
 }
 
@@ -1541,33 +1705,110 @@ function stoppedLine(): HTMLElement[] {
   return [line];
 }
 
-function sectionItems(section: Section, accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>): HTMLElement[] {
+/** What a notice's box and a pull request's row may do. */
+const boxActions: BoxActions = { act: actOn, pull: pullByUrl, mine: ownPull, replier: replierOf, open: openLink };
+
+/** PRs (#305): what asks for your review, yours, the ones that ended, and what was said on any other. */
+function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>, waiting: Waiting): HTMLElement[] {
+  for (const row of reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
+  const stand = activeNotices();
+  const actions: PullActions = {
+    ...boxActions,
+    redraw: render,
+    writer: atlantisWriter,
+    reviewer: reviewerOf,
+    shown: prOpen,
+    toggle: (url) => {
+      prOpen = prOpen === url ? null : url;
+      scrollToPull = prOpen !== null;
+      render();
+    },
+    notices: (url) => stand.filter((n) => n.github && pullOf(n.github.url) === url),
+    done: (url) => {
+      const need = waiting.needs.find((n) => n.key === url);
+      return need ? () => markDone(need) : null;
+    },
+    lit: isLit,
+  };
+  const mine = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
+  const ended = endedPulls();
+  const others = waiting.needs.flatMap((need) => need.notices).filter((n) => n.github && !isAtlantis(n) && !inPulls(n.github.url));
+  return [
+    el("div", "main-title", t("prs.review", reviews.rows.length + reviews.more)),
+    reviewRows(reviews.rows, reviews.more, actions),
+    ...(others.length > 0 ? [el("div", "main-title", t("prs.others")), ...others.map((n) => noticeBox(n, boxActions, isLit(n.key)))] : []),
+    el("div", "main-title", t("prs.mine", mine)),
+    ownRows(accounts, actions),
+    ...(ended.length > 0 ? [el("div", "main-title", t("prs.ended", ended.length)), endedRows(ended, actions)] : []),
+  ];
+}
+
+/** What came since you last looked, without what still waits for you. */
+const newsNow = (waiting: Waiting): number => newsCount(happenedNow(dayNow().entries, waitingKeys(waiting)), dayNow().seen_ms);
+const waitingKeys = (waiting: Waiting): Set<string> => new Set(waiting.needs.flatMap((need) => need.notices.map(dayKey)));
+
+/** Home (#305): what waits for you, then what happened. */
+function homeItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>, waiting: Waiting): HTMLElement[] {
+  const now = Date.now();
+  const { entries, seen_ms } = dayNow();
+  const told = happenedNow(entries, waitingKeys(waiting));
+  return [
+    homeHead(entries, now),
+    ...(updateAsk ? [updateQuestionBox()] : []),
+    ...updatePills(),
+    ...(steps ? [firstSteps()] : []),
+    glances(glancesNow(accounts, reviews), pick),
+    ...waitingRows(waiting.lines),
+    ...happenedRows(told, seen_ms, newsCount(told, seen_ms), now, {
+      go: goToEntry,
+      place: (entry) => {
+        const place = placeOf(entry);
+        return place ? `${t(`tabs.${place}`)} ›` : "GitHub ↗";
+      },
+      seen: () => {
+        sawDay();
+        render();
+      },
+      redraw: render,
+    }),
+  ];
+}
+
+/** The other sections at a glance; only the ones the sidebar has. */
+function glancesNow(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>): Glance[] {
+  const busy = snapshot.sessions.filter((s) => s.state === "working" || s.state === "thinking");
+  const folders = [...new Set(busy.map((s) => s.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? s.key.agent))];
+  const cards: Glance[] = [{ id: "agents", say: t("side.working", busy.length), small: folders.join(", ") || t("home.noAgents") }];
+  if (accounts.length > 0) {
+    const mine = accounts.flatMap(({ summary }) => summary.mine);
+    const broken = mine.filter((pull) => pull.checks === "failing").length;
+    const count = reviews.rows.length + reviews.more + accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
+    cards.push({ id: "prs", say: t("home.openPulls", count), small: broken > 0 ? t("home.broken", broken) : t("home.noneBroken"), bad: broken > 0 });
+  }
+  if (atlantisSeen) {
+    const first = atlantisNow.find((w) => running(w.pull.plan));
+    const plan = first?.pull.plan;
+    cards.push({
+      id: "atlantis",
+      say: atlantisRuns > 0 ? t("home.running", atlantisRuns) : t("home.atlantisIdle"),
+      small: first && plan ? `#${first.pull.number} · ${plan.stage === "applying" ? "apply" : "plan"}${plan.env ? ` · ${plan.env}` : ""}` : t("home.noPlan"),
+    });
+  }
+  return cards;
+}
+
+function sectionItems(section: Section, accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>, waiting: Waiting): HTMLElement[] {
   switch (section) {
     case "agents":
       return [sectionHead(section), ...cardsInView(), ...agentItems(snapshot.sessions.length)];
-    case "prs": {
-      for (const row of reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
-      const actions = { open: openLink, redraw: render, writer: atlantisWriter };
-      return [
-        ...stoppedLine(),
-        sectionHead(section),
-        el("div", "main-title", t("prs.review")),
-        reviewRows(reviews.rows, reviews.more, openReview, actions),
-        el("div", "main-title", t("prs.mine")),
-        ownRows(accounts, openLink, actions),
-      ];
-    }
+    case "prs":
+      return [...stoppedLine(), sectionHead(section), ...pullItems(accounts, reviews, waiting)];
     case "atlantis": {
       const cards = atlantisCards();
       return [...stoppedLine(), sectionHead(section), cards.length > 0 ? atlantisList(cards) : sectionEmpty(section, mascot)];
     }
-    default: {
-      const notices = activeNotices();
-      const boxes = notices.length > 0
-        ? noticeBoxes(notices, { act: actOn, clearAll, plan: goToCard, pull: pullByUrl, mine: ownPull, reviewer: reviewerOf, replier: replierOf, open: openLink, redraw: render, writer: atlantisWriter }, lit)
-        : sectionEmpty("notices", mascot);
-      return [...stoppedLine(), ...(updateAsk ? [updateQuestionBox()] : []), ...updatePills(), ...(steps ? [firstSteps()] : []), boxes];
-    }
+    default:
+      return homeItems(accounts, reviews, waiting);
   }
 }
 
@@ -1591,7 +1832,10 @@ function agentItems(count: number): HTMLElement[] {
     return [box(), viewSwitch(count, render), ...pending, ...allItems(live, render, just)];
   }
   const top = [box(), viewSwitch(count, render), ...pending];
-  if (count === 0) return pending.length > 0 ? top : [...top, sectionEmpty("agents", mascot)];
+  // Failed, and its conversation is over: it has no row, only what it had to say.
+  const live = new Set(snapshot.sessions.map(sessionKey));
+  top.push(...[...unseen.values()].filter((n) => n.tone === "red" && !live.has(n.key)).map((n) => noticeBox(n, boxActions, isLit(n.key))));
+  if (count === 0) return top.length > 2 ? top : [...top, sectionEmpty("agents", mascot)];
   return [
     ...top,
     ...byUrgency(snapshot.sessions, toneOf).map((session) => {
@@ -1599,9 +1843,15 @@ function agentItems(count: number): HTMLElement[] {
       const ago = waited(new Date(session.last_event_ms).toISOString());
       const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
       if (session.key.session_id === just) row.classList.add("agent-just");
-      if (session.helpers.length === 0) return row;
-      const group = el("div", `agent-group tone-${tone}`);
-      group.append(row, helperRows(session, sessionKey(session), mascot, render));
+      const lights = isLit(sessionKey(session)) ? " lit" : "";
+      // Until you click it: its question, where it failed, or what it took.
+      const detail = tone === "gray" ? [] : agentDetail(session);
+      if (session.helpers.length === 0 && detail.length === 0) {
+        row.className += lights;
+        return row;
+      }
+      const group = el("div", `agent-group tone-${tone}${lights}`);
+      group.append(row, ...detail, ...(session.helpers.length > 0 ? [helperRows(session, sessionKey(session), mascot, render)] : []));
       return group;
     }),
   ];
@@ -1638,7 +1888,11 @@ function atlantisList(cards: Watched[]): HTMLElement {
     redraw: render,
     writer: atlantisWriter,
   };
-  for (const watched of cards) list.append(atlantisCard(watched, watched.pull.url === open, actions));
+  for (const watched of cards) {
+    const card = atlantisCard(watched, watched.pull.url === open, actions);
+    card.classList.toggle("lit", isLit(watched.pull.url));
+    list.append(card);
+  }
   return list;
 }
 
@@ -1960,6 +2214,9 @@ async function startUpdate(now: boolean): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function start(): Promise<void> {
+  // Before the first notice: what was marked done stays so, and what comes joins the day (#305).
+  await loadDay();
+  for (const key of dayNow().done) seenNotices.add(key);
   listenForDrags();
   listenForResizes();
   let awayChanged = false;
@@ -2111,6 +2368,10 @@ async function start(): Promise<void> {
     // the box and the fan, open, keep their keys.
     const inView = root.querySelector<HTMLElement>(".permission")?.dataset.card ?? null;
     if (!askOpen() && !fanOpen() && cardKey(event, inView)) return;
+    if (view === "notices" && pinned && homeKey(event, root)) {
+      event.preventDefault();
+      return;
+    }
     // Esc held down folds nothing more: its first press may have denied a card.
     if (event.key !== "Escape" || event.isComposing || event.repeat) return;
     if (fanOpen()) {
