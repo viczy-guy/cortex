@@ -128,10 +128,11 @@ fn link(text: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// The `)` that ends a link: a search's address has pairs of its own, as in
-/// `currentUser()`. With one left open, the first there is.
+/// `currentUser()`. With one left open, the first there is. It reads only so
+/// far: a hostile comment is thousands of these, each left open.
 pub(crate) fn link_end(rest: &str) -> Option<usize> {
     let mut open = 0;
-    for (at, c) in rest.char_indices() {
+    for (at, c) in rest.char_indices().take(8_000) {
         match c {
             ')' if open == 0 => return Some(at),
             ')' => open -= 1,
