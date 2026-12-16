@@ -72,7 +72,7 @@ are doing.
   size is kept, and a double click on the grip puts it back as it came.
 - **The sidebar** (#305): Home; Work: Agents always, PRs while GitHub is on
   with an account shown, and Atlantis from the first time the island has a
-  plan's card to show since Ferlo started; Settings at its foot, which opens
+  plan's card to show since Ferlo started; Tools: the Terminal; Settings at its foot, which opens
   its window. Always in that order. Each counts what it holds; Home's number
   is what waits for you, in the color of the most urgent. The line beside it
   drags it from 46 to 280 points (178 as it comes; a double click or Home and
@@ -826,13 +826,18 @@ invalid question among them. Anything else is left to the terminal.
   read it (its counts, alerts and changes by resource). The three answers
   replace the button, marked "written by Claude Code · may be wrong"; asked
   again for the same plan run, the same answer. A new plan run asks anew.
-- **The terminal**: a click on its icon starts your login shell in your home
-  folder (PowerShell on Windows), inside the box, with ⤢ to make it taller.
-  It keeps running while the island folds; **End** closes it, and so do its
-  `exit` and quitting Ferlo. Esc inside it is the shell's (vim, a pager): the
-  box closes with **Close**. A conversation's **Continue** (#262) starts its
-  agent there instead of the shell, in the conversation's folder ("Claude
-  Code · going on with the conversation").
+- **The terminal** has a section of its own in the sidebar, under **Tools**
+  (#305). **Open terminal** there, or a click on its icon beside who answers
+  (or in the fan), starts your login shell in your home folder (PowerShell on
+  Windows); opening the section alone starts nothing. It is as tall as the
+  section, so the grip makes it bigger. It keeps running while the island is
+  closed or on another section, a green dot beside its name; **End** closes
+  it, and so do its `exit` and quitting Ferlo. With the keys in it, every key
+  is the shell's, Esc too (vim, a pager), and ↵ never answers a card; a click
+  outside closes the island. A card that comes meanwhile is a line on top,
+  **Answer ›**. A conversation's **Continue** (#262) starts its agent there
+  instead of the shell, in the conversation's folder ("Claude Code · going on
+  with the conversation"), with a link back to its history.
 - **Kept:** the last 50 requests, in a private file in the data folder.
 - **No `claude`:** the box says how to install it; Settings → Claude Code shows
   which one Ferlo found.

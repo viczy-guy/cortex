@@ -86,7 +86,7 @@ import { type Onboarding, type Steps, stepsDone } from "./steps/count";
 import { stepsBox } from "./steps/steps";
 import { isReview, reviewOrder, type ReviewRow, waited } from "./github/reviews";
 import { chatOf, doneNotice, failureText, pendingRecords, pendingRow, requestById, requestsView, reviewNotice, runningChats, setRequestsView, unansweredNotice } from "./conversations/conversations";
-import { terminalState } from "./box/terminal";
+import { openShell, setShellHooks, shellDrawn, shellItems, shellLive, shellOpened } from "./box/shell";
 import { updatePill, updateQuestion } from "./updates/updates";
 import { cornerMoves } from "./fit/fit";
 import { type Need, needsOf, pullOf } from "./needs/needs";
@@ -562,6 +562,7 @@ function openOn(section: Section, keys = true): void {
     if (!askOpen()) holdKeys("click", true);
   }
   entering ||= view !== section;
+  if (section === "terminal") shellOpened();
   view = section;
   render();
 }
@@ -1415,6 +1416,7 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   askDrawn();
   fieldsDrawn();
   historyDrawn();
+  shellDrawn(view === "terminal");
   void fitWindowToContent(before, drawnMode !== "open");
 }
 
@@ -1451,6 +1453,11 @@ function openBox(picked?: FanPick): void {
     return;
   }
   // Open already: the mascot's click keeps it as it is (the trust question), in sight.
+  if (picked === "terminal") {
+    closeFan();
+    openShell();
+    return;
+  }
   if (!askOpen() || picked !== undefined) openAsk(picked);
   showBox();
 }
@@ -1556,11 +1563,8 @@ function updatePills(): HTMLElement[] {
   return [updatePill(updates, runningChats().length, updateClicked, () => void api.updatesWait(false).catch(() => { /* Still waiting: the × stays. */ }))];
 }
 
-/** The island's Terminal runs a shell: a restart closes it (#265). */
-const terminalOpen = (): boolean => ["starting", "on"].includes(terminalState());
-
 /** The question has something to ask about: a ready update, no card first, and conversations or the Terminal it would stop. */
-const updateAskable = (): boolean => updates?.state === "ready" && snapshot.approvals.length === 0 && (runningChats().length > 0 || terminalOpen());
+const updateAskable = (): boolean => updates?.state === "ready" && snapshot.approvals.length === 0 && (runningChats().length > 0 || shellLive());
 
 /** The update pill's click: over the island's own conversations, or its Terminal, it asks first, on your click; else the update screen. */
 function updateClicked(): void {
@@ -1593,7 +1597,7 @@ function updateAnswered(): void {
 }
 
 function updateQuestionBox(): HTMLElement {
-  return updateQuestion(runningChats(), terminalOpen(), {
+  return updateQuestion(runningChats(), shellLive(), {
     now: () => {
       updateAnswered();
       void startUpdate(true);
@@ -1663,7 +1667,7 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   if (atlantisCards().length > 0) atlantisSeen = true;
   if (atlantisSeen) work.push({ id: "atlantis", count: atlantisCards().length });
   // Its section gone (GitHub turned off, say): Home, always there.
-  const section = shown === "notices" || work.some((item) => item.id === shown) ? shown : "notices";
+  const section = shown === "notices" || shown === "terminal" || work.some((item) => item.id === shown) ? shown : "notices";
   view = section;
   const body = el("div", `main main--${section}${entering ? " main--enter" : ""}`);
   entering = false;
@@ -1677,7 +1681,7 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
       status: statusLine(waiting),
       home: { id: "notices", count: waiting.lines.length, tone: waiting.tone },
       work,
-      tools: [],
+      tools: [{ id: "terminal", live: shellLive() }],
       shown: section,
       width: sideNow,
       fixed: standing(),
@@ -1810,6 +1814,8 @@ function sectionItems(section: Section, accounts: ReturnType<typeof shownAccount
       const cards = atlantisCards();
       return [...stoppedLine(), sectionHead(section), cards.length > 0 ? atlantisList(cards) : sectionEmpty(section, mascot)];
     }
+    case "terminal":
+      return [...stoppedLine(), ...shellItems()];
     default:
       return homeItems(accounts, reviews, waiting);
   }
@@ -2453,6 +2459,11 @@ async function start(): Promise<void> {
   // Approve… or Request changes… clicked: the island stays open on it until a click outside (#91).
   setReviewHooks(render, () => setPinned(true));
   setReplyHooks(render, () => setPinned(true));
+  setShellHooks({
+    redraw: render,
+    open: () => openOn("terminal"),
+    talk: ({ agent, id }) => openConversation(agent === "claude" ? "claude-code" : agent, id),
+  });
   setAskHooks(render, (id) => {
     // Sent: the island stays open on the list, the new conversation outlined in it (#263), until a click elsewhere.
     justSent = id;

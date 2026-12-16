@@ -183,8 +183,8 @@ which this record binds.
     subscription a second time.
 13. **The terminal inside Ferlo is your own shell, only on your click.** A
     click on its icon starts your login shell in a pseudo-terminal, in your
-    home folder, drawn in the island's box (on Windows, PowerShell as Windows
-    ships it, by its full path). What reaches it is what you type
+    home folder, drawn in a section of its own in the island (#305; in its box
+    until then) (on Windows, PowerShell as Windows ships it, by its full path). What reaches it is what you type
     or paste into it, and the terminal's own replies to your shell's
     questions about the screen; nothing that arrives (a hook event, GitHub, an
     agent) can type in it, and it is not an agent, so it has no cards. What

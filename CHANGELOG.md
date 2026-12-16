@@ -10,8 +10,8 @@ follows [Semantic Versioning](https://semver.org).
 
 - **The new island.** Closed, it says only what waits for you, one thing at
   a time, with one number. The pointer over it peeks at the first two; a
-  click opens it, wider, with a sidebar: Home, Agents, PRs, Atlantis and
-  Settings. The line beside the sidebar makes it wider, or only icons
+  click opens it, wider, with a sidebar: Home, Agents, PRs, Atlantis, the
+  Terminal and Settings. The line beside the sidebar makes it wider, or only icons
   (#305).
 - **Home:** what waits for you, each line one click from its exact place,
   and × to mark it done, with Undo; then what happened today and yesterday,
@@ -29,6 +29,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- The island's Terminal has its own place in the sidebar, as tall as the
+  island, with a green dot while it runs (#305).
 - On a permission, **Always** moved into "⋯ Always…", which says exactly what
   it would allow before you allow it; Allow is now "Allow once" (#305).
 - Opening a review request, a failure or changes asked on GitHub no longer

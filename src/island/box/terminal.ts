@@ -1,5 +1,5 @@
 /**
- * The terminal in the island's box (#86, ADR 0006, 13): your shell, drawn
+ * The island's terminal (#86, ADR 0006, 13): your shell, drawn
  * by xterm.js. It starts on your click and runs until your "End", its
  * `exit`, or Ferlo quitting: the island folding away only hides it. One
  * element across the island's redraws: each new box takes it in. Each
