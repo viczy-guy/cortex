@@ -6,9 +6,8 @@
  * shell gets a fresh xterm: nothing an older one printed can answer for it.
  */
 
-import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
-import "@xterm/xterm/css/xterm.css";
+import type { FitAddon } from "@xterm/addon-fit";
+import type { Terminal } from "@xterm/xterm";
 import { el } from "../../shared/dom";
 import { api, type TerminalOutput, type TerminalResume } from "../../shared/ipc";
 
@@ -18,6 +17,13 @@ const PIECE = 16_000;
 const RETRY_MS = 50;
 /** What was drawn is told in steps this size, well under what Rust lets wait (1 MiB). */
 const DRAWN_STEP = 128 * 1024;
+
+/** xterm.js is most of the island's code: read at your first terminal, not at launch (#305). */
+const load = async (): Promise<{ Term: typeof Terminal; Fit: typeof FitAddon }> => {
+  const [{ Terminal: Term }, { FitAddon: Fit }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit"), import("@xterm/xterm/css/xterm.css")]);
+  return { Term, Fit };
+};
+let lib: Awaited<ReturnType<typeof load>> | null = null;
 
 type Status =
   | { state: "off" }
@@ -40,6 +46,8 @@ let writes: Promise<unknown> = Promise.resolve();
 let early: string[] = [];
 /** Bytes drawn and not told yet. */
 let drawn = 0;
+/** The keys go to it once it is there. */
+let wantKeys = false;
 /** The conversation the one started goes on with (#262); none, your shell. */
 let resuming: TerminalResume | null = null;
 let redraw: () => void = () => {
@@ -59,6 +67,16 @@ export function startTerminal(onChange: () => void, resume: TerminalResume | nul
   drawn = 0;
   resuming = resume;
   status = { state: "starting", asked: false };
+  if (lib) return;
+  const mine = session;
+  load().then((loaded) => {
+    lib = loaded;
+    if (mine === session) terminalDrawn(false);
+  }).catch((error: unknown) => {
+    if (mine !== session) return;
+    status = { state: "failed", error: String(error) };
+    redraw();
+  });
 }
 
 /** The conversation the terminal goes on with, if that is what it runs. */
@@ -75,6 +93,7 @@ export function endTerminal(): void {
 
 /** The island folded: the keys leave the shell (it keeps running). */
 export function blurTerminal(): void {
+  wantKeys = false;
   term?.blur();
 }
 
@@ -89,7 +108,9 @@ export const terminalFocused = (): boolean => host !== null && host.contains(doc
 /** Called once the island drew: xterm opens in its element (it measures there), the shell starts at that size, the keys go to it. */
 export function terminalDrawn(takeFocus: boolean): void {
   if (!host || !host.isConnected || status.state === "off" || status.state === "failed") return;
-  const xterm = term ?? open(host);
+  wantKeys ||= takeFocus;
+  if (!lib) return;
+  const xterm = term ?? open(host, lib);
   fit?.fit();
   if (status.state === "starting" && !status.asked) {
     status.asked = true;
@@ -114,7 +135,8 @@ export function terminalDrawn(takeFocus: boolean): void {
       redraw();
     });
   }
-  if (takeFocus) xterm.focus();
+  if (wantKeys) xterm.focus();
+  wantKeys = false;
 }
 
 /** What the shell sent: its output (a large piece may come as a list of bytes), or its end. */
@@ -135,10 +157,10 @@ function take(xterm: Terminal, message: TerminalOutput): void {
   }
 }
 
-function open(node: HTMLElement): Terminal {
+function open(node: HTMLElement, { Term, Fit }: NonNullable<typeof lib>): Terminal {
   const css = getComputedStyle(document.documentElement);
   const token = (name: string, fallback: string): string => css.getPropertyValue(name).trim() || fallback;
-  const xterm = new Terminal({
+  const xterm = new Term({
     fontFamily: token("--font-mono", "monospace"),
     fontSize: 11.5,
     lineHeight: 1.15,
@@ -152,7 +174,7 @@ function open(node: HTMLElement): Terminal {
       selectionBackground: `${token("--brand", "#5eead4")}4d`,
     },
   });
-  const fitting = new FitAddon();
+  const fitting = new Fit();
   xterm.loadAddon(fitting);
   xterm.open(node);
   xterm.onData((data) => {
