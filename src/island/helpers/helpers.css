@@ -34,7 +34,7 @@
 }
 
 /* In the Agents tab: the row and its helpers, one card (the ring is in tabs.css). */
-.agent-group { border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-card); }
+.agent-group { border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-raised); }
 .agent-group > .rev-row { background: transparent; box-shadow: none; }
 .agent-group > .rev-row:hover { background: var(--btn-neutral-bg); }
 .agent-helpers { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0 12px 8px 38px; }

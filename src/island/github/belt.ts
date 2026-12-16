@@ -13,7 +13,7 @@ import { api, type Plan, type PullRequest, type Robot, type RobotComment } from 
 import { applyButton, askButtons, askedNow, asking, asPlanned, type AtlantisActions, atlantisOnly } from "../atlantis/act";
 import { counts, logLink, nowLine, timer } from "../atlantis/atlantis";
 import { explainButton, explanation } from "../atlantis/explain";
-import { alerts, appliedLine, planRows, resumo } from "../atlantis/plans";
+import { alertLine, alerts, appliedLine, planRows, resumo } from "../atlantis/plans";
 import { focusOnDraw, keepFocus } from "../history/history";
 import { atlantisIcon } from "../notch";
 import { checkChips } from "../notices/boxes";
@@ -279,7 +279,7 @@ function planLeft(pull: PullRequest, raw: Plan, name: string, actions: BeltActio
   if (done || plan.stage === "applying") {
     if (plan.stage !== "applied") {
       out.push(...planRows(plan));
-      for (const alert of alerts(plan)) out.push(el("div", `plan-alert${alert.hot ? " plan-alert--hot" : ""}`, alert.text));
+      for (const alert of alerts(plan)) out.push(alertLine(alert));
     }
     const explain = explainButton(url, plan, actions.redraw, "btn-text");
     if (explain) links.push(explain);

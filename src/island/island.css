@@ -16,6 +16,7 @@
 @import "./jira/jira.css";
 @import "./updates/updates.css";
 @import "./atlantis/atlantis.css";
+@import "./github/pulls.css";
 @import "./github/belt.css";
 @import "./box/box.css";
 @import "./conversations/conversations.css";

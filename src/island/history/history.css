@@ -101,7 +101,7 @@
 .conv-hint { color: var(--text-faint); font-size: var(--text-xs); }
 .conv-delete:not(:disabled) { color: var(--tone-red); }
 .convs-foot { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 2px 2px; background: var(--notch); }
-.convs-foot > .conv-menu { margin: 0; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-card); }
+.convs-foot > .conv-menu { margin: 0; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-raised); }
 .convs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .convs-leaving, .convs-note { color: var(--text-dim); font-size: var(--text-xs); }
 .convs-left { color: var(--text-faint); }

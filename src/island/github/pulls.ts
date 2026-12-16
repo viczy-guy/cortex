@@ -10,15 +10,17 @@
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import type { GithubNotice, PullRequest } from "../../shared/ipc";
-import { mergeLine } from "../atlantis/act";
 import { keepFocus } from "../history/history";
-import type { Tone } from "../notch";
+import { mergeIcon, prIcon, type Tone } from "../notch";
 import { approvers, type BoxActions, buttons, facts, noticeBox } from "../notices/boxes";
 import type { ViewNotice } from "../notices/notices";
+import { moment } from "../tasks/when";
 import { analysisBox, analysisOffer, riskChip } from "./analysis";
 import { verdictButtons, verdictPanel } from "./approve";
 import { applyInFoot, belt, type BeltActions, goingNow, miniBelt } from "./belt";
 import { readyToMerge } from "./cares";
+import { mergedToday } from "./ended";
+import { face } from "./faces";
 import type { SummarizedAccount } from "./github";
 import { whoMenu } from "./people";
 import { type ReviewRow, waited } from "./reviews";
@@ -42,22 +44,30 @@ const SAID: ReadonlySet<GithubNotice["kind"]> = new Set(["mention", "comment", "
 
 interface Row {
   pull: PullRequest;
+  /** Its ring: only what asks for something has one. */
   tone: Tone;
   fresh?: boolean;
+  /** At its start: who it comes from, or the sign of what it is. */
+  sign: Element;
   /** On the right: how long it waits, or its state. */
   end: HTMLElement;
   /** Under the title, after the repository. */
   who?: string;
-  /** And after them: the risk Claude saw (#305). */
+  /** Beside the title: the risk Claude saw (#305). */
   chip?: HTMLElement | null;
   /** Opened in place: what it shows, before what was said of it. */
   body: () => HTMLElement[];
   /** Its buttons, or the question one of them opened. */
   foot: (top: { title: string }, more: HTMLElement[]) => HTMLElement;
-  after?: HTMLElement[];
   /** Another's: its "⋯" says whether they tell you (#308), and holds Done. */
   others?: true;
 }
+
+/** Its state, in words of its own color. */
+const says = (tone: Tone | "merged", text: string): HTMLElement => el("span", `pr-says tone-${tone}`, text);
+
+/** Whoever opened it: GitHub writes a robot's login so, and keeps its photo under it. */
+const authorFace = (pull: PullRequest): Element => (pull.author ? face(pull.author_bot ? `${pull.author}[bot]` : pull.author, "box-face", pull.author_name ?? pull.author) : prIcon());
 
 function pullRow(row: Row, actions: PullActions): HTMLElement {
   const { pull } = row;
@@ -65,23 +75,24 @@ function pullRow(row: Row, actions: PullActions): HTMLElement {
   const open = actions.shown === pull.url;
   const group = el("article", `pr-group tone-${row.tone}${row.fresh ? " rev-row--new" : ""}${actions.lit(pull.url) ? " lit" : ""}`);
   group.dataset.url = pull.url;
-  const head = keepFocus(button("rev-row", "", () => actions.toggle(pull.url)), `pr ${pull.url}`);
-  head.className = "rev-row";
+  const head = keepFocus(button("pr-head", "", () => actions.toggle(pull.url)), `pr ${pull.url}`);
+  head.className = "pr-head";
   head.title = `${name} ${pull.title}`;
   head.setAttribute("aria-expanded", String(open));
-  const sub = el("span", "rev-sub");
+  const words = el("span", "pr-words");
+  const title = el("b", undefined, `#${pull.number} ${pull.title}`);
+  const sub = el("small");
   if (row.fresh) sub.append(el("span", "rev-new", t("reviews.newTag")));
-  sub.append(el("span", "rev-where", row.who ? `${pull.repo} · ${row.who}` : pull.repo));
-  if (row.chip) sub.append(row.chip);
-  head.append(el("span", "rev-num", `#${pull.number}`), el("span", "rev-title", pull.title), row.end, sub);
-  const top = el("div", "pr-top");
-  top.append(head);
+  const repo = pull.repo.split("/").at(-1) ?? pull.repo;
+  sub.append(el("span", "rev-where", row.who ? `${repo} · ${row.who}` : repo));
+  words.append(title, sub);
+  head.append(row.sign, words);
+  // What stands beside the button is part of what it says.
+  head.setAttribute("aria-label", [title, sub, row.chip, row.end].map((part) => part?.textContent).filter(Boolean).join(" · "));
   const mini = open ? null : miniBelt(pull, name, () => actions.toggle(pull.url));
-  if (mini) {
-    top.style.setProperty("--stops", String(mini.childElementCount));
-    top.append(mini);
-  }
-  group.append(top, ...(row.after ?? []));
+  const top = el("div", "pr-top");
+  top.append(head, ...[row.chip, mini].filter((part) => part != null), row.end);
+  group.append(top);
   if (open) {
     const said = actions.notices(pull.url).filter((n) => n.github && SAID.has(n.github.kind));
     const who = row.others ? whoMenu(pull, name, doneButton(pull.url, actions), actions.redraw) : null;
@@ -108,7 +119,8 @@ export function reviewRows(rows: ReviewRow[], more: number, actions: PullActions
     list.append(pullRow({
       pull,
       fresh,
-      tone: fresh ? "gray" : "blue",
+      tone: "gray",
+      sign: pull.requested_by ? face(pull.requested_by, "box-face") : authorFace(pull),
       end: el("span", "rev-age", waited(pull.requested_at)),
       who: pull.requested_by ?? pull.author ?? undefined,
       chip: actions.shown === pull.url ? null : riskChip(pull.url),
@@ -130,6 +142,7 @@ export function quietRows(pulls: PullRequest[], actions: PullActions): HTMLEleme
       pull,
       // Something said to you on it still tells.
       tone: actions.notices(pull.url).length > 0 ? "blue" : "gray",
+      sign: authorFace(pull),
       end: el("span", "rev-age", waited(pull.requested_at)),
       who: pull.author ?? undefined,
       body: () => facts(pull),
@@ -144,13 +157,14 @@ export function quietRows(pulls: PullRequest[], actions: PullActions): HTMLEleme
 function ownState(pr: PullRequest): { tone: Tone; say: string } {
   if (pr.checks === "failing") return { tone: "red", say: t("prs.failing") };
   if (pr.review === "changes_requested") return { tone: "amber", say: t("github.changes") };
+  if (readyToMerge(pr)) return { tone: "green", say: t("prs.ready") };
   if (pr.review === "approved") return { tone: "blue", say: t("github.approved") };
   if (pr.draft) return { tone: "gray", say: t("github.draft") };
   if (pr.checks === "pending" || goingNow(pr) > 0) return { tone: "gray", say: goingNow(pr) > 0 ? t("prs.going", goingNow(pr)) : t("prs.pending") };
   return { tone: "gray", say: pr.checks === "passing" ? t("prs.passing") : "" };
 }
 
-/** Yours, open (#255): each in its state's color, "Ready to merge" under the ones that are (#163). */
+/** Yours, open (#255): each with its state in its color. */
 export function ownRows(accounts: SummarizedAccount[], actions: PullActions): HTMLElement {
   const list = el("div", "rev-rows");
   let more = 0;
@@ -159,15 +173,15 @@ export function ownRows(accounts: SummarizedAccount[], actions: PullActions): HT
       const { tone, say } = ownState(pull);
       list.append(pullRow({
         pull,
-        tone,
-        end: el("span", say ? `pr-chip tone-${tone}` : "", say),
+        tone: tone === "red" || tone === "amber" ? tone : "gray",
+        sign: prIcon(),
+        end: says(tone, say),
         who: accounts.length > 1 ? login : undefined,
         body: () => [
           ...facts(pull),
           ...(pull.approved_by?.length ? [approvers(pull.approved_by)] : []),
         ],
         foot: (top) => buttons(top, openButton(pull.url, pull.checks === "failing" ? "box.seeError" : "box.open", actions), ...doneButton(pull.url, actions), ...applyInFoot(pull, actions)),
-        after: readyToMerge(pull) ? [mergeLine(`${pull.repo}#${pull.number}`, () => actions.open(pull.url))] : [],
       }, actions));
     }
     more += Math.max(0, summary.mine_total - summary.mine.length);
@@ -177,14 +191,24 @@ export function ownRows(accounts: SummarizedAccount[], actions: PullActions): HT
   return list;
 }
 
-/** The ones that ended lately. */
+/** When it merged: the hour today, how long ago before. */
+function mergedWords(pull: PullRequest, now: number): string {
+  if (!pull.merged_at) return t("prs.merged");
+  return mergedToday(pull, now) ? t("prs.mergedAt", moment(Date.parse(pull.merged_at)).slice(11)) : t("prs.mergedAgo", waited(pull.merged_at, now));
+}
+
+/** The ones that merged lately, in GitHub's purple. */
 export function endedRows(pulls: PullRequest[], ofOthers: (pull: PullRequest) => boolean, actions: PullActions): HTMLElement {
   const list = el("div", "rev-rows");
+  const now = Date.now();
   for (const pull of pulls) {
+    const sign = mergeIcon();
+    sign.classList.add("pr-merged");
     list.append(pullRow({
       pull,
       tone: "gray",
-      end: el("span", "pr-chip tone-gray", t("prs.merged")),
+      sign,
+      end: says("merged", mergedWords(pull, now)),
       who: pull.author ?? undefined,
       body: () => facts(pull),
       foot: (top, who) => buttons(top, ...who, openButton(pull.url, "box.open", actions), ...(ofOthers(pull) ? [] : doneButton(pull.url, actions))),

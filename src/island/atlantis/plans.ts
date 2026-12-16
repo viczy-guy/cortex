@@ -144,7 +144,7 @@ export function sentence(plan: Plan): string {
 }
 
 /** The alerts the core found, in words; the first two are the serious ones. */
-export function alerts(plan: Plan): { hot: boolean; text: string; partial?: true }[] {
+export function alerts(plan: Plan): { hot: boolean; text: string; partial?: true; calm?: true }[] {
   return plan.alerts.map((alert) => {
     switch (alert) {
       case "data":
@@ -156,7 +156,7 @@ export function alerts(plan: Plan): { hot: boolean; text: string; partial?: true
       case "partial":
         return { hot: false, text: t("alert.partial"), partial: true };
       case "no_detail":
-        return { hot: false, text: t("alert.noDetail") };
+        return { hot: false, text: t("alert.noDetail"), calm: true };
     }
   });
 }
@@ -197,12 +197,15 @@ export function appliedLine(plan: Plan): HTMLElement {
   return line;
 }
 
+/** One alert, in its weight: red, amber, or plain words when nothing is wrong. */
+export const alertLine = ({ hot, calm, text }: ReturnType<typeof alerts>[number]): HTMLElement => el("div", `plan-alert${hot ? " plan-alert--hot" : calm ? " plan-alert--calm" : ""}`, text);
+
 /** A plan's summary (#161), inside its Atlantis card (#173): the sentence, the alerts and the Resumo of the pull request at `url`. */
 export function planSummary(plan: Plan, url: string, only?: (project: string) => HTMLElement | null): HTMLElement[] {
   const parts: HTMLElement[] = [el("div", "plan-sum", sentence(plan))];
   const list = resumo(plan, url, only);
   // A partial list says so at its end.
-  for (const alert of alerts(plan).filter((a) => !(list && a.partial))) parts.push(el("div", `plan-alert${alert.hot ? " plan-alert--hot" : ""}`, alert.text));
+  for (const alert of alerts(plan).filter((a) => !(list && a.partial))) parts.push(alertLine(alert));
   if (list) parts.push(list);
   return parts;
 }

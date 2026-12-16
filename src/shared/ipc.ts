@@ -1003,6 +1003,8 @@ export interface PullRequest {
   /** Who approved it, and when the last of them did (ISO 8601). */
   approved_by?: string[];
   approved_at?: string;
+  /** One merged: when (ISO 8601). */
+  merged_at?: string;
   /** One you approved, merged (#260): the branch it went into. */
   base?: string;
   /** Who opened it (#308): their name, and whether GitHub says it is a robot. */

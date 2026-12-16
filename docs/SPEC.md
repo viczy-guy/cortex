@@ -1280,6 +1280,16 @@ rest are told as "more", and count only where none of the 20 is quiet.
 - The choices are in `github-people.json` in the data folder, at most 200;
   one that cannot be written is not made, and says so.
 
+### A pull request's row (#305)
+
+Who asks for your review, by their photo, or the sign of a pull request;
+"#274 title", its repository and who opened it under it; beside the title
+the risk Claude saw and the belt; at the end how long it waits, or its state
+in its own color: checks failed (red), changes asked (amber), ready to merge
+(green), merged (purple, with the hour). Only what asks for something has a
+colored ring. The ones that merged today are listed; the ones before stay
+behind "Ended before · 8 show ▾", open when a click leads to one of them.
+
 ### The robots of a pull request (#308)
 
 Each pull request of yours, and each that asks for your review, has a belt:
@@ -1417,7 +1427,7 @@ among the row's own buttons, and opens the stop on its question.
 An Atlantis notice leads to its pull request's card (#173, #305). One of your pull requests approved, with
 its checks green (or none) and its plan applied (or no Atlantis; a plan of
 zeros still waits for its apply: an import or a forget shows as zeros),
-says "✓ Ready to merge · Open on GitHub" on its row and its Atlantis card: the merge stays on GitHub, which
+says "✓ ready to merge" on its row and "✓ Ready to merge · Open on GitHub" on its Atlantis card: the merge stays on GitHub, which
 opens on the pull request.
 
 **Run plan** and **Apply…** ask Atlantis by a comment on the pull request,

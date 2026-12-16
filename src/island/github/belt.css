@@ -6,7 +6,7 @@
 .robot--left { --ring: var(--tone-amber); }
 .robot--run::before { border-color: var(--ring-track); border-top-color: var(--ring-head); animation: atl-spin var(--spin) linear infinite; }
 .robot-face { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; object-fit: cover; font-size: 10px; }
-.robot .atl-icon { width: 16px; height: 16px; }
+.robot .atl-icon { width: 16px; height: 16px; color: var(--tone-atlantis); }
 
 .belt { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 4%, transparent); }
 .belt-stop { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: var(--text-sm) var(--font); text-align: left; cursor: pointer; }
@@ -19,9 +19,8 @@
 .belt-words .belt-left { color: var(--tone-amber); }
 .belt-prod { color: var(--plan-destroy); font: 700 var(--text-xs) var(--font); text-transform: uppercase; }
 
-/* Beside a closed row: only the images, in its second line. */
-.pr-top:has(> .belt-mini) .rev-sub { min-height: 18px; padding-right: calc(var(--stops) * 22px); }
-.belt-mini { position: absolute; right: 12px; bottom: 8px; display: inline-flex; gap: 4px; }
+/* Beside a closed row's title: only the images. */
+.belt-mini { position: relative; z-index: 1; display: inline-flex; flex: none; gap: 4px; }
 .belt-mini-stop { display: grid; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
 .belt-mini-stop:hover { filter: brightness(1.4); }
 .belt-mini .robot { width: 18px; height: 18px; }

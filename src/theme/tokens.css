@@ -134,8 +134,8 @@
   /* Surfaces */
   --surface-solid: var(--ink-900);
   --surface: rgba(17, 19, 24, 0.88);
-  --surface-raised: rgba(28, 31, 38, 0.92);
-  /* The same over the notch's black, opaque: what hides a line behind it. */
+  --surface-raised: rgba(255, 255, 255, 0.035);
+  /* Raised and opaque: what hides a line behind it. */
   --surface-raised-solid: var(--ink-850);
   --surface-border: rgba(255, 255, 255, 0.09);
   /* A well cut into a surface: a code block, a terminal, a field. */
@@ -249,6 +249,8 @@
   --tone-pink: var(--pink-300);
   /* Atlantis (#173): its logo's turquoise, for a plan ready or applied. */
   --tone-atlantis: var(--cyan-450);
+  /* A pull request merged, as GitHub paints it. */
+  --tone-merged: var(--violet-400);
   /* A ring turning while Atlantis runs: its track and its head. */
   --ring-track: rgba(235, 238, 245, 0.16);
   --ring-head: rgba(235, 238, 245, 0.92);
@@ -297,6 +299,8 @@
   --switch-off: rgba(255, 255, 255, 0.16);
   --switch-knob: var(--white);
   --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  /* A card of the island: a thin line around it. */
+  --shadow-raised: inset 0 0 0 1px var(--surface-border);
   --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.45);
   --shadow-knob: 0 1px 3px rgba(0, 0, 0, 0.35);
   /* The brand's light: on what is active, and in the window's top corner. */

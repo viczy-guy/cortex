@@ -41,6 +41,9 @@ follows [Semantic Versioning](https://semver.org).
 - **PRs open in place:** a click on a pull request's row shows its checks,
   what was said on it, Reply…, Approve… and Request changes…, without
   leaving the island (#305).
+- **A pull request at a glance:** who asks by their photo, its robots beside
+  the title, its state in color, and a purple ✓ with the hour on the ones
+  that merged. Today's stay in the list; the ones before, behind a click (#305).
 - **Who notifies you:** for each person and robot, choose Notify, List only
   or Hide, in PRs → Who notifies you (with a search) or in "⋯" on their pull
   request. New people notify; new robots, such as the ones that update
@@ -58,6 +61,8 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- The island's cards are nearly black with a thin line around them, and the
+  Atlantis timeline is larger, in Atlantis's light blue while it runs (#305).
 - Atlantis on a pull request is one of its robots now, instead of a line of
   text: a click says what the plan creates, changes and destroys, with Run
   plan and Apply…, which still asks first (#308).

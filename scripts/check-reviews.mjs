@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { cares, readyToMerge } from "../src/island/github/cares.ts";
+import { endedByDay } from "../src/island/github/ended.ts";
 import { ATLANTIS, openStop, stopsOf } from "../src/island/github/stops.ts";
 import { found, knownNow, whoKey } from "../src/island/github/who.ts";
 
@@ -21,6 +22,17 @@ assert.deepEqual(cares({ checks: "passing", plan: plan("planned", 0, 2) }), [{ k
 // Only a plan done counts: one running, failed or applied says nothing yet, or any more.
 for (const stage of ["planning", "plan_failed", "applied", "apply_failed", "locked"]) {
   assert.deepEqual(cares({ checks: "passing", plan: plan(stage, 2, 0) }), [], stage);
+}
+
+// The ones that merged: today's apart, the last one first; without a time, before.
+{
+  const now = new Date(2026, 11, 16, 0, 30).getTime();
+  const at = (...when) => new Date(...when).toISOString();
+  const late = { id: 1, merged_at: at(2026, 11, 15, 23, 59) };
+  const first = { id: 2, merged_at: at(2026, 11, 16, 0, 1) };
+  const second = { id: 3, merged_at: at(2026, 11, 16, 0, 20) };
+  const unknown = { id: 4 };
+  assert.deepEqual(endedByDay([unknown, late, first, second], now), { today: [second, first], before: [late, unknown] });
 }
 
 // Ready to merge (#163): approved, green and applied, or without Atlantis; never a draft.

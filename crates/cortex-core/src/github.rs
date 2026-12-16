@@ -181,7 +181,7 @@ pub const QUERY: &str = r#"query {
       commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt checkSuite { app { slug name logoUrl } } } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
   merged: search(query: "is:pr is:merged author:@me archived:false sort:updated-desc", type: ISSUE, first: 5) {
-    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login }
+    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt mergedAt repository { nameWithOwner } author { login }
       commits(last: 1) { nodes { commit { status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
   approved: search(query: "is:pr is:merged reviewed-by:@me review:approved archived:false sort:updated-desc", type: ISSUE, first: 10) {
@@ -268,9 +268,9 @@ pub struct PullRequest {
     /// the newest first; never a bot's (#260).
     #[serde(skip)]
     pub changes: Vec<Change>,
-    /// One merged that the user reviewed: when, by whom, into which branch,
-    /// and whether the user's latest review approved it (#260).
-    #[serde(skip)]
+    /// One merged: when; and one the user reviewed, by whom, into which
+    /// branch, and whether the user's latest review approved it (#260).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub merged_at: Option<String>,
     #[serde(skip)]
     pub merged_by: Option<String>,
@@ -1279,6 +1279,9 @@ mod tests {
         let p = &s.approved_merged[0];
         assert_eq!(p.number, 1);
         assert_eq!(p.merged_at.as_deref(), Some("2026-12-05T10:00:00Z"));
+        // The screen says the hour.
+        let sent = serde_json::to_value(p).unwrap();
+        assert_eq!(sent["merged_at"], "2026-12-05T10:00:00Z");
         assert_eq!(p.merged_by.as_deref(), Some("ana"));
         assert_eq!(p.base.as_deref(), Some("main"));
         assert!(s.has_url(&p.url));

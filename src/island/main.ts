@@ -71,6 +71,7 @@ import { photoKey, setPhotos } from "./github/faces";
 import { shownAccounts } from "./github/github";
 import { setAnalyses } from "./github/analysis";
 import { whoButton, whoPanel } from "./github/people";
+import { endedByDay } from "./github/ended";
 import { endedRows, ownRows, type PullActions, quietRows, reviewRows } from "./github/pulls";
 import { agentIcon, agentKnown, agentTag, byUrgency, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading, stir } from "./mascot/lively";
@@ -1990,16 +1991,18 @@ function stoppedLine(): HTMLElement[] {
 /** What a notice's box and a pull request's row may do. */
 const boxActions: BoxActions = { act: actOn, pull: pullByUrl, mine: ownPull, replier: replierOf, open: openLink };
 
-/** The hidden ones open (#308), until the island starts again. */
+/** The hidden ones open (#308), and the ones that merged before today, until the island starts again. */
 let hiddenShown = false;
+let beforeShown = false;
 
-function hiddenLine(count: number): HTMLElement {
-  const line = el("div", "main-title", `${t("prs.hidden", count)} `);
-  const show = keepFocus(button("btn-text", `${t(hiddenShown ? "prs.hideAgain" : "prs.see")} ${hiddenShown ? "▴" : "▾"}`, () => {
-    hiddenShown = !hiddenShown;
+/** The title of a part of PRs behind a click. */
+function foldLine(title: string, shown: boolean, key: string, toggle: () => void): HTMLElement {
+  const line = el("div", "main-title", `${title} `);
+  const show = keepFocus(button("btn-text", `${t(shown ? "prs.hideAgain" : "prs.see")} ${shown ? "▴" : "▾"}`, () => {
+    toggle();
     render();
-  }), "prs hidden");
-  show.setAttribute("aria-expanded", String(hiddenShown));
+  }), `prs ${key}`);
+  show.setAttribute("aria-expanded", String(shown));
   line.append(show);
   return line;
 }
@@ -2028,7 +2031,10 @@ function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
     lit: isLit,
   };
   const mine = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
-  const ended = endedPulls();
+  const ended = endedByDay(endedPulls(), Date.now());
+  // A click from elsewhere may lead to one of them.
+  const before = beforeShown || ended.before.some((pull) => pull.url === prOpen);
+  const endedList = (pulls: PullRequest[]): HTMLElement => endedRows(pulls, (pull) => merged.has(pull.url), actions);
   const { listed, hidden } = quietPulls();
   const merged = new Set(accounts.flatMap(({ summary }) => summary.approved_merged.map((p) => p.url)));
   const others = waiting.needs.flatMap((need) => need.notices).filter((n) => n.github && !isAtlantis(n) && !inPulls(n.github.url));
@@ -2039,9 +2045,13 @@ function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
     ...(others.length > 0 ? [el("div", "main-title", t("prs.others")), ...others.map((n) => noticeBox(n, boxActions, isLit(n.key)))] : []),
     el("div", "main-title", t("prs.mine", mine)),
     ownRows(accounts, actions),
-    ...(ended.length > 0 ? [el("div", "main-title", t("prs.ended", ended.length)), endedRows(ended, (pull) => merged.has(pull.url), actions)] : []),
+    ...(ended.today.length > 0 ? [el("div", "main-title", t("prs.endedToday", ended.today.length)), endedList(ended.today)] : []),
+    ...(ended.before.length > 0 ? [foldLine(t("prs.endedBefore", ended.before.length), before, "before", () => {
+      beforeShown = !before;
+      if (before && ended.before.some((pull) => pull.url === prOpen)) prOpen = null;
+    }), ...(before ? [endedList(ended.before)] : [])] : []),
     ...(listed.length > 0 ? [el("div", "main-title", t("prs.quiet", listed.length)), quietRows(listed, actions)] : []),
-    ...(hidden.length > 0 ? [hiddenLine(hidden.length), ...(hiddenShown ? [quietRows(hidden, actions)] : [])] : []),
+    ...(hidden.length > 0 ? [foldLine(t("prs.hidden", hidden.length), hiddenShown, "hidden", () => (hiddenShown = !hiddenShown)), ...(hiddenShown ? [quietRows(hidden, actions)] : [])] : []),
   ];
 }
 
