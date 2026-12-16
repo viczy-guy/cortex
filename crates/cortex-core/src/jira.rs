@@ -161,6 +161,11 @@ impl Item {
             _ => Some(false),
         }
     }
+
+    /// It changed Jira, or may have.
+    fn changed(&self) -> bool {
+        self.changes.iter().any(|c| self.was_made(c) != Some(false))
+    }
 }
 
 /// You rewrote the question `id`: how many of the conversation stay before the
@@ -169,8 +174,7 @@ impl Item {
 pub fn kept(items: &[Item], id: u64) -> usize {
     let all = items.len();
     let at = items.iter().position(|i| i.id == id).unwrap_or(all);
-    let changed = |i: &Item| i.changes.iter().any(|c| i.was_made(c) != Some(false));
-    if items[at..].iter().any(changed) {
+    if items[at..].iter().any(Item::changed) {
         all
     } else {
         at
@@ -266,14 +270,17 @@ pub fn clean_ask(text: &str) -> Option<String> {
     (!text.is_empty() && text.chars().count() <= MAX_ASK).then_some(text)
 }
 
-/// The question as its first line of input, with the last ones before it.
+/// The question as its first line of input, with the last ones before it and
+/// any that changed Jira.
 pub fn first_message(ask: &str, earlier: &[Item], today: &str) -> String {
     let before: Vec<Value> = earlier
         .iter()
         .rev()
         .filter(|i| !i.is_open())
-        .take(EARLIER)
-        .map(|i| {
+        .enumerate()
+        // What changed Jira is told however old, not to be done twice.
+        .filter(|(nth, i)| *nth < EARLIER || i.changed())
+        .map(|(_, i)| {
             let made: Vec<String> = i
                 .changes
                 .iter()

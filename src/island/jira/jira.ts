@@ -311,9 +311,9 @@ function yours(item: JiraItem, actions: JiraActions): HTMLElement {
   const tools = el("div", "jira-tools");
   if (fixing !== item.id) {
     tools.append(copyTool(`jira copy ${item.id}`, () => item.ask));
-    if (!busy) {
+    // One at a time: another would drop what you are writing.
+    if (!busy && fixing === null) {
       tools.append(tool(PENCIL, t("jira.edit"), `jira fix ${item.id}`, () => {
-        stopFixing();
         fixing = item.id;
         fixNow = true;
         actions.redraw();
@@ -339,6 +339,8 @@ function yours(item: JiraItem, actions: JiraActions): HTMLElement {
     enterSends: true,
   }, fixNow);
   fixNow = false;
+  // On its way: what you would add now would be lost.
+  text.readOnly = sending;
   if (text instanceof HTMLTextAreaElement) text.rows = Math.min(10, Math.max(2, text.value.split("\n").length + Math.floor(text.value.length / 70)));
   const again = button("btn-allow", t("suggest.send"), go);
   again.disabled = busy;

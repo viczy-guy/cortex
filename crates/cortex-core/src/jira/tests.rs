@@ -720,6 +720,16 @@ fn a_question_you_rewrote_takes_its_place_unless_jira_changed() {
         // What came before it does not count.
         assert_eq!(kept(&items, 4), 3);
     }
+
+    // Told with the next question, however many came since.
+    let mut all = vec![items[0].clone(); EARLIER + 3];
+    all[0].changes = vec![Change {
+        made: Some(true),
+        ..change
+    }];
+    let line = first_message("de novo", &all, "2026-12-16");
+    assert!(line.contains("PROJ-12: made"));
+    assert_eq!(line.matches("changes").count(), EARLIER + 1);
 }
 
 #[test]

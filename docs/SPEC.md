@@ -920,9 +920,10 @@ Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
   connector, the answer says where to turn it on; with Claude Code signed
   out on the computer, or its sign-in over, it says how to sign in.
 - **Asking:** ↵ sends, ⇧↵ breaks the line, ■ stops it while it reads. One
-  question at a time; a new one takes the last 6 along. The model is Sonnet
-  until you pick another, for as long as Ferlo is open. The conversation
-  (the last 20 questions) is in memory only; "+" starts another.
+  question at a time; a new one takes the last 6 along, and any that changed
+  Jira. The model is Sonnet until you pick another, for as long as Ferlo is
+  open. The conversation (the last 20 questions) is in memory only; "+"
+  starts another.
 - **Copying and rewriting:** any text of the conversation can be selected,
   and stays so when the island is drawn again. Under a message, with the
   pointer on it: copy it whole (an answer takes its links' addresses along)
