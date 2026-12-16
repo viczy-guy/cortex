@@ -50,12 +50,24 @@ on(page, "pointercancel");
 await soon();
 assert.equal(drawn, 4);
 
+// The field that had the focus loses it as you press: still your click. The window losing it is not.
+on(island, "pointerdown");
+render();
+const blur = new Event("blur");
+Object.defineProperty(blur, "target", { value: island });
+page.dispatchEvent(blur);
+await soon();
+assert.equal(drawn, 4);
+on(page, "blur");
+await soon();
+assert.equal(drawn, 5);
+
 // A drag folds the island at once; another button holds nothing.
 on(island, "pointerdown");
 press.over();
 render();
 on(island, "pointerdown", 2);
 render();
-assert.equal(drawn, 6);
+assert.equal(drawn, 7);
 
 console.log("check-press: ok");

@@ -38,8 +38,9 @@ export function watchPress(island: EventTarget, page: EventTarget, draw: () => v
   // Its click comes right after the release: what it does may draw at once.
   page.addEventListener("click", over, { capture: true });
   for (const type of ["pointerup", "pointercancel", "blur"]) {
-    page.addEventListener(type, () => {
-      if (pressed) setTimeout(letGo);
+    page.addEventListener(type, (event) => {
+      // A field losing the focus to the button you press is not the window losing it.
+      if (pressed && (type !== "blur" || event.target === page)) setTimeout(letGo);
     }, { capture: true });
   }
   return {
