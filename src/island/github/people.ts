@@ -10,7 +10,7 @@ import { fromRust, t } from "../../shared/i18n";
 import { api, type GithubSummary, type People, type Person, type PullRequest, type Tell } from "../../shared/ipc";
 import { fold } from "../../shared/ui/kit";
 import { focusOnDraw, keepFocus } from "../history/history";
-import { dropField, fieldText, textField } from "../notices/field";
+import { dropField, fieldText, fillField, textField } from "../notices/field";
 import { face } from "./faces";
 import { found, knownNow, whoKey } from "./who";
 
@@ -134,12 +134,14 @@ export function whoPanel(summaries: GithubSummary[], people: People, redraw: () 
     },
     onSubmit: () => undefined,
     onEscape: () => {
-      if (fieldText(SEARCH)) dropField(SEARCH);
-      else {
+      if (fieldText(SEARCH)) {
+        // Emptied, the keys still in it.
+        fillField(SEARCH, "", 0);
+        look("", redraw);
+      } else {
         closed();
         focusOnDraw("who open");
       }
-      onGithub = null;
       redraw();
     },
   });
@@ -169,24 +171,24 @@ export function whoPanel(summaries: GithubSummary[], people: People, redraw: () 
   return [box];
 }
 
-/** A pull request's "⋯": whoever opened it, and the choice of them under its buttons. */
-export function whoMenu(pull: PullRequest, name: string, redraw: () => void): { button: HTMLElement; panel: HTMLElement | null } | null {
+/** A pull request's "⋯": under its buttons, whether whoever opened it tells you, and `more`. */
+export function whoMenu(pull: PullRequest, name: string, more: HTMLElement[], redraw: () => void): { button: HTMLElement; panel: HTMLElement | null } | null {
   const login = pull.author;
   if (!login) return null;
   const who = pull.author_name ?? login;
   const on = menu === pull.url;
-  const more = keepFocus(button("btn-neutral", "⋯", () => {
+  const dots = keepFocus(button("btn-neutral", "⋯", () => {
     menu = on ? null : pull.url;
     failed = null;
     redraw();
   }), `who menu ${pull.url}`);
-  more.title = t("who.of", who);
-  more.setAttribute("aria-label", `${t("who.of", who)} · ${name}`);
-  more.setAttribute("aria-expanded", String(on));
-  if (!on) return { button: more, panel: null };
+  dots.title = t("who.more");
+  dots.setAttribute("aria-label", `${t("who.more")} · ${name}`);
+  dots.setAttribute("aria-expanded", String(on));
+  if (!on) return { button: dots, panel: null };
   const panel = el("div", "who-menu");
   const bot = pull.author_bot === true;
-  panel.append(el("span", "belt-note", t("who.of", who)), choices(t("who.of", who), `pull ${pull.url}`, TELLS, pull.tell, (tell) => choose({ login, name: pull.author_name, bot, tell }, redraw)));
+  panel.append(el("span", "belt-note", t("who.of", who)), choices(t("who.of", who), `pull ${pull.url}`, TELLS, pull.tell, (tell) => choose({ login, name: pull.author_name, bot, tell }, redraw)), ...more);
   if (failed) panel.append(el("p", "box-error", t("who.failed", failed)));
-  return { button: more, panel };
+  return { button: dots, panel };
 }

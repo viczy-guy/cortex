@@ -158,7 +158,6 @@
 .atl-line-hot { color: var(--plan-destroy); font-weight: 700; }
 .atl-line .plan-env { padding: 0 6px; }
 /* An Atlantis notice's Resumo: the button says the plan in a sentence. */
-.atl-arrow { margin-left: 3px; }
 /* Run plan and Apply… (#163): what was asked, Atlantis's refusal, Apply…'s question, "apply only this one". */
 .atl-asked { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--text-dim); font-size: var(--text-xs); }
 .atl-asked code, .atl-ask-what code { color: var(--text); font: var(--text-xs) var(--font-mono); }

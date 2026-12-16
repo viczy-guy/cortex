@@ -215,7 +215,9 @@ pub fn title_of(slug: &str) -> String {
 pub const MAX_SAID_FETCH: usize = 4;
 const SAID_COMMENTS: usize = 30;
 const SAID_THREADS: usize = 30;
-const MAX_SAID: usize = 64;
+/// Every open one of ten accounts: dropped while in sight, each would be read
+/// again at every check.
+const MAX_SAID: usize = 400;
 /// Resolving a comment does not move the pull request's `updatedAt`: one
 /// with comments open is read again this often; a failed read, too.
 const SAID_AGAIN_MS: u64 = 2 * 60 * 1000;
@@ -393,7 +395,7 @@ impl SaidCache {
 }
 
 /// The comments shown of one robot, and the bounds of each.
-const MAX_COMMENTS: usize = 20;
+const MAX_COMMENTS: usize = SAID_COMMENTS + SAID_THREADS;
 const MAX_TITLE_CHARS: usize = 160;
 const MAX_TEXT_CHARS: usize = 1200;
 const MAX_PATH_CHARS: usize = 200;
@@ -403,7 +405,7 @@ const MAX_CODE_CHARS: usize = 160;
 /// The words of one pull request's comments (`u`), asked on your click.
 /// shortcut: a pull request full of huge comments may pass the 2 MiB read:
 /// its stop then says so, with GitHub a click away; page it if that shows.
-pub const COMMENTS_QUERY: &str = "query($u: URI!) { resource(url: $u) { ... on PullRequest { comments(last: 15) { nodes { body url createdAt author { __typename login } } } reviewThreads(last: 30) { nodes { isResolved path line comments(first: 1) { nodes { body url createdAt diffHunk author { __typename login } } } } } } } }";
+pub const COMMENTS_QUERY: &str = "query($u: URI!) { resource(url: $u) { ... on PullRequest { comments(last: 30) { nodes { body url createdAt author { __typename login } } } reviewThreads(last: 30) { nodes { isResolved path line comments(first: 1) { nodes { body url createdAt diffHunk author { __typename login } } } } } } } }";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -521,9 +523,15 @@ fn code(hunk: &str) -> Vec<String> {
 fn read_body(body: &str) -> (Option<String>, Option<Severity>, String) {
     let text = without_html(body);
     let (mut title, mut severity, mut lines) = (None, None, Vec::<String>::new());
+    let mut fenced = false;
     for line in text.lines() {
         let line = line.trim_end();
         if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            lines.push(line.to_owned());
             continue;
         }
         let heading = line.trim_start();
@@ -574,15 +582,35 @@ fn severity_of(line: &str) -> Option<Severity> {
     }
 }
 
+/// How long the code at the start of `text` is, its backticks included; just
+/// the backticks when nothing closes it.
+fn code_len(text: &str) -> usize {
+    let ticks = text.len() - text.trim_start_matches('`').len();
+    let mut at = ticks;
+    while let Some(next) = text[at..].find('`') {
+        let from = at + next;
+        let run = text[from..].len() - text[from..].trim_start_matches('`').len();
+        at = from + run;
+        if run == ticks {
+            return at;
+        }
+    }
+    ticks
+}
+
 /// Without its comments, its folded details (buttons and prompts for
-/// machines) and its tags.
+/// machines) and its tags; code stays as written: `Vec<String>`.
 fn without_html(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     let mut rest = body;
-    while let Some(at) = rest.find('<') {
+    while let Some(at) = rest.find(['<', '`']) {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let skipped = if rest.starts_with("<!--") {
+        let skipped = if rest.starts_with('`') {
+            let len = code_len(rest);
+            out.push_str(&rest[..len]);
+            len
+        } else if rest.starts_with("<!--") {
             rest.find("-->").map_or(rest.len(), |end| end + 3)
         } else if rest.starts_with("<details") {
             rest.find("</details>").map_or(rest.len(), |end| end + 10)
@@ -603,13 +631,21 @@ fn without_html(body: &str) -> String {
     out
 }
 
-/// Without bold, images and links' addresses: "[docs](https://…)" → "docs".
+/// Without bold, images and links' addresses: "[docs](https://…)" → "docs";
+/// code stays as written: `**kwargs`.
 fn without_marks(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
-    while let Some(at) = rest.find('[') {
+    while let Some(at) = rest.find(['[', '`']) {
+        if rest[at..].starts_with('`') {
+            let end = at + code_len(&rest[at..]);
+            out.push_str(&rest[..at].replace("**", ""));
+            out.push_str(&rest[at..end]);
+            rest = &rest[end..];
+            continue;
+        }
         let image = rest[..at].ends_with('!');
-        out.push_str(&rest[..at - usize::from(image)]);
+        out.push_str(&rest[..at - usize::from(image)].replace("**", ""));
         let link = rest[at + 1..].find([']', '[']).and_then(|len| {
             let mid = at + 1 + len;
             let end = rest[mid..].strip_prefix("](")?.find(')')?;
@@ -631,8 +667,8 @@ fn without_marks(line: &str) -> String {
             }
         }
     }
-    out.push_str(rest);
-    out.replace("**", "")
+    out.push_str(&rest.replace("**", ""));
+    out
 }
 
 #[cfg(test)]
@@ -838,6 +874,12 @@ mod tests {
             read_body("1 < 2 and a[0] ![x](y) **b**").2,
             "1 < 2 and a[0]  b"
         );
+        // Code is no HTML and no Markdown.
+        assert_eq!(
+            read_body("Use `Vec<String>`, not `**kwargs` or ``a`b<c>``.\n```ts\nMap<string, **x>\n```\n<b>ok</b>").2,
+            "Use `Vec<String>`, not `**kwargs` or ``a`b<c>``.\nMap<string, **x>\nok"
+        );
+        assert_eq!(read_body("a ` <b>b</b>").2, "a ` b");
         assert_eq!(
             read_body(&"é".repeat(5000)).2.chars().count(),
             MAX_TEXT_CHARS + 1

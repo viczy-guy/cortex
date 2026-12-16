@@ -581,16 +581,24 @@ function atlantisWriter(url: string): string | null {
   return owner?.login ?? null;
 }
 
-/** The review requests in PRs, the ones that tell you (#308), and how many more wait than GitHub listed. */
-function reviewsNow(): { rows: ReviewRow[]; more: number } {
+/** An Atlantis run the island tells of: yours, or of whoever notifies you (#308). */
+const runsForYou = (w: Watched): boolean => running(w.pull.plan) && (w.own || w.pull.tell === "notify");
+
+/** The review requests in PRs, the ones that tell you (#308), how many more wait than GitHub listed, and how many in all count. */
+function reviewsNow(): { rows: ReviewRow[]; more: number; count: number } {
   const rows = [...reviewPulls().values()].filter((pull) => pull.tell === "notify").map((pull) => {
     const key = `github:review:${pull.url}`;
     return { pull, key, fresh: arrived.has(key) };
   });
-  // GitHub listed up to 20 per account; the rest are only counted.
+  // GitHub listed up to 20 per account; the rest are only counted, and not where some are quiet: theirs may be too.
   let more = 0;
-  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) more += Math.max(0, summary.review_requests_total - summary.review_requests.length);
-  return { rows: reviewOrder(rows), more };
+  let count = rows.length;
+  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) {
+    const rest = Math.max(0, summary.review_requests_total - summary.review_requests.length);
+    more += rest;
+    if (!summary.hidden && summary.review_requests.every((pull) => pull.tell === "notify")) count += rest;
+  }
+  return { rows: reviewOrder(rows), more, count };
 }
 
 /** The island open on a section until a click outside; `keys`: on your click, it takes the keyboard too. */
@@ -852,7 +860,7 @@ function watchedNow(): Watched[] {
 
 /** The sign's click: the first run going now, read at the click, not when drawn. */
 function openFirstRun(): void {
-  openAtlantis(atlantisNow.find((w) => running(w.pull.plan) && (w.own || w.pull.tell === "notify"))?.pull.url ?? null);
+  openAtlantis(atlantisNow.find(runsForYou)?.pull.url ?? null);
 }
 
 /** The pull requests in the Atlantis section, with the one a notice opened even when it moved over an hour ago. */
@@ -1378,8 +1386,7 @@ function render(): void {
   updateTone();
   setBusy(atWorkNow() > 0);
   atlantisNow = watchedNow();
-  // Not of whoever only stands in the list (#308).
-  atlantisRuns = atlantisNow.filter((w) => running(w.pull.plan) && (w.own || w.pull.tell === "notify")).length;
+  atlantisRuns = atlantisNow.filter(runsForYou).length;
   if (welcomeOwed && revealed && soundReady && !away) {
     // Back, and something came (#157): one soft sound, once, and the mascot jumps.
     welcomeOwed = false;
@@ -1882,7 +1889,7 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   const reviews = reviewsNow();
   const mine = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
   const work: SideItem[] = [{ id: "tasks", count: tasksNow().tasks.filter((task) => task.when === "late" || task.when === "today").length }, { id: "agents", count: snapshot.sessions.length }];
-  if (accounts.length > 0) work.push({ id: "prs", count: reviews.rows.length + reviews.more + mine });
+  if (accounts.length > 0) work.push({ id: "prs", count: reviews.count + mine });
   if (atlantisCards().length > 0) atlantisSeen = true;
   if (atlantisSeen) work.push({ id: "atlantis", count: atlantisCards().length });
   // Its section gone (GitHub turned off, say): Home, always there.
@@ -1982,7 +1989,7 @@ function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
   const others = waiting.needs.flatMap((need) => need.notices).filter((n) => n.github && !isAtlantis(n) && !inPulls(n.github.url));
   return [
     ...(github ? whoPanel(accounts.map(({ summary }) => summary), github.people, render) : []),
-    el("div", "main-title", t("prs.review", reviews.rows.length + reviews.more)),
+    el("div", "main-title", t("prs.review", reviews.count)),
     reviewRows(reviews.rows, reviews.more, actions),
     ...(others.length > 0 ? [el("div", "main-title", t("prs.others")), ...others.map((n) => noticeBox(n, boxActions, isLit(n.key)))] : []),
     el("div", "main-title", t("prs.mine", mine)),
@@ -2036,11 +2043,11 @@ function glancesNow(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnT
   if (accounts.length > 0) {
     const mine = accounts.flatMap(({ summary }) => summary.mine);
     const broken = mine.filter((pull) => pull.checks === "failing").length;
-    const count = reviews.rows.length + reviews.more + accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
+    const count = reviews.count + accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
     cards.push({ id: "prs", say: t("home.openPulls", count), small: broken > 0 ? t("home.broken", broken) : t("home.noneBroken"), bad: broken > 0 });
   }
   if (atlantisSeen) {
-    const first = atlantisNow.find((w) => running(w.pull.plan));
+    const first = atlantisNow.find(runsForYou);
     const plan = first?.pull.plan;
     cards.push({
       id: "atlantis",

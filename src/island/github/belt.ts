@@ -34,7 +34,7 @@ export interface BeltActions extends AtlantisActions {
 const picked = new Map<string, string | null>();
 const whole = new Set<string>();
 
-/** A robot's comments, by pull request and robot: read again once it writes or one is resolved. */
+/** A robot's comments, by pull request and robot: read again once it writes, one is resolved, or the pull request changes (one edited). */
 interface Read {
   version: string;
   comments: RobotComment[] | null;
@@ -43,13 +43,6 @@ interface Read {
 const reads = new Map<string, Read>();
 
 const stopsNow = (pull: PullRequest): Stop[] => stopsOf(pull, pull.plan !== null && askedNow(pull.url, pull.plan) !== null);
-
-export function pickStop(url: string, id: string): void {
-  picked.set(url, id);
-}
-
-/** A stop in sight in the open row. */
-export const stopShown = (pull: PullRequest, id: string): boolean => openStop(stopsNow(pull), picked.get(pull.url))?.id === id;
 
 /** How many go now. */
 export const goingNow = (pull: PullRequest): number => stopsNow(pull).filter((stop) => stop.state === "run").length;
@@ -197,10 +190,10 @@ function robotLeft(pull: PullRequest, robot: Robot, name: string, actions: BeltA
   return out;
 }
 
-/** Read once for each thing it writes or that is resolved, as the account that sees the pull request. */
+/** Read once for each version of it, as the account that sees the pull request. */
 function read(pull: PullRequest, robot: Robot, actions: BeltActions): Read | null {
   const key = `${pull.url}\n${robot.id}`;
-  const version = `${robot.said_at} ${robot.open} ${robot.resolved}`;
+  const version = `${pull.updated_at} ${robot.said_at} ${robot.open} ${robot.resolved}`;
   const known = reads.get(key);
   if (known?.version === version) return known;
   const login = actions.reader(pull.url);
@@ -318,7 +311,7 @@ function planLeft(pull: PullRequest, raw: Plan, name: string, actions: BeltActio
 
 /** "Apply…" among the open row's own buttons: it opens Atlantis's stop on its question. None with the stop open, which has it. */
 export function applyInFoot(pull: PullRequest, actions: BeltActions): HTMLElement[] {
-  if (!pull.plan || stopShown(pull, ATLANTIS)) return [];
+  if (!pull.plan || openStop(stopsNow(pull), picked.get(pull.url))?.id === ATLANTIS) return [];
   const apply = applyButton(pull.url, pull.plan, actions, "btn-allow", () => picked.set(pull.url, ATLANTIS));
   return apply ? [apply] : [];
 }

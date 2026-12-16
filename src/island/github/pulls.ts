@@ -55,7 +55,7 @@ interface Row {
   /** Its buttons, or the question one of them opened. */
   foot: (top: { title: string }, more: HTMLElement[]) => HTMLElement;
   after?: HTMLElement[];
-  /** Another's: its "⋯" says whether they tell you (#308). */
+  /** Another's: its "⋯" says whether they tell you (#308), and holds Done. */
   others?: true;
 }
 
@@ -84,17 +84,19 @@ function pullRow(row: Row, actions: PullActions): HTMLElement {
   group.append(top, ...(row.after ?? []));
   if (open) {
     const said = actions.notices(pull.url).filter((n) => n.github && SAID.has(n.github.kind));
-    const who = row.others ? whoMenu(pull, name, actions.redraw) : null;
+    const who = row.others ? whoMenu(pull, name, doneButton(pull.url, actions), actions.redraw) : null;
     group.append(...row.body(), ...belt(pull, name, actions), ...said.map((n) => noticeBox(n, actions)), row.foot({ title: `${name} ${pull.title}` }, who ? [who.button] : []), ...(who?.panel ? [who.panel] : []));
   }
   return group;
 }
 
-/** "Done", beside what opens it on GitHub; only while something of it waits for you. */
-function ways(url: string, open: "box.open" | "box.seeError", actions: PullActions): HTMLElement[] {
+/** "Done", only while something of it waits for you. */
+function doneButton(url: string, actions: PullActions): HTMLElement[] {
   const done = actions.done(url);
-  return [button("btn-neutral", `${t(open)} ↗`, () => actions.open(url)), ...(done ? [button("btn-neutral", t("needs.done"), done)] : [])];
+  return done ? [button("btn-neutral", t("needs.done"), done)] : [];
 }
+
+const openButton = (url: string, label: "box.open" | "box.seeError", actions: PullActions): HTMLElement => button("btn-neutral", `${t(label)} ↗`, () => actions.open(url));
 
 /** The reviews asked of you, the new ones first (#179). */
 export function reviewRows(rows: ReviewRow[], more: number, actions: PullActions): HTMLElement {
@@ -111,7 +113,7 @@ export function reviewRows(rows: ReviewRow[], more: number, actions: PullActions
       who: pull.requested_by ?? pull.author ?? undefined,
       chip: actions.shown === pull.url ? null : riskChip(pull.url),
       body: () => [...facts(pull), ...analysisBox(pull.url, actions.redraw)],
-      foot: (top, who) => (login ? verdictPanel(pull, login) : null) ?? buttons(top, ...who, ...ways(pull.url, "box.open", actions), ...(login ? verdictButtons(pull, login) : [])),
+      foot: (top, who) => (login ? verdictPanel(pull, login) : null) ?? buttons(top, ...who, openButton(pull.url, "box.open", actions), ...(login ? verdictButtons(pull, login) : [])),
       others: true,
     }, actions));
   }
@@ -126,11 +128,12 @@ export function quietRows(pulls: PullRequest[], actions: PullActions): HTMLEleme
     const login = actions.reviewer(pull.url);
     list.append(pullRow({
       pull,
-      tone: "gray",
+      // Something said to you on it still tells.
+      tone: actions.notices(pull.url).length > 0 ? "blue" : "gray",
       end: el("span", "rev-age", waited(pull.requested_at)),
       who: pull.author ?? undefined,
       body: () => facts(pull),
-      foot: (top, who) => (login ? verdictPanel(pull, login) : null) ?? buttons(top, ...who, ...ways(pull.url, "box.open", actions), ...(login ? verdictButtons(pull, login) : [])),
+      foot: (top, who) => (login ? verdictPanel(pull, login) : null) ?? buttons(top, ...who, openButton(pull.url, "box.open", actions), ...(login ? verdictButtons(pull, login) : [])),
       others: true,
     }, actions));
   }
@@ -163,7 +166,7 @@ export function ownRows(accounts: SummarizedAccount[], actions: PullActions): HT
           ...facts(pull),
           ...(pull.approved_by?.length ? [approvers(pull.approved_by)] : []),
         ],
-        foot: (top) => buttons(top, ...ways(pull.url, pull.checks === "failing" ? "box.seeError" : "box.open", actions), ...applyInFoot(pull, actions)),
+        foot: (top) => buttons(top, openButton(pull.url, pull.checks === "failing" ? "box.seeError" : "box.open", actions), ...doneButton(pull.url, actions), ...applyInFoot(pull, actions)),
         after: readyToMerge(pull) ? [mergeLine(`${pull.repo}#${pull.number}`, () => actions.open(pull.url))] : [],
       }, actions));
     }
@@ -184,7 +187,7 @@ export function endedRows(pulls: PullRequest[], ofOthers: (pull: PullRequest) =>
       end: el("span", "pr-chip tone-gray", t("prs.merged")),
       who: pull.author ?? undefined,
       body: () => facts(pull),
-      foot: (top, who) => buttons(top, ...who, ...ways(pull.url, "box.open", actions)),
+      foot: (top, who) => buttons(top, ...who, openButton(pull.url, "box.open", actions), ...(ofOthers(pull) ? [] : doneButton(pull.url, actions))),
       others: ofOthers(pull) || undefined,
     }, actions));
   }

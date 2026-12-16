@@ -230,7 +230,6 @@ pub struct PullRequest {
     pub checks: Checks,
     pub review: Review,
     /// Changes with every push and comment: when unchanged, its plan is too.
-    #[serde(skip)]
     pub updated_at: String,
     /// Its latest Atlantis run, from the statuses; the shell adds the
     /// detail of the plan comment (#161).

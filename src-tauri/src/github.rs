@@ -917,12 +917,15 @@ fn add_notices(gh: &Path, token: &str, summary: &mut GithubSummary, first: bool)
             .enumerate()
             .map(|(i, (url, _))| format!("u{i}={url}"))
             .collect();
+        // The other accounts' checks do not wait for this one.
+        drop(memory);
         let read = graphql_with(gh, token, &said_query(due.len()), &urls)
             .ok()
             .and_then(|text| parse_said(&text, due.len()));
         if read.is_none() {
             eprintln!("cortex: robots' comments not read");
         }
+        memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
         for (i, (url, updated_at)) in due.iter().enumerate() {
             let said = read.as_ref().and_then(|read| read[i].clone());
             memory.said.record(&login, url, updated_at, said, now);

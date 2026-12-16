@@ -147,8 +147,9 @@ impl People {
 /// lists without the hidden ones, the Atlantis tab. Run again on the same
 /// answer, it starts over from all GitHub sent: a choice shows at once.
 ///
-/// What was said to the user always tells: a mention, changes asked, an
-/// approval, an assignment. Their own pull requests are never touched.
+/// What was said to the user always tells: a mention, a comment on their own
+/// pull request, changes asked, an approval, an assignment. Their own pull
+/// requests are never touched.
 pub fn apply(summary: &mut GithubSummary, people: &People) {
     let hidden = std::mem::take(&mut summary.hidden);
     summary.review_requests_total += hidden.len() as u32;
@@ -169,7 +170,7 @@ pub fn apply(summary: &mut GithubSummary, people: &People) {
 
     let (told, hushed): (Vec<Notice>, Vec<Notice>) = notices(summary)
         .into_iter()
-        .partition(|notice| tells(notice, summary, people));
+        .partition(|notice| tells(notice, summary));
     summary.notices = told;
     summary.hushed = hushed.into_iter().map(|notice| notice.key).collect();
 
@@ -188,7 +189,7 @@ pub fn apply(summary: &mut GithubSummary, people: &People) {
     summary.atlantis = watched(summary);
 }
 
-fn tells(notice: &Notice, summary: &GithubSummary, people: &People) -> bool {
+fn tells(notice: &Notice, summary: &GithubSummary) -> bool {
     let among = |pulls: &[PullRequest]| {
         pulls
             .iter()
@@ -200,11 +201,6 @@ fn tells(notice: &Notice, summary: &GithubSummary, people: &People) -> bool {
             among(&summary.review_requests)
         }
         NoticeKind::Merged | NoticeKind::MergedUnapplied => among(&summary.approved_merged),
-        // On your own pull requests: only whoever you chose yourself is quiet.
-        NoticeKind::Comment => {
-            let by = notice.by.as_deref().unwrap_or_default();
-            people.chosen(by, false).unwrap_or_default() == Tell::Notify
-        }
         _ => true,
     }
 }

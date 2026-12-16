@@ -51,7 +51,7 @@ function head(sign: Element, say: string, where: string, ago: string): HTMLEleme
 
 /** A box's buttons, each named with its top line: several boxes have one alike, a screen reader still tells which. Its words only, not an arrow it shows. */
 export function buttons(top: { title: string }, ...nodes: HTMLElement[]): HTMLElement {
-  for (const node of nodes) if (node instanceof HTMLButtonElement) node.setAttribute("aria-label", `${node.firstChild?.textContent ?? ""} · ${top.title}`);
+  for (const node of nodes) if (node instanceof HTMLButtonElement && !node.hasAttribute("aria-label")) node.setAttribute("aria-label", `${node.firstChild?.textContent ?? ""} · ${top.title}`);
   const row = el("div", "box-buttons");
   row.append(...nodes);
   return row;

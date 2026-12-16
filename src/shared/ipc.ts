@@ -959,6 +959,8 @@ export interface PullRequest {
   /** Who opened it (#308): their name, and whether GitHub says it is a robot. */
   author_name?: string;
   author_bot?: boolean;
+  /** When it last changed on GitHub (ISO 8601). */
+  updated_at: string;
   /** Whether it tells you, by what you chose of its author (#308). */
   tell: Tell;
   /** The robots at work on it, and the ones that wrote (#308). */

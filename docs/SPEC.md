@@ -1214,13 +1214,15 @@ only** or **Hide**. Notify is as always: the notice, the sound, the count,
 Home. List only keeps their review requests in PRs, under "No notices", with
 none of it. Hide keeps only a line at the end of PRs, "Hidden · 2 show ▾",
 which opens them. It is for what asks for your review and for the ones you
-approved; a mention, a reply and a comment on your own pull request reach
-you whoever wrote them, and your own pull requests never leave.
+approved. A mention, a comment on your own pull request, an approval,
+changes asked and an assignment reach you whoever did them, and your own
+pull requests never leave. GitHub lists 20 review requests at a time: the
+rest are told as "more", and count only where none of the 20 is quiet.
 
 - **Where:** **Who notifies you** at the top of PRs, with whoever has a pull
   request in sight and whoever you chose; and "⋯" in someone's open pull
   request. The search looks there first, then on GitHub, among the people of
-  the repositories of the pull requests in sight (up to 8 repositories, once
+  the repositories of the pull requests in sight (up to 8 repositories of each account, once
   you stop typing); only what you typed goes to GitHub.
 - **Whoever is new** follows two choices: new people (Notify from the
   factory, or List only) and new robots (List only from the factory, or
@@ -1246,11 +1248,12 @@ the name and two or three words ("build failed", "1 open comment", "12 of
 
 A click on a stop opens what it left, and another closes it; a stop that
 failed opens by itself until you pick. The checks by name; and a robot's
-comments, read on that click, up to 30 conversations on the code and 15 on
-the pull request: its title and how severe when it says so in the way Cursor
-does, its words as plain text (no images, links or HTML), the file, the line
-and up to 4 lines of code up to it, and **GitHub ↗**. The resolved ones stay
-behind "2 resolved". Ferlo does not answer a robot, nor marks one resolved.
+comments, read on that click, among the last 30 conversations on the code
+and the last 30 comments on the pull request: its title and how severe when
+it says so in the way Cursor does, its words as plain text (no images, links
+or HTML), the file, the line, the code up to it (4 lines at most) and
+**GitHub ↗**. The resolved ones stay behind "2 resolved". Ferlo does not
+answer a robot, nor marks one resolved.
 
 Which robots wrote is read with the checks: up to 4 pull requests a check,
 those that changed, and every 2 minutes while one has a comment open (GitHub
