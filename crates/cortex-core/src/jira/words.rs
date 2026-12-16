@@ -119,6 +119,26 @@ fn pieces(line: &str, sites: &BTreeSet<String>) -> Vec<Piece> {
 /// `[label](url)` at the start of `text`, and what comes after it.
 fn link(text: &str) -> Option<(&str, &str, &str)> {
     let (label, rest) = text.strip_prefix('[')?.split_once("](")?;
-    let (url, after) = rest.split_once(')')?;
-    (!label.contains('[') && !url.contains(char::is_whitespace)).then_some((label, url, after))
+    let (url, after) = rest.split_at(link_end(rest)?);
+    (!label.contains('[') && !url.contains(char::is_whitespace)).then_some((
+        label,
+        url,
+        &after[1..],
+    ))
+}
+
+/// The `)` that ends a link: a search's address has pairs of its own, as in
+/// `currentUser()`. With one left open, the first there is.
+pub(crate) fn link_end(rest: &str) -> Option<usize> {
+    let mut open = 0;
+    for (at, c) in rest.char_indices() {
+        match c {
+            ')' if open == 0 => return Some(at),
+            ')' => open -= 1,
+            '(' => open += 1,
+            _ if c.is_whitespace() => break,
+            _ => {}
+        }
+    }
+    rest.find(')')
 }

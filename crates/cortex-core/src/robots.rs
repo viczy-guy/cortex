@@ -648,7 +648,7 @@ fn without_marks(line: &str) -> String {
         out.push_str(&rest[..at - usize::from(image)].replace("**", ""));
         let link = rest[at + 1..].find([']', '[']).and_then(|len| {
             let mid = at + 1 + len;
-            let end = rest[mid..].strip_prefix("](")?.find(')')?;
+            let end = crate::jira::link_end(rest[mid..].strip_prefix("](")?)?;
             Some((&rest[at + 1..mid], mid + 2 + end + 1))
         });
         match link {
@@ -873,6 +873,10 @@ mod tests {
         assert_eq!(
             read_body("1 < 2 and a[0] ![x](y) **b**").2,
             "1 < 2 and a[0]  b"
+        );
+        assert_eq!(
+            read_body("See [it](https://a.example/w/B_(c)), then (d).").2,
+            "See it, then (d)."
         );
         // Code is no HTML and no Markdown.
         assert_eq!(

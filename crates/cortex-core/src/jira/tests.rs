@@ -639,6 +639,38 @@ fn only_your_sites_pages_are_links() {
 }
 
 #[test]
+fn a_searchs_link_keeps_its_parentheses() {
+    let sites = BTreeSet::from(["acme.atlassian.net".to_owned()]);
+    let url = "https://acme.atlassian.net/issues/?jql=(assignee%20%3D%20currentUser()%20AND%20%22Request%20Type%22%20is%20not%20EMPTY)";
+    let lines = read_answer(
+        &format!("- 12 abertos ([Ver no Jira]({url})). E [mais]({url})"),
+        &sites,
+    );
+    let said: Vec<_> = lines[0]
+        .pieces
+        .iter()
+        .map(|p| (p.text.as_str(), p.url.as_deref()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("12 abertos (", None),
+            ("Ver no Jira", Some(url)),
+            ("). E ", None),
+            ("mais", Some(url)),
+        ]
+    );
+    // One left open, or a break before it closes: the link ends at the first.
+    for rest in ["", " e (outro)"] {
+        let line = format!("[a](https://acme.atlassian.net/(x){rest}");
+        assert_eq!(
+            read_answer(&line, &sites)[0].pieces[0].url.as_deref(),
+            Some("https://acme.atlassian.net/(x")
+        );
+    }
+}
+
+#[test]
 fn a_new_question_takes_the_last_ones_along() {
     let mut done = item();
     done.state = State::Done;

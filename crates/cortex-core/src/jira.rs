@@ -18,6 +18,7 @@ mod tests;
 mod words;
 
 pub use change::{Change, Kind, Row};
+pub(crate) use words::link_end;
 pub use words::{is_page, read_answer, Line, Piece};
 
 use crate::requests::cap;
