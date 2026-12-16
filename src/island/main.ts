@@ -91,6 +91,7 @@ import { updatePill, updateQuestion } from "./updates/updates";
 import { cornerMoves } from "./fit/fit";
 import { type Need, needsOf, pullOf } from "./needs/needs";
 import { type Line, peek, turn, turns, waitingBadge } from "./pill/pill";
+import { watchPress } from "./press";
 import { type Section, sectionEmpty, sidebar, sideDragging, type SideItem } from "./side/side";
 import { SIDE_MIN, SIDE_NORMAL } from "./side/width";
 
@@ -967,6 +968,7 @@ function listenForDrags(): void {
       // Only along the edge: across it, the press stays a click.
       if (Math.abs(position === "top" ? dragTo.dx : dragTo.dy) < DRAG_POINTS) return;
       press.dragging = true;
+      pointer.over();
       root.setPointerCapture(event.pointerId);
       void api.islandDrag("start", 0, 0).catch(() => { /* It stays where it was. */ });
       closeFan();
@@ -1178,11 +1180,15 @@ function scrollKeys(root: HTMLElement): [HTMLElement, string][] {
   });
 }
 
+const pointer = watchPress(root, window, render);
+
 function render(): void {
   // A character being composed in the box or a notice's field: the island is drawn once it is done.
   if (askComposing() || fieldComposing()) return;
   // The sidebar's line being dragged: the island is drawn once it is let go.
   if (sideDragging()) return;
+  // Nor under your click: the button you press would go before you let it go (#305).
+  if (pointer.holds()) return;
   // Nothing to ask anymore (#265): what it named all ended, the update went, or a card came first.
   if (updateAsk && !updateAskable()) updateAnswered();
   // A card waits on the user: it cannot wait for the opening screen.

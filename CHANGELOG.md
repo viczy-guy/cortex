@@ -50,6 +50,8 @@ follows [Semantic Versioning](https://semver.org).
   that finished no longer tells it twice: the reminder Claude Code sends a
   minute later, like a sign-in done or a usage limit lifted, is not "waiting
   for you" (#305).
+- A click on the island (Allow, a pull request) is no longer lost when an
+  agent takes a step while you press (#305).
 - On macOS, an island left blank after the computer slept comes back by itself
   (#305).
 - A command that prints without end in the island's Terminal no longer fills
