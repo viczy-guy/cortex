@@ -76,7 +76,6 @@ const FROM_RUST: Record<string, string> = {
   "executable has no parent directory": "o executável não tem pasta",
   "relay path has no parent": "o caminho do relay não tem pasta",
   "cannot determine the home directory": "não foi possível achar a pasta de início",
-  "Ferlo Lab does not change the hooks. Do it in Ferlo.": "O Ferlo Lab não mexe nos hooks. Faça isso no Ferlo.",
   "This copy of Ferlo cannot open at login.": "Esta cópia do Ferlo não pode abrir ao iniciar a sessão.",
   "island window not found": "janela da ilha não encontrada",
   "opening screen not found": "tela de abertura não encontrada",

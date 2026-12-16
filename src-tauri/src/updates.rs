@@ -105,13 +105,10 @@ pub struct UpdateState {
 }
 
 /// Only an installed app updates itself: not `tauri dev`, and not a `.deb` or
-/// `.rpm`, which belong to the package manager. Nor Ferlo Lab: the release
-/// it would find is the real Ferlo's.
-pub(crate) fn supported() -> bool {
+/// `.rpm`, which belong to the package manager.
+fn supported() -> bool {
     use tauri::utils::{config::BundleType, platform::bundle_type};
-    if crate::lab::LAB {
-        false
-    } else if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
         // macOS binaries are not tagged with their bundle type: require an app bundle.
         std::env::current_exe().is_ok_and(|exe| {
             exe.parent()

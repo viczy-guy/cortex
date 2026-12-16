@@ -4,8 +4,6 @@
 
 use cortex_core::autostart::{is_installed_path, launch_action, LaunchAction};
 
-use crate::lab::LAB;
-
 #[derive(serde::Serialize, Clone)]
 pub struct AutostartStatus {
     pub enabled: bool,
@@ -16,7 +14,7 @@ pub struct AutostartStatus {
 
 /// The executable the entry points at, when this copy is an installed app.
 fn exe() -> Option<String> {
-    if cfg!(debug_assertions) || LAB {
+    if cfg!(debug_assertions) {
         return None;
     }
     let path = std::env::current_exe().ok()?.to_str()?.to_owned();
@@ -39,29 +37,21 @@ fn entry_for_this_app() -> Option<String> {
 
 pub fn status() -> AutostartStatus {
     AutostartStatus {
-        // The entry is the real Ferlo's, not the Lab's.
-        enabled: !LAB && platform::is_enabled(),
+        enabled: platform::is_enabled(),
         available: entry_for_this_app().is_some(),
     }
 }
 
-/// Write or remove the entry. Never from the Lab: it is the real Ferlo's.
+/// Write or remove the entry.
 pub fn apply(enabled: bool) -> Result<(), String> {
-    const REFUSED: &str = "This copy of Ferlo cannot open at login.";
-    if LAB {
-        return Err(REFUSED.into());
-    }
     if !enabled {
         return platform::remove();
     }
-    let entry = entry_for_this_app().ok_or(REFUSED)?;
+    let entry = entry_for_this_app().ok_or("This copy of Ferlo cannot open at login.")?;
     platform::write(&entry)
 }
 
 pub fn on_launch() {
-    if LAB {
-        return;
-    }
     // Unreadable or invalid preferences are not a first launch: never turn
     // the entry on, nor save over the file, on their account.
     let Some(prefs) = crate::prefs::load_valid() else {

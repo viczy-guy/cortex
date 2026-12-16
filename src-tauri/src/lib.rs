@@ -15,7 +15,6 @@ mod gaze;
 mod github;
 mod hooks;
 mod island;
-mod lab;
 mod language;
 mod photos;
 mod prefs;
@@ -165,14 +164,11 @@ pub fn run() {
     crash::watch();
     if server::already_served() {
         eprintln!("cortex: another copy is already running; this one quits");
-        lab::say_taken();
         return;
     }
     // After that check: a folder is not renamed under a running copy.
     #[cfg(target_os = "macos")]
-    if !lab::LAB {
-        macos::take_the_new_name();
-    }
+    macos::take_the_new_name();
 
     let builder = tauri::Builder::default();
 
@@ -410,7 +406,6 @@ pub fn run() {
                 match server::serve(server_handle.clone()).await {
                     Err(err) if server::is_already_served(&err) => {
                         eprintln!("cortex: another copy is already running; this one quits");
-                        lab::say_taken();
                         server_handle.exit(0);
                     }
                     Err(err) => eprintln!("cortex: hook endpoint failed: {err}"),

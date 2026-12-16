@@ -94,7 +94,7 @@ export function sidebar(s: Side): HTMLElement[] {
   nav.setAttribute("aria-label", t("side.label"));
   const head = el("div", "side-head");
   const name = el("div", "side-name");
-  name.append(el("b", undefined, import.meta.env.VITE_LAB ? "Ferlo Lab" : "Ferlo"), s.status);
+  name.append(el("b", undefined, "Ferlo"), s.status);
   head.append(s.mascot, name);
   nav.append(head, item(s.home, s), group("side.work", s.work, s), group("side.tools", s.tools, s));
   const settings = keepFocus(button("side-item", "", s.settings), "side settings");
