@@ -75,6 +75,37 @@ impl EventKind {
     }
 }
 
+/// What a `Notification` is about, by Claude Code's `notification_type`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub enum Notice {
+    /// It waits for the user; also one that does not say, or not known here:
+    /// better told for nothing than missed.
+    #[default]
+    Waits,
+    /// Nobody typed for a minute after it finished: its end, told again.
+    Idle,
+    /// Told and over: a sign-in done, a usage limit lifted, a form answered.
+    Told,
+}
+
+impl Notice {
+    fn from_type(name: Option<&str>) -> Self {
+        match name {
+            Some("idle_prompt") => Self::Idle,
+            Some(
+                "auth_success"
+                | "auth_storage_failure"
+                | "elicitation_complete"
+                | "elicitation_response"
+                | "agent_completed"
+                | "quota_auto_resume_fired"
+                | "plugin_notification",
+            ) => Self::Told,
+            _ => Self::Waits,
+        }
+    }
+}
+
 /// The tool whose `PreToolUse` carries a question for the user. Answering it
 /// from a hook is the documented way to reply to `AskUserQuestion`.
 pub const QUESTION_TOOL: &str = "AskUserQuestion";
@@ -89,6 +120,8 @@ pub struct HookEvent {
     pub tool_input: Option<Value>,
     pub prompt: Option<String>,
     pub message: Option<String>,
+    /// What a `Notification` is about; Claude Code's alone say.
+    pub notice: Notice,
     /// Current working directory of the session, when the agent sends one.
     pub cwd: Option<String>,
     /// The project it runs in, as Claude Code gives its hooks
@@ -207,6 +240,11 @@ impl HookEvent {
             tool_input: obj.get("tool_input").cloned(),
             prompt: get_str("prompt"),
             message: get_str("message"),
+            notice: Notice::from_type(
+                get_str("notification_type")
+                    .filter(|_| claude_code)
+                    .as_deref(),
+            ),
             cwd: get_str("cwd"),
             // Claude Code's alone (#256): an agent it started inherits its variable.
             project: get_str("cortex_project").filter(|p| claude_code && !p.is_empty()),

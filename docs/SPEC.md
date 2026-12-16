@@ -203,7 +203,8 @@ are doing.
   finished · cortex and api"; on screen, it stays 2.5 seconds more for the
   new count, else it speaks again in its turn. A group closes when the
   island opens or is clicked, and by itself 10 minutes after its first
-  notice: the next one rings again. Red and amber never join, nor do
+  notice: the next one rings again, as does one already in it that comes once
+  more (the same agent finished again, #305). Red and amber never join, nor do
   different kinds; a notice that comes again as something else (an agent
   that finished, then failed) leaves its group. A conversation asked from
   the island never joins: its answer names it.
@@ -474,7 +475,7 @@ One pill per (`cortex_agent`, `session_id`). State machine:
 | `PreToolUse` | `working` (tool label in ticker); `waiting_approval` while an `AskUserQuestion` card waits |
 | `PermissionRequest` | `waiting_approval` while its card waits; `working` when an Always rule allows it |
 | `PostToolUse`, `PostToolUseFailure` | `working`; file edits record name and +N/−M |
-| `Notification` | `waiting_input` (message in ticker) |
+| `Notification` | `waiting_input` (message in ticker), when it waits for you (below) |
 | `Stop` | `finished`; the pill is removed 5 s later unless another event comes. With helpers still at work, `working`, waiting on them (below) |
 | `StopFailure` | `error` |
 | `SubagentStart`, `SubagentStop` | a helper starts and stops (below); without an `agent_id`, a step in the ticker; state unchanged |
@@ -484,7 +485,14 @@ One pill per (`cortex_agent`, `session_id`). State machine:
 The first event from an unknown session creates its pill. A request left to
 the terminal (no card shown) does not change the pill.
 
-Sessions stale for 30 min with no events are garbage-collected.
+Claude Code says what a `Notification` is about (`notification_type`).
+`idle_prompt`, a minute after its end, is that end told again: nothing, unless
+it was interrupted, which sends no end. A sign-in done, a usage limit lifted, a
+form answered or a background session done wait for nobody: nothing. Any other,
+one not known here too, waits for you.
+
+Sessions stale for 30 min with no events are garbage-collected; one that waits
+for you, after 24 h. "Finished" and "failed" stay on Home until you see them.
 
 ### Helpers (#257)
 

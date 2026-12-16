@@ -39,6 +39,15 @@ follows [Semantic Versioning](https://semver.org).
 - Settings → Island no longer orders the tabs: the sidebar has one order
   (#305).
 
+### Fixed
+
+- An agent that waits for you is no longer forgotten after 30 minutes, and one
+  that finished no longer tells it twice: the reminder Claude Code sends a
+  minute later, like a sign-in done or a usage limit lifted, is not "waiting
+  for you" (#305).
+- The same agent finishing again within 10 minutes rings as usual, not with
+  the quiet "tic" (#305).
+
 ## [0.12.1] - 2026-12-14
 
 ### Fixed

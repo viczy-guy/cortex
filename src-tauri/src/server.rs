@@ -161,8 +161,10 @@ where
             emit_state(&app);
         } else {
             let state = app.state::<AppState>();
-            state.apply_event(&event);
-            emit_state(&app);
+            // What changed nothing on the island draws nothing.
+            if state.apply_event(&event) {
+                emit_state(&app);
+            }
         }
     }
 }

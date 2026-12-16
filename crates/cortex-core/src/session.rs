@@ -9,10 +9,15 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::diff::{self, DiffStat};
-use crate::event::{AgentId, AtWork, EventKind, HelperRef, HookEvent, MAX_ASKED, MAX_HELPER_NAME};
+use crate::event::{
+    AgentId, AtWork, EventKind, HelperRef, HookEvent, Notice, MAX_ASKED, MAX_HELPER_NAME,
+};
 
 /// Sessions with no events for this long are garbage-collected.
 pub const STALE_AFTER_MS: u64 = 30 * 60 * 1000;
+/// One that waits for the user stays this long: lunch, or the night, is not
+/// its end (#305). Closing it removes it at once.
+pub const WAITING_STALE_MS: u64 = 24 * 60 * 60 * 1000;
 /// How long a finished session stays visible.
 pub const FINISHED_LINGER_MS: u64 = 5 * 1000;
 /// Sessions beyond this are not tracked: nobody runs that many agents, and
@@ -353,6 +358,7 @@ impl Session {
     fn expires_ms(&self) -> u64 {
         self.last_event_ms.saturating_add(match self.state {
             SessionState::Finished => FINISHED_LINGER_MS,
+            SessionState::WaitingApproval | SessionState::WaitingInput => WAITING_STALE_MS,
             _ => STALE_AFTER_MS,
         })
     }
@@ -389,8 +395,25 @@ impl SessionBoard {
             return self.sessions.remove(&key).is_some();
         }
 
-        if self.sessions.len() >= MAX_SESSIONS && !self.sessions.contains_key(&key) {
+        let known = self.sessions.get(&key).map(|s| s.state);
+        if known.is_none() && self.sessions.len() >= MAX_SESSIONS {
             return false;
+        }
+        if ev.kind == EventKind::Notification {
+            let news = match ev.notice {
+                Notice::Waits => true,
+                // A minute after "finished" its row is gone already: not seen
+                // working here, there is nothing new to tell. One interrupted
+                // sent no `Stop`: it does wait.
+                Notice::Idle => !matches!(
+                    known,
+                    None | Some(SessionState::Finished | SessionState::Error)
+                ),
+                Notice::Told => false,
+            };
+            if !news {
+                return false;
+            }
         }
         let session = self
             .sessions
@@ -409,7 +432,7 @@ impl SessionBoard {
         }
         if let Some(of) = &ev.helper {
             if let Some(changed) = session.apply_helper(ev, of, now_ms) {
-                return changed;
+                return changed || known.is_none();
             }
         } else if !matches!(
             ev.kind,
@@ -504,7 +527,7 @@ impl SessionBoard {
             EventKind::Other(name) => {
                 // Unknown events only bump liveness; they never change state.
                 let _ = name;
-                return false;
+                return known.is_none();
             }
         }
         true
@@ -817,6 +840,67 @@ mod tests {
         assert_eq!(board.len(), 1);
         board.gc(STALE_AFTER_MS); // stale expired
         assert!(board.is_empty());
+    }
+
+    #[test]
+    fn one_that_waits_for_you_outlasts_lunch_and_the_night() {
+        let mut board = SessionBoard::new();
+        let note = r#","message":"Claude needs your permission to use Bash""#;
+        on(&mut board, 0, "Notification", None, note);
+        assert!(!board.gc(STALE_AFTER_MS));
+        assert_eq!(board.next_gc_ms(), Some(WAITING_STALE_MS));
+        assert!(board.gc(WAITING_STALE_MS));
+    }
+
+    #[test]
+    fn the_reminder_a_minute_after_the_end_is_not_news() {
+        let idle =
+            r#","notification_type":"idle_prompt","message":"Claude is waiting for your input""#;
+        let mut board = SessionBoard::new();
+        for end in ["Stop", "StopFailure"] {
+            on(&mut board, 0, "UserPromptSubmit", None, "");
+            on(&mut board, 10, end, None, "");
+            on(&mut board, 20, "Notification", None, idle);
+            let s = board.snapshot()[0];
+            // Nor does it make one you saw new again.
+            assert_ne!(s.state, SessionState::WaitingInput, "{end}");
+            assert_eq!(s.last_event_ms, 10, "{end}");
+        }
+        // Its row gone, it does not come back.
+        assert!(board.gc(10 + STALE_AFTER_MS));
+        on(&mut board, 60_000, "Notification", None, idle);
+        assert!(board.is_empty());
+        // Interrupted, it sent no end: it does wait for you.
+        on(&mut board, 0, "UserPromptSubmit", None, "");
+        on(&mut board, 60_000, "Notification", None, idle);
+        assert_eq!(board.snapshot()[0].state, SessionState::WaitingInput);
+    }
+
+    #[test]
+    fn only_a_notification_that_asks_something_waits_for_you() {
+        let state_after = |extra: &str| {
+            let mut board = SessionBoard::new();
+            on(&mut board, 0, "PreToolUse", None, r#","tool_name":"Bash""#);
+            on(&mut board, 1, "Notification", None, extra);
+            board.snapshot()[0].state
+        };
+        for told in ["auth_success", "quota_auto_resume_fired", "agent_completed"] {
+            let extra = format!(r#","notification_type":"{told}""#);
+            assert_eq!(state_after(&extra), SessionState::Working, "{told}");
+        }
+        for asks in ["permission_prompt", "elicitation_dialog", "one_of_tomorrow"] {
+            let extra = format!(r#","notification_type":"{asks}""#);
+            assert_eq!(state_after(&extra), SessionState::WaitingInput, "{asks}");
+        }
+        assert_eq!(state_after(""), SessionState::WaitingInput);
+    }
+
+    #[test]
+    fn a_session_first_seen_is_news_whatever_its_event() {
+        let mut board = SessionBoard::new();
+        let compact = ev(r#"{"hook_event_name":"PostCompact","session_id":"s1"}"#);
+        assert!(board.apply(&compact, 0));
+        assert!(!board.apply(&compact, 1));
     }
 
     #[test]
