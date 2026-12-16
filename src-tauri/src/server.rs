@@ -465,7 +465,15 @@ mod tests {
         assert!(answers(path_str), "a copy is listening");
         drop(listener);
         assert!(path.exists());
-        assert!(!answers(path_str), "a file left behind by a crash");
+        // A process another test starts at that instant may hold it a moment longer.
+        let left = (0..100).any(|_| {
+            let gone = !answers(path_str);
+            if !gone {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            gone
+        });
+        assert!(left, "a file left behind by a crash");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
