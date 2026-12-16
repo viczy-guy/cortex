@@ -50,6 +50,7 @@ import {
   type SessionView,
   type Snapshot,
   STATE_EVENT,
+  type TaskLink,
   UPDATE_ASK_EVENT,
   UPDATES_EVENT,
   type UpdateStatus,
@@ -92,6 +93,10 @@ import { cornerMoves } from "./fit/fit";
 import { type Need, needsOf, pullOf, waits } from "./needs/needs";
 import { type Line, peek, turn, turns, waitingBadge } from "./pill/pill";
 import { watchPress } from "./press";
+import { dueTasks, loadTasks, nowHere, type SeenTask, tasksFailed, tasksNow, tasksStale } from "./tasks/store";
+import { closeTask, openTask, setDone, type TaskActions, taskItems, taskRow } from "./tasks/tasks";
+import { foldReminders, inSight, reminderCard, reminderKey, reminderLine, reminderTones, reminderUp, ringReminder, setTaskPrefs, settleSeen, told } from "./tasks/reminder";
+import { TONE } from "./tasks/words";
 import { type Section, sectionEmpty, sidebar, sideDragging, type SideItem } from "./side/side";
 import { SIDE_MIN, SIDE_NORMAL } from "./side/width";
 
@@ -222,12 +227,12 @@ const LIT_MS = 1800;
 let prOpen: string | null = null;
 /** It just opened there: it comes into view whole. */
 let scrollToPull = false;
-/** A line of Home led here: "‹ Home" goes back. */
-let fromHome = false;
+/** A line of Home, or a task, led here: "‹ Home" goes back. */
+let cameFrom: "notices" | "tasks" | null = null;
 /** When Home was last drawn since the island opened: what it showed is not new the next time. */
 let homeAt: number | null = null;
 /** Just marked done: Undo brings it back for a moment; `end`, once it cannot. */
-let undo: { say: string; back: () => void; end: () => void; timer: number } | null = null;
+let undo: { say: string; back: (() => void) | undefined; end: () => void; timer: number } | null = null;
 const UNDO_MS = 4500;
 /** The sidebar's width, as its line left it. */
 let sideNow = SIDE_NORMAL;
@@ -271,7 +276,10 @@ type Mode = "folded" | "peek" | "card" | "open";
 function modeNow(): Mode {
   if (view !== null && (pinned || hovered)) return "open";
   if (!nothingWaits() || savedNote()) return "card";
-  if (fanOpen() || !hovered) return "folded";
+  if (fanOpen()) return "folded";
+  // An agent's card first; with nobody looking, it waits for them (#307).
+  if (!away && snapshot.approvals.length === 0 && reminderUp()) return "card";
+  if (!hovered) return "folded";
   // Cards a click outside folded away are back under the pointer.
   return snapshot.approvals.length > 0 ? "card" : "peek";
 }
@@ -489,7 +497,7 @@ function updateTone(): void {
 /** The island's color (#258): amber and red while they stand, the others while their phrase speaks. */
 function colorNow(stand: ViewNotice[]): Tone {
   const urgent = (t: Tone): Tone => (rank(t) >= rank("amber") ? t : "gray");
-  return topTone([...snapshot.sessions.map((s) => urgent(toneOf(s))), ...stand.map((n) => urgent(n.tone)), phraseNow(stand)?.tone ?? "gray"]);
+  return topTone([...reminderTones(), ...snapshot.sessions.map((s) => urgent(toneOf(s))), ...stand.map((n) => urgent(n.tone)), phraseNow(stand)?.tone ?? "gray"]);
 }
 
 /** Every pull request waiting for the user's review, of every account shown, each once. */
@@ -578,6 +586,8 @@ function openOn(section: Section, keys = true): void {
   }
   entering ||= view !== section;
   if (section === "terminal") shellOpened();
+  // The file is yours too: what you changed in it shows.
+  if (section === "tasks" && view !== section) void loadTasks().then(render);
   view = section;
   render();
 }
@@ -586,7 +596,7 @@ function openOn(section: Section, keys = true): void {
 function pick(section: Section): void {
   picked = { section, at: Date.now() };
   lit = new Set();
-  fromHome = false;
+  cameFrom = null;
   openOn(section);
 }
 
@@ -639,8 +649,6 @@ function markDone(need: Need): void {
     }
   }
   const end = (): void => {
-    window.clearTimeout(undo?.timer);
-    undo = null;
     // Not before: the words of a reply you were writing come back with it.
     for (const notice of need.notices) {
       letReplyGo(notice);
@@ -648,27 +656,52 @@ function markDone(need: Need): void {
       if (notice.key === CRASH) void api.crashSeen().catch(() => { /* Told again at the next launch. */ });
     }
   };
+  const say = noticeLine(need.lead, pullByUrl)[1]?.querySelector("b")?.textContent ?? need.lead.say;
+  const onward = nextLine();
+  toast(t("needs.doneSay", say), () => {
+    for (const one of back) one();
+    render();
+  }, end);
+  onward();
+}
+
+/** A word over the section's foot, for a moment; `back`, its Undo; `gone`, once there is no way back. Draws. */
+function toast(say: string, back?: () => void, gone: () => void = () => undefined): void {
+  undo?.end();
+  const clear = (): void => {
+    window.clearTimeout(undo?.timer);
+    undo = null;
+  };
+  const end = (): void => {
+    clear();
+    gone();
+  };
   undo = {
-    say: noticeLine(need.lead, pullByUrl)[1]?.querySelector("b")?.textContent ?? need.lead.say,
-    back: () => {
-      window.clearTimeout(undo?.timer);
-      undo = null;
-      for (const one of back) one();
-      render();
-    },
+    say,
+    back: back && (() => {
+      clear();
+      back();
+    }),
     end,
     timer: window.setTimeout(() => {
       end();
       render();
     }, UNDO_MS),
   };
-  // The keys go on to the next line.
-  const held = document.activeElement?.closest(".home-need") !== null && document.activeElement !== null;
-  const rows = [...root.querySelectorAll<HTMLElement>(".home-go")].map((row) => row.dataset.focus);
-  const at = rows.indexOf(`need ${need.key}`);
-  const next = rows[at + 1] ?? rows[at - 1];
   render();
-  if (held && next) [...root.querySelectorAll<HTMLElement>(".home-go")].find((row) => row.dataset.focus === next)?.focus({ preventScroll: true });
+}
+
+/** A line of Home with the keys on it may go: once it did, they go on to the next one. */
+function nextLine(): () => void {
+  const lines = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(".home-go, .task-go")];
+  const held = document.activeElement?.closest(".home-need, .task");
+  const rows = lines();
+  const at = rows.findIndex((row) => held?.contains(row));
+  const [mine, next] = [rows[at], rows[at + 1] ?? rows[at - 1]].map((row) => row?.dataset.focus);
+  return () => {
+    const now = lines();
+    if (mine && !now.some((row) => row.dataset.focus === mine)) now.find((row) => row.dataset.focus === next)?.focus({ preventScroll: true });
+  };
 }
 
 /** "Done: ana asks for your review · Undo", over the section's foot. */
@@ -676,7 +709,7 @@ function undoToast(): HTMLElement[] {
   if (!undo) return [];
   const node = el("div", "toast");
   node.setAttribute("role", "status");
-  node.append(el("span", undefined, t("needs.doneSay", undo.say)), button("btn-text", t("reply.undo"), undo.back));
+  node.append(el("span", undefined, undo.say), ...(undo.back ? [button("btn-text", t("reply.undo"), undo.back)] : []));
   return [node];
 }
 
@@ -717,7 +750,7 @@ function goToCard(notice: ViewNotice): void {
 
 /** A notice's exact place, the notice staying: its card, its pull request, its conversation. */
 function goTo(notice: ViewNotice): void {
-  fromHome = view === "notices" && pinned;
+  cameFrom = view === "notices" && pinned ? "notices" : null;
   light(notice.key);
   if (!notice.github) {
     // A conversation asked from the island opens its history; one in a terminal, its row among those at work.
@@ -769,7 +802,7 @@ function goToEntry(entry: DayEntry): void {
     if (entry.url) openLink(entry.url);
     return;
   }
-  fromHome = true;
+  cameFrom = "notices";
   if (place === "agents") openConversation(entry.agent ?? "", entry.session ?? null);
   else if (place === "atlantis") openAtlantis(pullOf(entry.url ?? ""));
   else openPull(entry.url ?? "");
@@ -910,14 +943,23 @@ interface Waiting {
 
 function waitingNow(stand: ViewNotice[]): Waiting {
   const cards = snapshot.approvals;
+  const reminders = dueTasks();
   const needs = needsOf(stand);
   return {
     lines: [
       ...cards.map((card): Line => ({ key: card.request_id, tone: "amber", parts: () => cardLine(card), act: t("needs.answer"), go: () => goToCards(card.request_id) })),
+      ...reminders.map((task): Line => ({
+        key: `task ${task.id}`,
+        tone: TONE[task.priority],
+        parts: () => reminderLine(task),
+        act: t("tasks.open"),
+        go: () => goToTask(task),
+        done: () => void setDone(task, true, taskActions),
+      })),
       ...needs.map((need): Line => ({ key: need.key, tone: need.tone, parts: (whole) => noticeLine(need.lead, pullByUrl, whole), act: act(need.lead), go: () => goTo(need.lead), done: () => markDone(need) })),
     ],
-    tone: topTone([...cards.map((): Tone => "amber"), ...needs.map((n) => n.tone)]),
-    key: [...cards.map((c) => c.request_id), ...needs.map((n) => lineKey(n.lead))].join(),
+    tone: topTone([...cards.map((): Tone => "amber"), ...reminders.map((task) => TONE[task.priority]), ...needs.map((n) => n.tone)]),
+    key: [...cards.map((c) => c.request_id), ...reminders.map(reminderKey), ...needs.map((n) => lineKey(n.lead))].join(),
     needs,
   };
 }
@@ -925,9 +967,111 @@ function waitingNow(stand: ViewNotice[]): Waiting {
 /** Agents, on that card: the others wait under it. */
 function goToCards(id: string): void {
   cardFirst = id;
-  fromHome = view === "notices" && pinned;
+  cameFrom = view === "notices" && pinned ? "notices" : null;
   if (historyOpen()) closeHistory(false);
   openOn("agents");
+}
+
+// ---------------------------------------------------------------------------
+// Tasks (#307)
+
+const taskActions: TaskActions = {
+  redraw: render,
+  toast,
+  light: (id) => light(`task ${id}`),
+  lit: (id) => isLit(`task ${id}`),
+  follow: followLink,
+  links: linksNow,
+  onward: nextLine,
+};
+
+/** Tasks, with that one open; its reminder is answered by it. */
+function goToTask(task: SeenTask): void {
+  cameFrom = view === "notices" && pinned ? "notices" : null;
+  openTask(task.id, taskActions);
+  if (tasksNow().due.includes(task.id)) void told(task.id).then(render);
+  openOn("tasks");
+}
+
+/** Where a task's pull request, plan or conversation is now. */
+function followLink({ kind, to }: TaskLink): void {
+  const space = to.indexOf(" ");
+  if (kind === "session") {
+    cameFrom = "tasks";
+    openConversation(to.slice(0, space), to.slice(space + 1));
+  } else if (kind === "plan" && atlantisCards(to).some((w) => w.pull.url === to)) {
+    cameFrom = "tasks";
+    openAtlantis(to);
+  } else if (inPulls(to)) {
+    cameFrom = "tasks";
+    openPull(to);
+  } else void api.openUrl(to).catch(() => toast(t("tasks.tieGone")));
+}
+
+/** What a task can be tied to now: the pull requests in sight, their plans and the conversations at work. */
+function linksNow(): TaskLink[] {
+  const mine = github?.enabled ? shownAccounts(github.accounts).flatMap(({ summary }) => summary.mine) : [];
+  const pulls = new Map([...mine, ...reviewPulls().values()].map((pull) => [pull.url, pull]));
+  return [
+    ...[...pulls.values()].map((pull): TaskLink => ({ kind: "pr", to: pull.url, label: `#${pull.number} ${pull.title}` })),
+    ...atlantisNow.map(({ pull }): TaskLink => ({ kind: "plan", to: pull.url, label: `#${pull.number}${pull.plan?.env ? ` ${pull.plan.env}` : ""}` })),
+    ...snapshot.sessions.map((s): TaskLink => ({ kind: "session", to: `${s.key.agent} ${s.key.session_id}`, label: s.prompt ?? s.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? s.key.agent })),
+  ];
+}
+
+/** A reminder, seen from a section that does not show it. */
+function reminderStrip(): HTMLElement[] {
+  const [first] = dueTasks();
+  if (!first) return [];
+  const line = button(`stopped tone-${TONE[first.priority]}`, "", () => goToTask(first));
+  line.append(...reminderLine(first), el("span", "say-act", `${t("tasks.open")} ›`));
+  return [line];
+}
+
+/** The one up, or in Tasks the first one standing. */
+function reminderNow(task: SeenTask | null): HTMLElement[] {
+  return task ? [reminderCard(task, dueTasks().length - 1, taskActions, () => goToTask(task))] : [];
+}
+
+/** The reminders this draw shows: all of them as lines, only the first as a card or over a section. */
+function remindersDrawn(mode: Mode): SeenTask[] {
+  if (mode === "card") return snapshot.approvals.length > 0 || savedNote() ? [] : [reminderUp() ?? []].flat();
+  return mode === "open" && view !== "notices" ? dueTasks().slice(0, 1) : dueTasks();
+}
+
+/** Home: what is late and what is for today; a reminder standing is a line above already. */
+const HOME_TASKS = 5;
+function homeTasks(): HTMLElement[] {
+  const { tasks, due } = tasksNow();
+  const today = tasks.filter((task) => (task.when === "late" || task.when === "today") && !due.includes(task.id));
+  if (today.length === 0) return [];
+  const title = el("div", "main-title");
+  title.append(el("span", undefined, t("tasks.homeTitle", today.length)), button("btn-text task-all", `${t("tasks.homeAll")} ›`, () => pick("tasks")));
+  const rows = el("div", "task-rows");
+  for (const task of today.slice(0, HOME_TASKS)) rows.append(...taskRow(task, taskActions, () => goToTask(task)));
+  return [title, rows];
+}
+
+/** Often enough for a reminder to come on its minute; at rest, two texts compared. */
+const TASKS_TICK_MS = 10_000;
+let minuteDrawn = "";
+async function tasksTick(): Promise<void> {
+  const failed = tasksFailed();
+  let changed = tasksStale() && ((await loadTasks()) !== null || tasksFailed() !== failed);
+  if (soundReady && revealed) {
+    const rang = ringReminder(away);
+    if (rang && !away) {
+      stir();
+      bounce = { tone: rang };
+    }
+    changed ||= rang !== null;
+  }
+  changed = (await settleSeen(hovered || away)) || changed;
+  // "In 10 min" is 9 now, and the agenda's line went down.
+  const minute = nowHere();
+  changed ||= !away && minute !== minuteDrawn && (dueTasks().length > 0 || view === "tasks");
+  minuteDrawn = minute;
+  if (changed) render();
 }
 
 /** Everything the folded pill shows: the same key means nothing to repaint. */
@@ -949,7 +1093,7 @@ const standing = (): boolean => position === "left" || position === "right";
  * short press stays a click.
  */
 function listenForDrags(): void {
-  const cardInView = (): boolean => snapshot.approvals.some((a) => !dismissed.has(a.request_id));
+  const cardInView = (): boolean => snapshot.approvals.some((a) => !dismissed.has(a.request_id)) || (drawnMode === "card" && reminderUp() !== null);
   /** The drag ends where the pointer is: Rust moves the window there and saves it. */
   const finish = (): void => {
     const moved = press?.dragging === true;
@@ -1230,6 +1374,7 @@ function render(): void {
   const waiting = waitingNow(stand);
   if (mode === "open" && view !== null) drawOpen(view, waiting);
   else drawClosed(mode === "open" ? "folded" : mode, stand, waiting);
+  inSight(remindersDrawn(mode));
   drawnMode = mode;
 }
 
@@ -1272,7 +1417,7 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   updateAsk = false;
   lit = new Set();
   prOpen = null;
-  fromHome = false;
+  cameFrom = null;
   undo?.end();
   if (homeAt !== null) {
     sawDay(homeAt);
@@ -1357,7 +1502,8 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
     say.append(...sayLine(phrase, pullByUrl));
     top.append(say);
   }
-  const grown = mode === "card" ? panel(cardsInView())
+  const cards = mode === "card" ? cardsInView() : [];
+  const grown = mode === "card" ? panel(cards.length > 0 ? cards : reminderNow(reminderUp()))
     // At the side the balloon stays under the pointer while it speaks.
     : mode === "peek" && !(side && phrase) ? peek(waiting.lines, newsNow(waiting), () => openOn("notices"), updatePills()) : null;
   if (grown) {
@@ -1528,6 +1674,8 @@ function foldAway(): void {
   if (snapshot.approvals.length === 0 && !pinned) return;
   // A card in another section was not seen: folded, the island grows into it.
   if (view === null || view === "agents") for (const approval of snapshot.approvals) dismissed.add(approval.request_id);
+  // Under an agent's card a reminder was not in sight: it comes once that one is answered.
+  if (view !== null || snapshot.approvals.length === 0) foldReminders(render);
   foldNow();
   render();
 }
@@ -1707,7 +1855,7 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   const accounts = github?.enabled ? shownAccounts(github.accounts) : [];
   const reviews = reviewsNow();
   const mine = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
-  const work: SideItem[] = [{ id: "agents", count: snapshot.sessions.length }];
+  const work: SideItem[] = [{ id: "tasks", count: tasksNow().tasks.filter((task) => task.when === "late" || task.when === "today").length }, { id: "agents", count: snapshot.sessions.length }];
   if (accounts.length > 0) work.push({ id: "prs", count: reviews.rows.length + reviews.more + mine });
   if (atlantisCards().length > 0) atlantisSeen = true;
   if (atlantisSeen) work.push({ id: "atlantis", count: atlantisCards().length });
@@ -1718,7 +1866,10 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   entering = false;
   body.dataset.scroll = `main ${section}`;
   if (section === "notices") homeAt = Date.now();
-  else if (fromHome) body.append(button("main-back", `‹ ${t("tabs.notices")}`, () => pick("notices")));
+  else if (cameFrom && cameFrom !== section) {
+    const to = cameFrom;
+    body.append(button("main-back", `‹ ${t(`tabs.${to}`)}`, () => pick(to)));
+  }
   body.append(...sectionItems(section, accounts, reviews, waiting));
   return [
     ...sidebar({
@@ -1811,6 +1962,7 @@ function homeItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
     ...(steps ? [firstSteps()] : []),
     glances(glancesNow(accounts, reviews), pick),
     ...waitingRows(waiting.lines),
+    ...homeTasks(),
     ...happenedRows(told, seen_ms, newsCount(told, seen_ms), now, {
       go: goToEntry,
       place: (entry) => {
@@ -1830,7 +1982,10 @@ function homeItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
 function glancesNow(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>): Glance[] {
   const busy = snapshot.sessions.filter((s) => s.state === "working" || s.state === "thinking");
   const folders = [...new Set(busy.map((s) => s.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? s.key.agent))];
-  const cards: Glance[] = [{ id: "agents", say: t("side.working", busy.length), small: folders.join(", ") || t("home.noAgents") }];
+  const { tasks } = tasksNow();
+  const late = tasks.filter((task) => task.when === "late").length;
+  const next = tasks.filter((task) => task.when === "today" && task.time && task.time >= nowHere().slice(11)).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""))[0];
+  const cards: Glance[] = [{ id: "tasks", say: t("tasks.forToday", tasks.filter((task) => task.when === "today").length), small: late > 0 ? t("tasks.late", late) : next?.time ? t("tasks.nextAt", next.time, next.title) : t("tasks.noNext"), bad: late > 0 }, { id: "agents", say: t("side.working", busy.length), small: folders.join(", ") || t("home.noAgents") }];
   if (accounts.length > 0) {
     const mine = accounts.flatMap(({ summary }) => summary.mine);
     const broken = mine.filter((pull) => pull.checks === "failing").length;
@@ -1852,15 +2007,17 @@ function glancesNow(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnT
 function sectionItems(section: Section, accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>, waiting: Waiting): HTMLElement[] {
   switch (section) {
     case "agents":
-      return [sectionHead(section), ...cardsInView(), ...agentItems(snapshot.sessions.length)];
+      return [...reminderStrip(), sectionHead(section), ...cardsInView(), ...agentItems(snapshot.sessions.length)];
     case "prs":
-      return [...stoppedLine(), sectionHead(section), ...pullItems(accounts, reviews, waiting)];
+      return [...stoppedLine(), ...reminderStrip(), sectionHead(section), ...pullItems(accounts, reviews, waiting)];
+    case "tasks":
+      return [...stoppedLine(), ...reminderNow(dueTasks()[0] ?? null), ...taskItems(taskActions)];
     case "atlantis": {
       const cards = atlantisCards();
-      return [...stoppedLine(), sectionHead(section), cards.length > 0 ? atlantisList(cards) : sectionEmpty(section, mascot)];
+      return [...stoppedLine(), ...reminderStrip(), sectionHead(section), cards.length > 0 ? atlantisList(cards) : sectionEmpty(section, mascot)];
     }
     case "terminal":
-      return [...stoppedLine(), ...shellItems()];
+      return [...stoppedLine(), ...reminderStrip(), ...shellItems()];
     default:
       return homeItems(accounts, reviews, waiting);
   }
@@ -2294,6 +2451,8 @@ async function start(): Promise<void> {
     // Back: the first steps that waited for somebody to look open now (#264).
     if (!away && stepsOwed && revealed) reveal();
     render();
+    // The reminders that came meanwhile (#307).
+    if (!away) void tasksTick();
   });
   // Before any notice is heard: one that comes while nobody looks is kept (#157).
   const awayAtLaunch = await api.awayNow().catch(() => false);
@@ -2399,6 +2558,7 @@ async function start(): Promise<void> {
       render();
     }
     setSoundPrefs(payload);
+    setTaskPrefs(payload);
     joinNotices = payload.join_notices;
     setLively(payload.lively);
     const relabel = payload.language !== language();
@@ -2461,6 +2621,8 @@ async function start(): Promise<void> {
       render();
       return;
     }
+    // The open task first (#307).
+    if (view === "tasks" && closeTask(taskActions)) return;
     // Then the box open over the list (#263), what you wrote kept; out of sight (another tab), it closes with the island.
     if (askOpen()) {
       const inSight = root.querySelector(".ask") !== null;
@@ -2562,7 +2724,7 @@ async function start(): Promise<void> {
     if (modeNow() === "open" && drawnMode === "open" && view !== "agents" && besidesSteps(before) === besidesSteps(snapshot)) return;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the first steps leave updates out until the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); sideNow = value.side; ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the first steps leave updates out until the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); sideNow = value.side; ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setTaskPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   // In the language just read.
@@ -2572,6 +2734,8 @@ async function start(): Promise<void> {
     render();
   }).catch(() => { /* Told at the next launch. */ });
   soundReady = true;
+  void tasksTick();
+  window.setInterval(() => void tasksTick(), TASKS_TICK_MS);
   // What came while Ferlo was closed may be in already (#157).
   if (welcomeOwed || cameAway) render();
 }

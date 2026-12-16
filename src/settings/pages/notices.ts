@@ -2,12 +2,12 @@
  * Settings → Notices & sounds: the sounds on or off; how they sound, the
  * family and the volume (#259); what each color means (#78, #131), each with
  * its sound to try; when they play, for what and the quiet hours (#259); and
- * notices alike joining until you look (#258).
+ * notices alike joining until you look (#258); and the tasks' reminders (#307).
  */
 
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import { api, SOUND_FAMILIES, SOUND_SCOPES } from "../../shared/ipc";
+import { api, MEETING_LEADS, SOUND_FAMILIES, SOUND_SCOPES, URGENT_AGAIN } from "../../shared/ipc";
 import { playSound, setSoundPrefs } from "../../shared/sounds";
 import { choices, errorLine, group, icon, pageTitle, row, section, sectionFoot, segmented, setText, stackRow, switchRow } from "../../shared/ui/kit";
 import { apply, S } from "../state";
@@ -71,8 +71,16 @@ export function noticesPage(page: HTMLElement): void {
   const join = el("div", "section");
   join.append(group(joining.root, joinError));
 
+  // The tasks' reminders (#307).
+  const tasksError = errorLine();
+  const lead = segmented(t("tasks.setLead"), MEETING_LEADS.map((n) => [n, n === 0 ? t("tasks.lead.none") : `${n} min`] as const), (n) => void apply(() => api.tasksSetLead(n), tasksError, draw));
+  const again = segmented(t("tasks.setAgain"), URGENT_AGAIN.map((n) => [n, `${n} min`] as const), (n) => void apply(() => api.tasksSetAgain(n), tasksError, draw));
+  const atNight = switchRow(t("tasks.setQuiet"), t("tasks.setQuietNote"), (on) => void apply(() => api.tasksSetQuiet(on), tasksError, draw));
+  const tasks = section(t("tasks.settings"));
+  tasks.append(group(row(t("tasks.setLead"), t("tasks.setLeadNote"), lead.el).root, row(t("tasks.setAgain"), t("tasks.setAgainNote"), again.el).root, atNight.root, tasksError), sectionFoot(t("tasks.setFoot")));
+
   const content = el("div", "page-body");
-  content.append(how, meaning, when, join);
+  content.append(how, meaning, when, join, tasks);
   page.append(pageTitle(t("nav.notices"), t("page.notices")), group(sounds.root, soundsError), content);
 
   let unread = false;
@@ -90,6 +98,9 @@ export function noticesPage(page: HTMLElement): void {
       scopes.set(prefs.sound_for);
       quiet.control.set(prefs.quiet_hours);
       joining.control.set(prefs.join_notices);
+      lead.set(prefs.task_lead as (typeof MEETING_LEADS)[number]);
+      again.set(prefs.task_again as (typeof URGENT_AGAIN)[number]);
+      atNight.control.set(prefs.task_quiet);
       if (unread) setText(soundsError, "");
       unread = false;
     } else if (S.islandError) {

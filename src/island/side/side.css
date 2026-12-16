@@ -61,6 +61,7 @@
 
 /* Each section's own color. */
 .sec-notices { --hue: var(--teal-300); }
+.sec-tasks { --hue: var(--emerald-400); }
 .sec-agents { --hue: var(--orange-300); }
 .sec-prs { --hue: var(--tone-blue); }
 .sec-atlantis { --hue: var(--tone-atlantis); }
@@ -172,12 +173,12 @@
   padding: 8px 10px;
   border: 0;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--tone-amber) 12%, transparent);
-  box-shadow: inset 3px 0 0 var(--tone-amber);
+  background: color-mix(in srgb, var(--row-tone, var(--tone-amber)) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--row-tone, var(--tone-amber));
   color: var(--text);
   text-align: left;
 }
-.stopped .say-act { color: var(--tone-amber); }
+.stopped .say-act { color: var(--row-tone, var(--tone-amber)); }
 
 /* Where a click led: lit for a moment, for the eye to find it (main.ts's LIT_MS). Drawn again meanwhile, it goes on from where it was. */
 .lit { animation: lit 1.8s ease var(--lit-since, 0s) both; }

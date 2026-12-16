@@ -151,10 +151,10 @@ export function homeKey(event: KeyboardEvent, root: HTMLElement): boolean {
   if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return false;
   if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return false;
   const key = event.key.toLowerCase();
-  const rows = [...root.querySelectorAll<HTMLElement>(".home-go, .home-day")];
+  const rows = [...root.querySelectorAll<HTMLElement>(".home-go, .task-go, .home-day")];
   const at = rows.findIndex((row) => row === document.activeElement);
   if (key === "e") {
-    const x = rows[at]?.parentElement?.querySelector<HTMLElement>(":scope > .home-x");
+    const x = rows[at]?.parentElement?.querySelector<HTMLElement>(":scope > :is(.home-x, .task-circle)");
     if (!x || event.repeat) return false;
     x.click();
     return true;

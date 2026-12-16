@@ -51,7 +51,8 @@ are doing.
   sessions run. *Peek*, the pointer over it: the first two things, how many
   more, how much is new, and **See all**; it closes 0.35 s after the pointer
   leaves. *Card*, an agent stopped on a permission or a question: the pill
-  grows into that card, and goes back once the last one is answered.
+  grows into that card, and goes back once the last one is answered; or, with
+  no card, a reminder (#307, see [Tasks](#tasks-307)).
   *Open*, a click on the pill: the island is 660 × 600 points, with a sidebar,
   until a click outside or Esc. It opens on Home, or on the section picked in
   the last ten minutes. **0% CPU** while nothing changes: the turns stop with
@@ -70,7 +71,7 @@ are doing.
   at the bottom corners). Pressed and dragged, the open island grows with the
   pointer. Never smaller than as it comes nor larger than the screen; the
   size is kept, and a double click on the grip puts it back as it came.
-- **The sidebar** (#305): Home; Work: Agents always, PRs while GitHub is on
+- **The sidebar** (#305): Home; Work: Tasks and Agents always, PRs while GitHub is on
   with an account shown, and Atlantis from the first time the island has a
   plan's card to show since Ferlo started; Tools: the Terminal; Settings at its foot, which opens
   its window. Always in that order. Each counts what it holds; Home's number
@@ -859,6 +860,47 @@ invalid question among them. Anything else is left to the terminal.
 - **No `claude`:** the box says how to install it; Settings → Claude Code shows
   which one Ferlo found.
 
+## Tasks (#307)
+
+- **The file.** `Tarefas.md` in Ferlo's data folder, only on this computer:
+  one line per task (`- [ ] Title ⏰ 18:00 🔺 🔁 every week 📅 2026-12-21`), its
+  description and its steps under it, and what only Ferlo reads in a hidden
+  comment (`%% ferlo … %%`). It can be changed by hand: each change reads it,
+  changes it and writes it back, and lines that are no task stay, on top. One
+  that cannot be read is an error, never written over. "See the file" shows
+  where it is.
+- **Writing one** (`cortex_core::tasks::words`, no AI): the day ("tomorrow",
+  "Friday", "20/12"), the hour ("at 2pm", "14h30", "in 20 min"), the urgency,
+  the repeat (every day, weekdays, every week) and how long before to tell,
+  in Portuguese and English; the rest is its name. An hour with no day is
+  today, or tomorrow once it has passed, and the island says so. A meeting or
+  a call is told 10 minutes before (Settings: on time, 10 or 30), any other
+  thing on time.
+- **The list:** late, today, tomorrow, next days, no date, done (the last 50
+  are kept). A click opens a task in place: its name, its description, its
+  steps, what it is tied to (pull requests in sight, Atlantis plans,
+  conversations at work), its urgency, when to tell, the day, the repeat.
+  Done on one that repeats turns it to its next day. Done, deleted or put off
+  to tomorrow have an **Undo** for 4.5 s.
+- **The agenda:** seven days from today, then the hours of one, 7 to 21; a
+  click on an empty hour puts there what you write next. The ones with no
+  hour are under it.
+- **The reminder.** At its time (within 10 s) the closed island grows into
+  it: **Open**, **Put off** (10 min, 1 h, tomorrow) and **Done**. An agent's
+  card always comes first. *Normal* sounds as "Done" does and, after 20
+  seconds in sight without the pointer on it, goes to Home. *Important*
+  sounds amber and stays until you answer. *Urgent* sounds red, again every 5
+  minutes (Settings: 5, 10 or 15), in the quiet hours too unless turned off;
+  with the sounds off, nothing sounds. A click outside folds it to its line
+  on the pill; an urgent one grows again at its next sound. With another
+  section open it is a line on top; in Tasks, its card.
+- **Nobody looking** (#157): only an urgent one sounds, once; the others, and
+  the ones whose hour passed with Ferlo closed or the computer asleep, come
+  when somebody is back.
+- **Home** shows what is late and what is for today, five at most.
+- It needs Ferlo open: there is no notification of the system's, and nothing
+  goes to a phone or another computer.
+
 ## Hook installer
 
 On a new install, the island's First steps offer it (**Review the change ›**),
@@ -928,8 +970,8 @@ island, and it stands still with Reduce motion.
 - **Notices & sounds** turns the sounds on or off; picks how they sound,
   the family (picking one plays "Done" in it) and the volume; explains the
   colors, each with its sound to play; picks when they play ("Play a sound
-  for" and the quiet hours); and turns joining notices alike on or off
-  (#258, #259).
+  for" and the quiet hours); turns joining notices alike on or off
+  (#258, #259); and sets the tasks' reminders (#307).
 - **GitHub** turns the pull request pill on or off, picks what else it tells
   ("Also notify", #260) and manages its accounts (see [GitHub](#github)).
 - **General** turns launch at login on or off (see below), and the update
@@ -1354,7 +1396,8 @@ unavailable and update through the package manager.
 - Hidden island: 0% CPU. Cortex wakes on events, when a card or a session is
   due to expire, for the GitHub and update checks the user turned on, and
   every 2 seconds to read the clock, the lock and the idle time, to know
-  whether anybody is looking (#157).
+  whether anybody is looking (#157). The island compares the clock with the
+  next task's moment every 10 seconds (#307).
 - Working set under ~120 MB on all three platforms (about 45 MB measured on
   macOS). A downloaded update waits for the click in a private file in the data
   folder (`update-package`, at most 256 MB), not in memory: its size is added

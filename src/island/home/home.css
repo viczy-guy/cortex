@@ -33,6 +33,7 @@
 .home-need.tone-amber { --row-tone: var(--tone-amber); }
 .home-need.tone-red { --row-tone: var(--tone-red); }
 .home-need.tone-blue { --row-tone: var(--tone-blue); }
+.home-need.tone-green { --row-tone: var(--tone-green); }
 .home-need:hover { background: var(--fill-hover); }
 .btn.home-go,
 .btn.home-day {

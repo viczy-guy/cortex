@@ -73,10 +73,11 @@
   text-align: left;
   cursor: pointer;
 }
-.peek-row:is(.tone-amber, .tone-red, .tone-blue) { box-shadow: inset 3px 0 0 var(--row-tone); }
+.peek-row:is(.tone-amber, .tone-red, .tone-blue, .tone-green) { box-shadow: inset 3px 0 0 var(--row-tone); }
 .peek-row.tone-amber { --row-tone: var(--tone-amber); }
 .peek-row.tone-red { --row-tone: var(--tone-red); }
 .peek-row.tone-blue { --row-tone: var(--tone-blue); }
+.peek-row.tone-green { --row-tone: var(--tone-green); }
 :is(.peek-row, .peek-all):hover { background: var(--fill-hover); }
 :is(.peek-row, .peek-all):focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .peek-end { flex: none; margin-left: auto; color: var(--text-faint); }

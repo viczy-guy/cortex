@@ -17,6 +17,14 @@ follows [Semantic Versioning](https://semver.org).
   and × to mark it done, with Undo; then what happened today and yesterday,
   kept on this computer only: a title, a time and where it leads. With the
   keyboard, J and K walk the lines and E marks one done (#305).
+- **Tasks and reminders:** write one your way ("meeting with Ana tomorrow at
+  2pm, important", "every Monday at 10am review the board") and Ferlo reads
+  the day, the hour, the urgency and the repeat, with no AI. See them as a
+  list or as an agenda; a click opens one, with a description, steps and what
+  it is tied to: a pull request, a plan, a conversation. At its time the
+  island grows into a reminder, with Open, Put off and Done: a normal one
+  shows for a moment, an important one stays, an urgent one rings again until
+  you answer. They are in `Tarefas.md`, on this computer only (#307).
 - **The analysis of a pull request:** when someone asks for your review,
   Claude Code can read it first and say the risk, why, and what to look at,
   with file and line. Off until you turn it on (PRs offers it once, or

@@ -304,6 +304,10 @@ export interface IslandPrefs {
   sound_volume: number;
   sound_for: SoundScope;
   quiet_hours: boolean;
+  /** Tasks (#307): minutes before a meeting, minutes between an urgent reminder's sounds, and whether it sounds in the quiet hours. */
+  task_lead: number;
+  task_again: number;
+  task_quiet: boolean;
 }
 /** As `cortex_core::prefs::SOUND_FAMILIES` (#259): glass, wood, or today's notes once. */
 export type SoundFamily = "glass" | "wood" | "once";
@@ -587,6 +591,51 @@ export interface Day {
   /** The notices marked done, by their keys. */
   done: string[];
 }
+/** A task (#307), as `cortex_core::tasks` keeps it: its days "2026-12-16", its hours "14:05", its moments "2026-12-16T14:05", where you are. */
+export interface Task {
+  id: string;
+  title: string;
+  note: string;
+  steps: { text: string; done: boolean }[];
+  links: TaskLink[];
+  priority: "normal" | "important" | "urgent";
+  day: string | null;
+  time: string | null;
+  /** Minutes before it the island tells. */
+  lead: number;
+  repeat: "daily" | "weekdays" | "weekly" | null;
+  done: string | null;
+  later: string | null;
+  told: string | null;
+}
+/** What a task is tied to: a pull request's address, or a conversation's agent and id. */
+export interface TaskLink {
+  kind: "pr" | "plan" | "session";
+  to: string;
+  label: string;
+}
+export type TaskWhen = "late" | "today" | "tomorrow" | "soon" | "none" | "done";
+export interface TasksView {
+  tasks: (Task & { when: TaskWhen })[];
+  /** The reminders not answered yet, by their ids, the most urgent first. */
+  due: string[];
+  agenda: { day: string; ids: string[] }[];
+  /** When any of it changes by itself. */
+  next: string;
+  added: { id: string; moved: boolean } | null;
+}
+/** What a click does to the tasks, as `cortex_core::tasks::Change` reads it. */
+export type TaskChange =
+  | { do: "add"; text: string }
+  | { do: "add_at"; text: string; day: string; time: string }
+  | { do: "edit" | "restore"; task: Task }
+  | { do: "when"; id: string; text: string }
+  | { do: "done"; id: string; done: boolean }
+  | { do: "later"; id: string; minutes: number }
+  | { do: "tomorrow" | "told" | "delete"; id: string };
+/** Settings' choices, as `MEETING_LEADS` and `URGENT_AGAIN` in cortex-core. */
+export const MEETING_LEADS = [0, 10, 30] as const;
+export const URGENT_AGAIN = [5, 10, 15] as const;
 /** A suggestion's kind (#250), as `cortex_core::suggestion::Kind` reads it. */
 export type SuggestionKind = "idea" | "broken" | "other";
 
@@ -674,6 +723,13 @@ export const api = {
   /** What happened, and what was marked done (#305), as Ferlo's own file keeps it. */
   dayLoad: () => invoke<Day>("day_load"),
   daySave: (day: Day) => invoke<void>("day_save", { day }),
+  /** `now`: the moment where you are, for Rust keeps no time zone. */
+  tasksView: (now: string) => invoke<TasksView>("tasks_view", { now }),
+  tasksChange: (change: TaskChange, now: string) => invoke<TasksView>("tasks_change", { change, now }),
+  tasksShowFile: () => invoke<void>("tasks_show_file"),
+  tasksSetLead: (minutes: number) => invoke<void>("tasks_set_lead", { minutes }),
+  tasksSetAgain: (minutes: number) => invoke<void>("tasks_set_again", { minutes }),
+  tasksSetQuiet: (enabled: boolean) => invoke<void>("tasks_set_quiet", { enabled }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),
