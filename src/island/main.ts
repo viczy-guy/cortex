@@ -68,7 +68,8 @@ import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./git
 import { photoKey, setPhotos } from "./github/faces";
 import { shownAccounts } from "./github/github";
 import { setAnalyses } from "./github/analysis";
-import { endedRows, ownRows, type PullActions, reviewRows } from "./github/pulls";
+import { whoButton, whoPanel } from "./github/people";
+import { endedRows, ownRows, type PullActions, quietRows, reviewRows } from "./github/pulls";
 import { agentIcon, agentKnown, agentTag, byUrgency, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading, stir } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
@@ -77,7 +78,7 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
-import { closeHistory, historyDrawn, historyItems, historyOpen, staleHistory } from "./history/history";
+import { closeHistory, historyDrawn, historyItems, historyOpen, keepFocus, staleHistory } from "./history/history";
 import { replyEscape } from "./history/reply";
 import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, showNow, staleAll, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
@@ -166,6 +167,8 @@ const knownNotices = new Map<string, Set<string>>();
 const hiddenNotices = new Map<string, Set<string>>();
 /** The notices each account's last answer had turned off (#260): turned back on, what stood is not news. */
 const offBefore = new Map<string, readonly NoticeSwitch[]>();
+/** And the notices your choice of who tells kept quiet in it (#308): told again, they are no news either. */
+const hushedBefore = new Map<string, ReadonlySet<string>>();
 /** GitHub's notices of the shown accounts, worked out once per render. */
 let githubNow: ViewNotice[] = [];
 /** Each session's state, to speak on a change that has a phrase. */
@@ -398,6 +401,8 @@ function freshGithubNotices(): ViewNotice[] {
     knownNotices.set(login, keys);
     const wasOff = offBefore.get(login) ?? [];
     offBefore.set(login, summary.off ?? []);
+    const wasHushed = hushedBefore.get(login);
+    hushedBefore.set(login, new Set(summary.hushed));
     if (!known) {
       // Not news, except what came while Ferlo was closed (#157).
       for (const notice of summary.notices) {
@@ -413,7 +418,7 @@ function freshGithubNotices(): ViewNotice[] {
     for (const notice of summary.notices) {
       const view = githubNotice(notice);
       const switched = NOTICE_SWITCH[notice.kind];
-      if (switched && wasOff.includes(switched)) continue;
+      if ((switched && wasOff.includes(switched)) || wasHushed?.has(notice.key)) continue;
       if (!known.has(view.key) && !before.has(view.key) && !seenNotices.has(view.key) && !fresh.some((f) => f.key === view.key)) fresh.push(view);
     }
   }
@@ -514,6 +519,19 @@ function reviewerOf(url: string): string | undefined {
   return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.review_requests.some((p) => p.url === url))?.login;
 }
 
+/** The first shown account that sees this open pull request, one of whoever you hid too: the one to read a robot's comments as (#308). */
+function readerOf(url: string): string | null {
+  const shown = github?.enabled ? shownAccounts(github.accounts).filter((a) => a.state === "ok") : [];
+  return shown.find(({ summary }) => [...summary.mine, ...summary.review_requests, ...(summary.hidden ?? [])].some((p) => p.url === url))?.login ?? null;
+}
+
+/** The ones of whoever only stands in the list, and of whoever is hidden (#308), each once. */
+function quietPulls(): { listed: PullRequest[]; hidden: PullRequest[] } {
+  const hidden = new Map<string, PullRequest>();
+  for (const { summary } of github?.enabled ? shownAccounts(github.accounts) : []) for (const pull of summary.hidden ?? []) hidden.set(pull.url, pull);
+  return { listed: [...reviewPulls().values()].filter((pull) => pull.tell !== "notify"), hidden: [...hidden.values()] };
+}
+
 /** The first shown account a comment or a mention came to, as the box shows it: the one to reply as (#261). */
 function replierOf(notice: GithubNotice): string | undefined {
   return (github?.enabled ? shownAccounts(github.accounts) : []).find(({ summary }) => summary.notices.some((n) => n.key === notice.key && n.url === notice.url && n.reply))?.login;
@@ -563,9 +581,9 @@ function atlantisWriter(url: string): string | null {
   return owner?.login ?? null;
 }
 
-/** The review requests in PRs, and how many more wait than GitHub listed. */
+/** The review requests in PRs, the ones that tell you (#308), and how many more wait than GitHub listed. */
 function reviewsNow(): { rows: ReviewRow[]; more: number } {
-  const rows = [...reviewPulls().values()].map((pull) => {
+  const rows = [...reviewPulls().values()].filter((pull) => pull.tell === "notify").map((pull) => {
     const key = `github:review:${pull.url}`;
     return { pull, key, fresh: arrived.has(key) };
   });
@@ -834,7 +852,7 @@ function watchedNow(): Watched[] {
 
 /** The sign's click: the first run going now, read at the click, not when drawn. */
 function openFirstRun(): void {
-  openAtlantis(atlantisNow.find((w) => running(w.pull.plan))?.pull.url ?? null);
+  openAtlantis(atlantisNow.find((w) => running(w.pull.plan) && (w.own || w.pull.tell === "notify"))?.pull.url ?? null);
 }
 
 /** The pull requests in the Atlantis section, with the one a notice opened even when it moved over an hour ago. */
@@ -1360,7 +1378,8 @@ function render(): void {
   updateTone();
   setBusy(atWorkNow() > 0);
   atlantisNow = watchedNow();
-  atlantisRuns = atlantisNow.filter((w) => running(w.pull.plan)).length;
+  // Not of whoever only stands in the list (#308).
+  atlantisRuns = atlantisNow.filter((w) => running(w.pull.plan) && (w.own || w.pull.tell === "notify")).length;
   if (welcomeOwed && revealed && soundReady && !away) {
     // Back, and something came (#157): one soft sound, once, and the mascot jumps.
     welcomeOwed = false;
@@ -1903,6 +1922,7 @@ function sectionHead(section: "agents" | "prs" | "atlantis"): HTMLElement {
   words.append(el("h2", undefined, t(`tabs.${section}`)), el("p", undefined, t(`side.about.${section}`)));
   const head = el("div", "main-head");
   head.append(words);
+  if (section === "prs" && github?.enabled && github.accounts.some((a) => a.summary)) head.append(whoButton(render));
   return head;
 }
 
@@ -1918,6 +1938,20 @@ function stoppedLine(): HTMLElement[] {
 /** What a notice's box and a pull request's row may do. */
 const boxActions: BoxActions = { act: actOn, pull: pullByUrl, mine: ownPull, replier: replierOf, open: openLink };
 
+/** The hidden ones open (#308), until the island starts again. */
+let hiddenShown = false;
+
+function hiddenLine(count: number): HTMLElement {
+  const line = el("div", "main-title", `${t("prs.hidden", count)} `);
+  const show = keepFocus(button("btn-text", `${t(hiddenShown ? "prs.hideAgain" : "prs.see")} ${hiddenShown ? "▴" : "▾"}`, () => {
+    hiddenShown = !hiddenShown;
+    render();
+  }), "prs hidden");
+  show.setAttribute("aria-expanded", String(hiddenShown));
+  line.append(show);
+  return line;
+}
+
 /** PRs (#305): what asks for your review, yours, the ones that ended, and what was said on any other. */
 function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>, waiting: Waiting): HTMLElement[] {
   for (const row of reviews.rows) if (row.fresh) reviewsSeen.add(row.key);
@@ -1926,6 +1960,7 @@ function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
     ...boxActions,
     redraw: render,
     writer: atlantisWriter,
+    reader: readerOf,
     reviewer: reviewerOf,
     shown: prOpen,
     toggle: (url) => {
@@ -1942,14 +1977,19 @@ function pullItems(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnTy
   };
   const mine = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
   const ended = endedPulls();
+  const { listed, hidden } = quietPulls();
+  const merged = new Set(accounts.flatMap(({ summary }) => summary.approved_merged.map((p) => p.url)));
   const others = waiting.needs.flatMap((need) => need.notices).filter((n) => n.github && !isAtlantis(n) && !inPulls(n.github.url));
   return [
+    ...(github ? whoPanel(accounts.map(({ summary }) => summary), github.people, render) : []),
     el("div", "main-title", t("prs.review", reviews.rows.length + reviews.more)),
     reviewRows(reviews.rows, reviews.more, actions),
     ...(others.length > 0 ? [el("div", "main-title", t("prs.others")), ...others.map((n) => noticeBox(n, boxActions, isLit(n.key)))] : []),
     el("div", "main-title", t("prs.mine", mine)),
     ownRows(accounts, actions),
-    ...(ended.length > 0 ? [el("div", "main-title", t("prs.ended", ended.length)), endedRows(ended, actions)] : []),
+    ...(ended.length > 0 ? [el("div", "main-title", t("prs.ended", ended.length)), endedRows(ended, (pull) => merged.has(pull.url), actions)] : []),
+    ...(listed.length > 0 ? [el("div", "main-title", t("prs.quiet", listed.length)), quietRows(listed, actions)] : []),
+    ...(hidden.length > 0 ? [hiddenLine(hidden.length), ...(hiddenShown ? [quietRows(hidden, actions)] : [])] : []),
   ];
 }
 

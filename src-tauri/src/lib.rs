@@ -16,6 +16,7 @@ mod github;
 mod hooks;
 mod island;
 mod language;
+mod people;
 mod photos;
 mod prefs;
 mod reply;
@@ -203,7 +204,7 @@ pub fn run() {
         .manage(terminal::TerminalState::default())
         .manage(transcripts::TranscriptsState::default())
         .manage(updates::UpdateState::new(prefs.updates))
-        .manage(github::GithubState::new(prefs))
+        .manage(github::GithubState::new(prefs, people::load()))
         .manage(Mutex::new(IslandPlacement {
             position: island.position,
             screen: island.screen,
@@ -230,6 +231,10 @@ pub fn run() {
             github::github_cancel_task,
             github::open_url,
             photos::github_photos,
+            people::github_tell,
+            people::github_tell_new,
+            people::github_find_people,
+            people::github_robot_comments,
             snapshot,
             island::island_fit,
             island::island_pin,

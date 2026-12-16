@@ -656,6 +656,13 @@ export const api = {
   githubStatus: () => invoke<GithubStatus>("github_status"),
   /** The people's photos as `data:` URLs, by login in lower case (#90). */
   githubPhotos: () => invoke<Record<string, string>>("github_photos"),
+  /** Whether someone's pull requests tell you (#308), and whoever is new. */
+  githubTell: (person: Person) => invoke<void>("github_tell", { person }),
+  githubTellNew: (bots: boolean, tell: Tell) => invoke<void>("github_tell_new", { bots, tell }),
+  /** People by name or login, in the repositories of the pull requests in sight. */
+  githubFindPeople: (query: string) => invoke<{ login: string; name?: string }[]>("github_find_people", { query }),
+  /** What a robot wrote on a pull request, read now as `login`. */
+  githubRobotComments: (login: string, url: string, robot: string) => invoke<RobotComment[]>("github_robot_comments", { login, url, robot }),
   /** Approves the pull request asking `login` for its review, or asks for changes with `text` (#91): only on a click (ADR 0007). */
   githubReview: (login: string, url: string, id: string, verdict: "approve" | "request_changes", text: string) =>
     invoke<void>("github_review", { login, url, id, verdict, text }),
@@ -949,6 +956,58 @@ export interface PullRequest {
   approved_at?: string;
   /** One you approved, merged (#260): the branch it went into. */
   base?: string;
+  /** Who opened it (#308): their name, and whether GitHub says it is a robot. */
+  author_name?: string;
+  author_bot?: boolean;
+  /** Whether it tells you, by what you chose of its author (#308). */
+  tell: Tell;
+  /** The robots at work on it, and the ones that wrote (#308). */
+  robots?: Robot[];
+}
+/** Whether someone's pull requests tell you, only stand in PRs, or hide (#308). */
+export type Tell = "notify" | "list" | "hide";
+export interface Person {
+  login: string;
+  name?: string;
+  bot: boolean;
+  tell: Tell;
+}
+/** Who may tell you (#308): whoever is not chosen yet follows the choice for new ones. */
+export interface People {
+  new_people: Tell;
+  new_bots: Tell;
+  chosen: Person[];
+}
+/** A robot on a pull request (#308): an app whose checks run on it, or that only wrote. */
+export interface Robot {
+  /** Its login. */
+  id: string;
+  name: string;
+  state: "running" | "failed" | "open" | "done" | "said";
+  /** Its checks that ended, of how many. */
+  done: number;
+  total: number;
+  /** When the first one still running started (ISO 8601). */
+  since?: string;
+  /** By name, the failing first, the first ones only. */
+  runs?: { name: string; state: Checks }[];
+  /** Its comments on the code: open, and resolved; when it last wrote (ISO 8601). */
+  open: number;
+  resolved: number;
+  said_at?: string;
+}
+/** A robot's comment, as plain text (#308). */
+export interface RobotComment {
+  title?: string;
+  severity?: "high" | "medium" | "low";
+  text: string;
+  file?: string;
+  line?: number;
+  /** The code up to the line it is about, which is the last. */
+  code?: string[];
+  url: string;
+  at?: string;
+  resolved: boolean;
 }
 /** Something on GitHub worth a notice (#131), most urgent first. */
 export interface GithubNotice {
@@ -1009,7 +1068,11 @@ export interface GithubSummary {
   fetched_at_ms: number;
   /** Others' pull requests the user approved, lately merged (#260). */
   approved_merged: PullRequest[];
+  /** The ones that ask for your review, of whoever you hid (#308). */
+  hidden?: PullRequest[];
   notices: GithubNotice[];
+  /** The notices your choices keep quiet (#308): told again, they are no news. */
+  hushed?: string[];
   /** Runs going first, then locked plans, then what moved in the last hour (#173). */
   atlantis: Watched[];
   /** The notices turned off when it was read (#260). */
@@ -1039,6 +1102,8 @@ export interface GithubStatus {
   task: GithubTask;
   /** The notices turned off in Settings (#260). */
   notices_off: NoticeSwitch[];
+  /** Who may tell you (#308). */
+  people: People;
 }
 export const GITHUB_DEVICE_URL = "https://github.com/login/device";
 export const GITHUB_CLI_URL = "https://cli.github.com/";

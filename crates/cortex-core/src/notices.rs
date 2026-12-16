@@ -1070,7 +1070,7 @@ pub(crate) mod tests {
             merged_at: None,
             merged_by: None,
             base: None,
-            you_approved: false,
+            ..PullRequest::default()
         }
     }
 
@@ -1132,7 +1132,7 @@ pub(crate) mod tests {
             failed_runs: vec![],
             notices: vec![],
             atlantis: vec![],
-            off: vec![],
+            ..GithubSummary::default()
         }
     }
 
@@ -1641,7 +1641,7 @@ pub(crate) mod tests {
             failed_runs: Vec::new(),
             notices: keys.iter().map(|k| keyed(k)).collect(),
             atlantis: Vec::new(),
-            off: Vec::new(),
+            ..GithubSummary::default()
         }
     }
 

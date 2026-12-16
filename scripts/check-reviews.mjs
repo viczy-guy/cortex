@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 
 import { cares, readyToMerge } from "../src/island/github/cares.ts";
+import { ATLANTIS, openStop, stopsOf } from "../src/island/github/stops.ts";
+import { found, knownNow, whoKey } from "../src/island/github/who.ts";
 
 const plan = (stage, destroy, replace, production = false) => ({ stage, add: 1, change: 0, destroy, replace, production });
 
@@ -38,3 +40,33 @@ assert.equal(readyToMerge(mine("changes_requested", "passing")), false);
 assert.equal(readyToMerge(mine("approved", "passing", null, true)), false, "a draft");
 
 console.log("reviews: ok");
+
+// The belt (#308): what runs first, then what failed, what waits, what is done; a failure opens by itself.
+const robot = (id, state) => ({ id, name: id, state, done: 1, total: 1, open: 0, resolved: 0 });
+const belted = { plan: plan("planned", 0, 0), robots: [robot("checks", "done"), robot("cursor", "open"), robot("sonar", "failed"), robot("scan", "running"), robot("info", "said")] };
+const stops = stopsOf(belted);
+assert.deepEqual(stops.map((s) => [s.id, s.state]), [["scan", "run"], ["sonar", "bad"], ["cursor", "left"], [ATLANTIS, "ok"], ["checks", "ok"], ["info", "ok"]]);
+assert.equal(stopsOf(belted, true)[0].id, ATLANTIS, "a plan asked from here runs");
+assert.equal(openStop(stops, undefined)?.id, "sonar", "the failure, until you pick");
+assert.equal(openStop(stops, null), undefined, "closed by you: it stays closed");
+assert.equal(openStop(stops, "cursor")?.id, "cursor");
+assert.equal(openStop(stops, "gone"), undefined, "a stop that went opens nothing in its place");
+assert.deepEqual(stopsOf({ plan: null }), []);
+for (const [stage, state] of [["planning", "run"], ["applying", "run"], ["plan_failed", "bad"], ["apply_failed", "bad"], ["locked", "left"], ["applied", "ok"]]) {
+  assert.equal(stopsOf({ plan: plan(stage, 0, 0) })[0].state, state, stage);
+}
+
+// Who may tell (#308): whoever opened one in sight and whoever you chose, once each.
+const by = (author, url, author_bot = false, author_name) => ({ author, author_bot, author_name, url });
+const people = { new_people: "notify", new_bots: "list", chosen: [{ login: "Carla", name: "Carla Dias", bot: false, tell: "hide" }] };
+const asked = { review_requests: [by("ana", "1", false, "Ána Souza"), by("cursor", "2", true), by("cursor", "3")], hidden: [by("carla", "4")], approved_merged: [by("davi", "5")] };
+const known = knownNow([asked, asked], people);
+assert.deepEqual(known.map((w) => [whoKey(w), w.tell, w.asks, w.chosen]), [
+  ["ana", "notify", 1, false],
+  ["carla", "hide", 1, true],
+  ["cursor[bot]", "list", 1, false],
+  ["cursor", "notify", 1, false],
+  ["davi", "notify", 0, false],
+], "two accounts asked for one count it once; a person and a robot by one login are two");
+const fold = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+assert.ok(found(known[0], " @ANA ", fold) && found(known[0], "souza", fold) && !found(known[0], "bruno", fold));

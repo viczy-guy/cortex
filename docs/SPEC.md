@@ -1169,7 +1169,8 @@ only its own and `data:`): beside the checks, never holding one up, the
 app downloads up to 3 of the photos it lacks at a time, from
 `https://avatars.githubusercontent.com/<login>?s=40` (which, unlike
 `github.com/<login>.png`, also has the photos of the accounts an enterprise
-manages), with the system's `curl`, the user's own curl settings left out
+manages; a robot's image comes from the address GitHub gives for its app, on
+that same host, #308), with the system's `curl`, the user's own curl settings left out
 (HTTPS only, at most 3 redirects, 10 s; no token; a file over 16 KiB is
 refused). It keeps them in `github-photos.json` in its data folder (the
 first 100 people in sight at most, the least recently tried leaving first)
@@ -1205,6 +1206,56 @@ project cannot set, and puts the issue in the board's Sugestões column once
 the maintainer's token for it is saved. A send that fails says so (GitHub's
 own words stay out: a call with a token never shows what `gh` printed), and
 the text stays.
+
+### Who notifies you (#308)
+
+Each person and each robot that opens a pull request is **Notify**, **List
+only** or **Hide**. Notify is as always: the notice, the sound, the count,
+Home. List only keeps their review requests in PRs, under "No notices", with
+none of it. Hide keeps only a line at the end of PRs, "Hidden · 2 show ▾",
+which opens them. It is for what asks for your review and for the ones you
+approved; a mention, a reply and a comment on your own pull request reach
+you whoever wrote them, and your own pull requests never leave.
+
+- **Where:** **Who notifies you** at the top of PRs, with whoever has a pull
+  request in sight and whoever you chose; and "⋯" in someone's open pull
+  request. The search looks there first, then on GitHub, among the people of
+  the repositories of the pull requests in sight (up to 8 repositories, once
+  you stop typing); only what you typed goes to GitHub.
+- **Whoever is new** follows two choices: new people (Notify from the
+  factory, or List only) and new robots (List only from the factory, or
+  Notify, or Hide). GitHub says who is a robot (`__typename` is `Bot`): a
+  person whose account a script uses counts as a person, and you choose.
+- A choice holds at once, on what GitHub last said. Someone told again is no
+  news: what already waited comes back without a sound. The analysis (#305)
+  reads only whoever notifies you.
+- The choices are in `github-people.json` in the data folder, at most 200;
+  one that cannot be written is not made, and says so.
+
+### The robots of a pull request (#308)
+
+Each pull request of yours, and each that asks for your review, has a belt:
+one stop for Atlantis and for each robot (a GitHub App whose checks run on
+its last commit, or that wrote on it), with the app's own image in a ring of
+its state: running (turning), failed (red), a comment on the code still open
+(amber), done (green); in that order. GitHub Actions and the plain statuses
+are one stop, **Checks**; a robot with no image shows its initial. On a
+closed row only the images, each a click from its stop; on the open one, also
+the name and two or three words ("build failed", "1 open comment", "12 of
+12", "running · 1:24").
+
+A click on a stop opens what it left, and another closes it; a stop that
+failed opens by itself until you pick. The checks by name; and a robot's
+comments, read on that click, up to 30 conversations on the code and 15 on
+the pull request: its title and how severe when it says so in the way Cursor
+does, its words as plain text (no images, links or HTML), the file, the line
+and up to 4 lines of code up to it, and **GitHub ↗**. The resolved ones stay
+behind "2 resolved". Ferlo does not answer a robot, nor marks one resolved.
+
+Which robots wrote is read with the checks: up to 4 pull requests a check,
+those that changed, and every 2 minutes while one has a comment open (GitHub
+does not say that a conversation was resolved). Each request costs one point
+of GitHub's 5,000 an hour.
 
 ### Approving from the island
 
@@ -1304,19 +1355,16 @@ while the field has it, from your click (ADR 0006).
 
 ### Atlantis from the island
 
-A pull request with Atlantis has a line under its checks (#163), in a
-its row in PRs, the reviews and yours: where its
-latest plan stands, "Atlantis: plan ✓ PROD · +2 to add · ~1 to change · −0
-to destroy" (the numbers as Terraform prints them, a replacement counted in
-both; the account's tag when it is production; what goes in red),
-"planning…" or "applying…" with the ring, "plan ✗ · See the error" (which
-opens Atlantis's comment), "locked by #331", "applied · 2 added, 1
-changed". Without Atlantis, no line. Once planned, **More** opens, in the
-line, the **Summary** (the changes by project and by action, under the
-line), **Explain** (#162, its answers under the line too) and **Full
-plan**; what is open stays open for that pull request wherever it shows
-(More only when it holds something; a long plan's partial list counts no
-action).
+A pull request with Atlantis has it as a stop of its belt (#163, #308): how
+its latest plan stands ("+8 ~4", what goes in red; "planning…" and
+"applying…" with their time; "the plan failed", "locked by #331",
+"applied"), with the account's tag when it is production. The stop opens
+what the plan does, a line for each action ("+8 · 2 SQS queues · 2
+alarms"; a long plan's partial list counts only resources), what deserves
+care in production, **Explain** (#162), **Full plan** (the changes by
+project and by action), **GitHub ↗** (Atlantis's comment), **Run plan** and
+**Apply…**; a failure shows the error. On one of yours **Apply…** is also
+among the row's own buttons, and opens the stop on its question.
 An Atlantis notice leads to its pull request's card (#173, #305). One of your pull requests approved, with
 its checks green (or none) and its plan applied (or no Atlantis; a plan of
 zeros still waits for its apply: an import or a forget shows as zeros),
@@ -1325,7 +1373,7 @@ opens on the pull request.
 
 **Run plan** and **Apply…** ask Atlantis by a comment on the pull request,
 as the account shown whose pull request it is (its own first, else the one
-asked to review it), on the line and on its card (ADR 0007). Run plan (Run plan again after a failure) comments
+asked to review it), in its stop and on its card (ADR 0007). Run plan (Run plan again after a failure) comments
 `atlantis plan` at once: the plan changes nothing. Apply… shows only on a
 plan whose statuses Atlantis's own account wrote, every one (named for
 Atlantis), and
@@ -1336,11 +1384,11 @@ its button says the weight, "Apply", "Apply in prod" or, in red, "Apply
 and destroy 2". The question is for that plan and that account: another
 plan since, or another account, closes it; just before the comment goes,
 GitHub is read again, and another plan since sends nothing. With several
-projects changing, the Summary has "apply only this one" by each
+projects changing, Full plan has "apply only this one" by each
 (`atlantis apply -p name`), and "✓ applied" once it was; only when the
 plan's comment was read whole and each project's numbers in it are its own
 status's, and every project can be named alone. Once sent, the
-line says "applying…" and under it "Applying… · commented `atlantis apply`
+stop says "applying…" and in it "Applying… · commented `atlantis apply`
 on the PR as @you", until Atlantis's run moves; after three minutes
 without it, "Atlantis has not answered", with the pull request a click
 away. Atlantis's rules still stand: when it refuses an apply (approval,

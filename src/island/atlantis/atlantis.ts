@@ -51,7 +51,8 @@ export function since(iso: string, now = Date.now()): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(total % 60)}` : `${minutes}:${pad(total % 60)}`;
 }
 
-function timer(iso: string): HTMLElement {
+/** A clock since `iso`, which `tick` keeps going. */
+export function timer(iso: string): HTMLElement {
   const node = el("span", "atl-timer", since(iso));
   node.dataset.since = iso;
   return node;
@@ -72,7 +73,7 @@ interface Step {
 const STEPS = ["atl.step.prepare", "atl.step.plan", "atl.step.approval", "atl.step.apply", "atl.step.merge"] as const;
 
 /** "+3 ~1": what the plan does, or that it changes nothing. */
-function counts(plan: Plan): string {
+export function counts(plan: Plan): string {
   const parts = [
     plan.add ? `+${plan.add}` : "",
     plan.change ? `~${plan.change}` : "",
@@ -131,14 +132,14 @@ function stepList(list: Step[]): HTMLElement {
   return node;
 }
 
-function logLink(url: string, live: boolean, open: (url: string) => void): HTMLButtonElement {
+export function logLink(url: string, live: boolean, open: (url: string) => void): HTMLButtonElement {
   const node = plain("atl-link", () => open(url));
   node.textContent = t(live ? "atl.liveLog" : "atl.log");
   return node;
 }
 
 /** What happens now, in a line: what runs and for how long, or what it waits for. */
-function nowLine(w: Watched, plan: Plan, open: (url: string) => void): HTMLElement {
+export function nowLine(w: Watched, plan: Plan, open: (url: string) => void): HTMLElement {
   const node = el("div", "atl-now");
   const say = (text: string): void => void node.append(el("span", undefined, text));
   const small = (text: string | null): void => void (text && node.append(el("small", undefined, text)));

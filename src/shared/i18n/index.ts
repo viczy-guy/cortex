@@ -57,6 +57,8 @@ const FROM_RUST: Record<string, string> = {
   "That pull request no longer asks for your review.": "Esse PR não pede mais a sua revisão.",
   "That plan moved on GitHub since.": "Esse plan mudou no GitHub desde então.",
   "That comment is no longer in sight.": "Esse comentário não está mais à vista.",
+  "That pull request is no longer in sight.": "Esse PR não está mais à vista.",
+  "Ferlo could not keep that choice.": "O Ferlo não conseguiu guardar essa escolha.",
   "The reply was undone.": "A resposta foi desfeita.",
   "unexpected reply ticket": "pedido de resposta inesperado",
   "Too many replies are waiting.": "Respostas demais esperando.",

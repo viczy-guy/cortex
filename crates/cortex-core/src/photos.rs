@@ -67,21 +67,80 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// The people a summary names whose photos the island shows, the most in
-/// sight first: whose words a notice shows or who did it, who asks for a
-/// review (or opened the pull request), who approved or asked for changes.
-pub fn people(summary: &GithubSummary) -> Vec<String> {
+/// A photo to have: whose it is (a login in lower case, a robot's with
+/// "[bot]" after it, as GitHub writes them), and where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Face {
+    pub key: String,
+    pub url: String,
+}
+
+/// A robot's, where GitHub said its image is: never by its login, which
+/// brings a drawing made up of squares (#308).
+pub fn robot_face(login: &str, logo: Option<&str>) -> Option<Face> {
+    let path = logo?
+        .strip_prefix("https://avatars.githubusercontent.com/")?
+        .split('?')
+        .next()?;
+    let safe = (1..=60).contains(&path.len())
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
+    (safe && is_valid_login(login)).then(|| Face {
+        key: format!("{}[bot]", login.to_ascii_lowercase()),
+        url: format!("https://avatars.githubusercontent.com/{path}?s={PHOTO_PX}"),
+    })
+}
+
+pub fn person_face(login: &str) -> Option<Face> {
+    Some(Face {
+        key: login.to_ascii_lowercase(),
+        url: photo_url(login)?,
+    })
+}
+
+/// The people and the robots a summary names, whose photos the island shows.
+pub fn faces(summary: &GithubSummary) -> Vec<Face> {
+    let pulls = || {
+        let asked = summary.review_requests.iter().chain(&summary.hidden);
+        asked.chain(&summary.mine).chain(&summary.approved_merged)
+    };
+    let mut out: Vec<Face> = people(summary)
+        .iter()
+        .filter_map(|login| person_face(login))
+        .collect();
+    let robots = pulls()
+        .flat_map(|pull| &pull.robots)
+        .filter_map(|robot| robot_face(&robot.id, robot.logo.as_deref()));
+    let authors = pulls().filter_map(|pull| {
+        let login = pull.author.as_deref()?;
+        if pull.author_bot {
+            robot_face(login, pull.author_logo.as_deref())
+        } else {
+            person_face(login)
+        }
+    });
+    for face in robots.chain(authors) {
+        if !out.iter().any(|kept| kept.key == face.key) {
+            out.push(face);
+        }
+    }
+    out
+}
+
+/// The people it names, the most in sight first: whose words a notice shows
+/// or who did it, who asks for a review (or opened the pull request), who
+/// approved or asked for changes.
+fn people(summary: &GithubSummary) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let named = summary
         .notices
         .iter()
         .filter_map(|n| n.by.clone())
-        .chain(
-            summary
-                .review_requests
-                .iter()
-                .filter_map(|p| p.requested_by.clone().or_else(|| p.author.clone())),
-        )
+        .chain(summary.review_requests.iter().filter_map(|p| {
+            let author = p.author.clone().filter(|_| !p.author_bot);
+            p.requested_by.clone().or(author)
+        }))
         .chain(summary.mine.iter().flat_map(|p| {
             p.approved_by
                 .iter()
@@ -121,18 +180,17 @@ impl Photos {
     /// The people due a download, up to `limit`: never tried, a failure half
     /// an hour on, a photo a week on. Only the first [`MAX_PHOTOS`] people
     /// count: past them, each download would push out someone in sight.
-    pub fn due(&self, people: &[String], now_ms: u64, limit: usize) -> Vec<String> {
+    pub fn due(&self, faces: &[Face], now_ms: u64, limit: usize) -> Vec<Face> {
         let mut counted = BTreeSet::new();
         let mut due = Vec::new();
-        for login in people {
+        for face in faces {
             if due.len() == limit || counted.len() == MAX_PHOTOS {
                 break;
             }
-            let key = login.to_ascii_lowercase();
-            if !is_valid_login(login) || !counted.insert(key.clone()) {
+            if !counted.insert(&face.key) {
                 continue;
             }
-            let ready = self.kept.get(&key).is_none_or(|kept| {
+            let ready = self.kept.get(&face.key).is_none_or(|kept| {
                 let wait = if kept.photo.is_some() && !kept.failed {
                     STALE_MS
                 } else {
@@ -141,7 +199,7 @@ impl Photos {
                 now_ms.saturating_sub(kept.at) >= wait
             });
             if ready {
-                due.push(key);
+                due.push(face.clone());
             }
         }
         due
@@ -206,7 +264,7 @@ impl Photos {
                 continue;
             };
             let photo = entry[1].as_str().filter(|url| is_photo(url));
-            if is_valid_login(login) {
+            if is_valid_login(login.strip_suffix("[bot]").unwrap_or(login)) {
                 let kept = Kept {
                     at,
                     photo: photo.map(str::to_owned),
@@ -295,28 +353,33 @@ mod tests {
     #[test]
     fn each_person_is_downloaded_once_a_failure_later_and_a_photo_again_a_week_on() {
         let mut photos = Photos::default();
-        let people: Vec<String> = ["Ana", "bruno", "ana", "carla", "dependabot[bot]", "davi"]
-            .map(String::from)
-            .to_vec();
-        // Never tried: a few a check, each person once, never a bot.
-        assert_eq!(photos.due(&people, 0, 3), ["ana", "bruno", "carla"]);
+        let people: Vec<Face> = ["Ana", "bruno", "ana", "carla", "davi"]
+            .iter()
+            .filter_map(|login| person_face(login))
+            .collect();
+        let due = |photos: &Photos, people: &[Face], now| -> Vec<String> {
+            let due = photos.due(people, now, 3);
+            due.into_iter().map(|face| face.key).collect()
+        };
+        // Never tried: a few a check, each person once.
+        assert_eq!(due(&photos, &people, 0), ["ana", "bruno", "carla"]);
         let ana = data_url(b"\x89PNG\r\n\x1a\n").unwrap();
         photos.record("Ana", Some(ana.clone()), 0);
         photos.record("bruno", None, 0);
-        assert_eq!(photos.due(&people, 1, 3), ["carla", "davi"]);
+        assert_eq!(due(&photos, &people, 1), ["carla", "davi"]);
         // A failure is tried again half an hour later.
         assert!(photos.due(&people[1..2], RETRY_MS - 1, 3).is_empty());
-        assert_eq!(photos.due(&people[1..2], RETRY_MS, 3), ["bruno"]);
+        assert_eq!(due(&photos, &people[1..2], RETRY_MS), ["bruno"]);
         // A photo, a week later; a failure then keeps the one there was,
         // and is tried again half an hour on.
         assert!(photos.due(&people[..1], STALE_MS - 1, 3).is_empty());
-        assert_eq!(photos.due(&people[..1], STALE_MS, 3), ["ana"]);
+        assert_eq!(due(&photos, &people[..1], STALE_MS), ["ana"]);
         photos.record("ana", None, STALE_MS);
         assert_eq!(photos.urls(), BTreeMap::from([("ana".to_string(), ana)]));
         assert!(photos
             .due(&people[..1], STALE_MS + RETRY_MS - 1, 3)
             .is_empty());
-        assert_eq!(photos.due(&people[..1], STALE_MS + RETRY_MS, 3), ["ana"]);
+        assert_eq!(due(&photos, &people[..1], STALE_MS + RETRY_MS), ["ana"]);
         // Kept between launches, and checked when read back.
         assert_eq!(Photos::from_json(&photos.to_json()), photos);
         let tampered =
@@ -338,10 +401,12 @@ mod tests {
 
     #[test]
     fn past_as_many_people_as_are_kept_nobody_more_is_due() {
-        let people: Vec<String> = (0..=MAX_PHOTOS).map(|i| format!("p{i}")).collect();
+        let people: Vec<Face> = (0..=MAX_PHOTOS)
+            .filter_map(|i| person_face(&format!("p{i}")))
+            .collect();
         let due = Photos::default().due(&people, 0, usize::MAX);
         assert_eq!(due.len(), MAX_PHOTOS);
-        assert!(!due.contains(&format!("p{MAX_PHOTOS}")));
+        assert!(!due.contains(&people[MAX_PHOTOS]));
     }
 
     #[test]
@@ -371,5 +436,30 @@ mod tests {
         // Davi's change request and Carla's merge are notices: first. Ana
         // asks for a review and approved: once.
         assert_eq!(people(&s), ["davi", "carla", "ana"]);
+    }
+
+    #[test]
+    fn a_robots_image_is_only_where_github_keeps_them() {
+        let face = |logo: &str| robot_face("Cursor", Some(logo)).map(|face| (face.key, face.url));
+        assert_eq!(
+            face("https://avatars.githubusercontent.com/in/12?u=ab&v=4"),
+            Some((
+                "cursor[bot]".into(),
+                "https://avatars.githubusercontent.com/in/12?s=40".into()
+            ))
+        );
+        for bad in [
+            "https://evil.example/in/12",
+            "https://avatars.githubusercontent.com/",
+            "https://avatars.githubusercontent.com/../x",
+            "https://avatars.githubusercontent.com/in/1 -o/tmp/x",
+        ] {
+            assert_eq!(face(bad), None, "{bad}");
+        }
+        assert_eq!(robot_face("cursor", None), None);
+        // Kept between launches beside the people's.
+        let mut photos = Photos::default();
+        photos.record("cursor[bot]", data_url(b"\x89PNG\r\n\x1a\n"), 1);
+        assert_eq!(Photos::from_json(&photos.to_json()), photos);
     }
 }

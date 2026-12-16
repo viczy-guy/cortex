@@ -207,6 +207,22 @@ export function planSummary(plan: Plan, url: string, only?: (project: string) =>
   return parts;
 }
 
+/** What a plan does at a glance (#308): "+8 · 2 SQS queues · 2 alarms", a line for each of its actions; what goes, in red. */
+export function planRows(plan: Plan): HTMLElement[] {
+  const ops = CHIPS.filter((op) => plan[op] > 0);
+  if (ops.length === 0) return [el("p", "belt-note", t("plan.noChanges"))];
+  const rows = el("div", "plan-rows");
+  for (const op of ops) {
+    const kinds = new Map<string, number>();
+    for (const group of plan.groups.filter((g) => g.op === op)) kinds.set(group.kind, (kinds.get(group.kind) ?? 0) + group.count);
+    const named = [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([kind, n]) => `${n} ${kindName(kind, n)}`);
+    const rest = kinds.size - named.length;
+    const what = named.length > 0 && !plan.partial ? `${named.join(" · ")}${rest > 0 ? ` ${t("plan.more", rest)}` : ""}` : t("plan.resources", plan[op]);
+    rows.append(el("b", `plan-op--${op}`, `${SIGNS[op]}${plan[op]}`), el("span", undefined, what));
+  }
+  return [rows];
+}
+
 /** The actions of the Resumo, in the order a plan is read: what goes, in red, last. */
 const ACTS = { add: "plan.act.add", change: "plan.act.change", replace: "plan.act.replace", destroy: "plan.act.destroy" } as const;
 
@@ -246,11 +262,4 @@ export function resumo(plan: Plan, url: string, only?: (project: string) => HTML
   if (plan.projects > 1 && plan.unchanged > 0) list.append(el("li", "plan-project", t("plan.unchanged", plan.unchanged)));
   if (plan.partial) list.append(el("li", "plan-project", t("alert.partial")));
   return list;
-}
-
-/** What an applied run did, in words: "2 created, 1 changed"; the zeros left out. */
-export function doneWords(plan: Plan): string {
-  const done = applied(plan);
-  const said = keys(DONE).filter((op) => done[op] > 0).map((op) => t(DONE[op], done[op]));
-  return said.length > 0 ? said.join(", ") : t("plan.nothingDone");
 }

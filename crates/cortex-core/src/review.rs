@@ -111,7 +111,7 @@ mod tests {
             merged_at: None,
             merged_by: None,
             base: None,
-            you_approved: false,
+            ..PullRequest::default()
         }
     }
 
@@ -148,7 +148,7 @@ mod tests {
             failed_runs: vec![],
             notices: vec![],
             atlantis: vec![],
-            off: vec![],
+            ..GithubSummary::default()
         };
         let id = asked.node_id.as_str();
         assert_eq!(asking(&summary, &asked.url, id), Some(&asked));

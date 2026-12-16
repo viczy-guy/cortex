@@ -192,10 +192,10 @@ function bubble(by: string | undefined, words: string): HTMLElement {
   return node;
 }
 
-/** A pull request's checks and size, on one line; none when GitHub told neither. */
+/** A pull request's checks, unless its belt tells them (#308), and size, on one line; none when GitHub told neither. */
 export function facts(pull: PullRequest): HTMLElement[] {
   const meta = el("div", "box-meta");
-  if (pull.checks !== "none") meta.append(el("span", `box-state box-state--${pull.checks}`, t(CHECKS[pull.checks])));
+  if (pull.checks !== "none" && !pull.robots?.length) meta.append(el("span", `box-state box-state--${pull.checks}`, t(CHECKS[pull.checks])));
   if (pull.files > 0) {
     const sized = el("span", "box-size");
     sized.append(...size(pull.additions, pull.deletions), ` · ${t("box.files", pull.files)}`);

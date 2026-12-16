@@ -34,6 +34,15 @@ follows [Semantic Versioning](https://semver.org).
 - **PRs open in place:** a click on a pull request's row shows its checks,
   what was said on it, Reply…, Approve… and Request changes…, without
   leaving the island (#305).
+- **Who notifies you:** for each person and robot, choose Notify, List only
+  or Hide, in PRs → Who notifies you (with a search) or in "⋯" on their pull
+  request. New people notify; new robots, such as the ones that update
+  dependencies, only stand in the list. A mention always reaches you (#308).
+- **The robots on a pull request:** the checks, Cursor, a code analysis and
+  Atlantis, each with its own image in a ring that says how it is: running,
+  failed, a comment still open, done. Open the pull request to see what each
+  one says, with Cursor's comment and the line of code it is about, without
+  going to GitHub (#308).
 
 - **When Ferlo stops by itself**, it keeps when, which version and where in
   its code, only on this computer and without the error's words. At the next
@@ -42,6 +51,9 @@ follows [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Atlantis on a pull request is one of its robots now, instead of a line of
+  text: a click says what the plan creates, changes and destroys, with Run
+  plan and Apply…, which still asks first (#308).
 - The island's Terminal has its own place in the sidebar, as tall as the
   island, with a green dot while it runs (#305).
 - Lighter: the Terminal's code is read only when you open it, the open island

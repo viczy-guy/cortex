@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use cortex_core::analysis::{self as core, Analysis, Kept, Told, MAX_KEPT, MAX_KEPT_BYTES};
 use cortex_core::atlantis::Stage;
 use cortex_core::github::PullRequest;
+use cortex_core::people::Tell;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -126,7 +127,9 @@ impl Inner {
         if self.running.is_some() || self.kept.len() >= MAX_KEPT {
             return None;
         }
-        for (login, pull) in asked {
+        // Only of whoever tells the user (#308): each costs a request to Claude.
+        let telling = asked.iter().filter(|(_, p)| p.tell == Tell::Notify);
+        for (login, pull) in telling {
             let known = self
                 .kept
                 .iter()

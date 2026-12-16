@@ -170,7 +170,7 @@ pub(crate) fn asked() -> PullRequest {
         merged_at: None,
         merged_by: None,
         base: None,
-        you_approved: false,
+        ..PullRequest::default()
     }
 }
 

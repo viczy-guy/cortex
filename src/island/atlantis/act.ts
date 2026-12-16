@@ -1,20 +1,17 @@
 /**
- * Atlantis from a pull request's box (#163): its line beside the checks,
- * More (the Resumo, Explain, Full plan) and what they open under it, and
- * "Ready to merge · Open on GitHub" once one of yours is approved, green
- * and applied: the merge stays on GitHub. Run plan and Apply… ask Atlantis
- * by a comment Rust words, as the account shown, for the plan shown (ADR
- * 0007); Apply… asks first, in the box itself. Atlantis decides the rest.
- * The facts come from `cortex_core::atlantis`; only the words, what is open
- * and what was asked are kept here.
+ * What may be asked of Atlantis from the island (#163), in its card and in
+ * its stop of a pull request's belt (#308), and "Ready to merge · Open on
+ * GitHub" once one of yours is approved, green and applied: the merge stays
+ * on GitHub. Run plan and Apply… ask Atlantis by a comment Rust words, as
+ * the account shown, for the plan shown (ADR 0007); Apply… asks first, in
+ * the box itself. Atlantis decides the rest. The facts come from
+ * `cortex_core::atlantis`; only the words and what was asked are kept here.
  */
 
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { api, type Plan } from "../../shared/ipc";
-import { atlantisIcon } from "../notch";
-import { explainButton, explanation } from "./explain";
-import { doneWords, kindName, printed, resumo } from "./plans";
+import { kindName, printed } from "./plans";
 
 export interface AtlantisActions {
   /** A page on GitHub: the pull request, the plan's comment. */
@@ -23,13 +20,6 @@ export interface AtlantisActions {
   /** The account a comment to Atlantis goes as: the shown one whose open pull request it is, its own first; none, no Run plan nor Apply…. */
   writer: (url: string) => string | null;
 }
-
-/**
- * By pull request: its More and its Resumo, open or not, wherever it shows.
- * shortcut: never pruned (an address and two flags per pull request opened); prune with the summaries if it ever shows.
- */
-const opened = new Map<string, { more: boolean; resumo: boolean }>();
-const openOf = (url: string): { more: boolean; resumo: boolean } => opened.get(url) ?? { more: false, resumo: false };
 
 /** A comment to Atlantis, by pull request: on its way, sent (until Atlantis takes it), or what failed. */
 interface Asked {
@@ -55,9 +45,6 @@ const SILENT_MS = 3 * 60_000;
 
 /** An apply Atlantis refused keeps its plan: drawn as planned, its refusal said apart. */
 export const asPlanned = (plan: Plan): Plan => (plan.stage === "apply_failed" && plan.refused ? { ...plan, stage: "planned" } : plan);
-
-/** A plan past planning, whose Resumo, explanation and comment can be seen. */
-const planned = (plan: Plan): boolean => plan.stage === "planned" || plan.stage === "applying" || plan.stage === "applied";
 
 /**
  * What was asked on `url`, until Atlantis took it: a later run (GitHub's
@@ -91,83 +78,20 @@ function keyButton(className: string, label: string, key: string, to: string, ac
   return node;
 }
 
-/** A button that opens something below it, and says whether it is open; its arrow is only seen. */
-function toggle(url: string, which: "more" | "resumo", label: string, className: string, redraw: () => void, ...more: HTMLElement[]): HTMLButtonElement {
-  const now = openOf(url)[which];
-  const key = `${which} ${url}`;
-  const node = keyButton(className, label, key, key, () => {
-    opened.set(url, { ...openOf(url), [which]: !openOf(url)[which] });
-    redraw();
-  });
-  const arrow = el("span", "atl-arrow", now ? "▴" : "▾");
-  arrow.setAttribute("aria-hidden", "true");
-  node.append(arrow, ...more);
-  node.setAttribute("aria-expanded", String(now));
-  return node;
-}
-
 /** A screen reader's list of buttons names the pull request too. */
 function named(nodes: HTMLElement[], name: string): HTMLElement[] {
   for (const node of nodes) node.setAttribute("aria-label", `${node.firstChild?.textContent ?? ""} · ${name}`);
   return nodes;
 }
 
-/**
- * The line (3.8): "Atlantis: plan ✓ PROD · +2 to add · ~1 to change · −0 to
- * destroy", what goes in red; "planning…" with the ring, "plan ✗ · See the
- * error", "applied · 2 created, 1 changed". Run plan and Apply… (3.10), as
- * the account shown; More opens the Resumo, Explain and Full plan in it.
- * None without Atlantis. `name`: the pull request, for its buttons
- * ("infra-live #812").
- */
-export function atlantisLine(url: string, raw: Plan | null, name: string, actions: AtlantisActions): HTMLElement | null {
-  if (!raw) return null;
-  const plan = asPlanned(raw);
-  const line = el("div", "atl-line");
-  // Each piece its own item: the line's gap is the space between them.
-  const say = (text: string, className?: string): HTMLElement => el("span", className, text);
-  line.append(atlantisIcon(), say(t("line.atlantis")));
+/** What was asked from here and Atlantis has not taken yet; none once it did, or said nothing for minutes. */
+export function askedNow(url: string, raw: Plan): "plan" | "apply" | null {
   const step = stepOf(url, raw);
-  // Asked from here: what runs, until Atlantis's own word comes.
-  if (busy(step)) {
-    line.append(el("span", "atl-mini"), say(t(step.ask === "plan" ? "line.planning" : "line.applying")));
-    return line;
-  }
-  switch (plan.stage) {
-    case "planning":
-    case "applying":
-      line.append(el("span", "atl-mini"), say(t(plan.stage === "planning" ? "line.planning" : "line.applying")));
-      break;
-    case "planned": {
-      const n = printed(plan);
-      line.append(say(t("line.planned")));
-      if (plan.production && plan.env) line.append(say(plan.env, "plan-env plan-env--prod"));
-      line.append(say(`· ${t("line.add", n.add)} · ${t("line.change", n.change)} ·`), say(t("line.destroy", n.destroy), n.destroy > 0 ? "atl-line-hot" : undefined));
-      break;
-    }
-    case "plan_failed":
-    case "apply_failed": {
-      // A plan's error is in its comment; an apply's in the apply's, on the pull request (`comment_url` is the plan's).
-      const where = plan.stage === "plan_failed" ? (plan.comment_url ?? url) : url;
-      line.append(say(t(plan.stage === "plan_failed" ? "line.plan" : "line.apply")), say("✗", "atl-line-hot"), say("·"), ...named([button("btn-text", t("box.seeError"), () => actions.open(where))], name));
-      break;
-    }
-    case "locked":
-      line.append(say(plan.locked_by ? t("line.lockedBy", plan.locked_by) : t("line.locked")));
-      break;
-    case "applied":
-      line.append(say(`${t("line.applied")} · ${doneWords(plan)}`));
-      break;
-  }
-  line.append(...named(askButtons(url, raw, actions, "btn-text"), name));
-  const more = planned(plan) ? moreButtons(url, plan, actions, "btn-text", true) : [];
-  // More only when it holds something.
-  if (more.length > 0) line.append(...named([toggle(url, "more", t("line.more"), "btn-text", actions.redraw), ...(openOf(url).more ? more : [])], name));
-  return line;
+  return busy(step) ? step.ask : null;
 }
 
 /** Run plan, and Apply… while its plan can take it (Rust says), as the account shown; none while one was asked. */
-function askButtons(url: string, raw: Plan, actions: AtlantisActions, className: string): HTMLElement[] {
+export function askButtons(url: string, raw: Plan, actions: AtlantisActions, className: string): HTMLElement[] {
   const login = actions.writer(url);
   if (!login || busy(stepOf(url, raw))) return [];
   const out: HTMLElement[] = [];
@@ -175,54 +99,25 @@ function askButtons(url: string, raw: Plan, actions: AtlantisActions, className:
     const again = raw.stage !== "planned" && !raw.refused;
     out.push(button(className, t(again ? "atl.ask.planAgain" : "atl.ask.plan"), () => void send(url, raw, login, "plan", null, "atlantis plan", actions.redraw)));
   }
-  if (raw.can_apply) {
-    out.push(
-      keyButton(className, t("atl.ask.apply"), `apply ${url}`, `cancel ${url}`, () => {
-        openApply(url, { project: null, plannedAt: raw.planned_at, login });
-        actions.redraw();
-      }),
-    );
-  }
-  return out;
+  const apply = applyButton(url, raw, actions, className);
+  return apply ? [...out, apply] : out;
+}
+
+/** "Apply…": it opens its question, after `opening` brought it in sight. */
+export function applyButton(url: string, raw: Plan, actions: AtlantisActions, className: string, opening?: () => void): HTMLElement | null {
+  const login = actions.writer(url);
+  if (!login || !raw.can_apply || busy(stepOf(url, raw))) return null;
+  return keyButton(className, t("atl.ask.apply"), `apply ${url}`, `cancel ${url}`, () => {
+    opening?.();
+    openApply(url, { project: null, plannedAt: raw.planned_at, login });
+    actions.redraw();
+  });
 }
 
 /** Apply… opens for this plan and account, a failure before it gone. */
 function openApply(url: string, what: { project: string | null; plannedAt: string; login: string }): void {
   if (asked.get(url)?.phase === "failed") asked.delete(url);
   confirming.set(url, what);
-}
-
-/** What More holds: the Resumo (in the line), Explain, Full plan. */
-function moreButtons(url: string, plan: Plan, actions: AtlantisActions, className: string, withResumo: boolean): HTMLElement[] {
-  const out: HTMLElement[] = [];
-  if (withResumo && plan.groups.length > 0) out.push(toggle(url, "resumo", t("line.resumo"), className, actions.redraw));
-  const explain = explainButton(url, plan, actions.redraw, className);
-  if (explain) out.push(explain);
-  const comment = plan.comment_url;
-  if (comment) out.push(button(className, t("plan.full"), () => actions.open(comment)));
-  return out;
-}
-
-/**
- * Under the line: what was asked of Atlantis and its refusal, the Resumo
- * and the explanation it opened, and Apply…'s question.
- */
-export function atlantisBelow(url: string, raw: Plan | null, name: string, actions: AtlantisActions): HTMLElement[] {
-  if (!raw) return [];
-  const { top, question } = asking(url, raw, name, actions);
-  return [...top, ...openedBelow(url, raw, name, actions), ...(question ? [question] : [])];
-}
-
-/** What the line opened: the Resumo (with "apply only this one"), the explanation. */
-function openedBelow(url: string, raw: Plan, name: string, actions: AtlantisActions): HTMLElement[] {
-  const plan = asPlanned(raw);
-  if (!planned(plan)) return [];
-  const out: HTMLElement[] = [];
-  const list = openOf(url).resumo ? resumo(plan, url, (project) => onlyOne(url, raw, project, name, actions)) : null;
-  if (list) out.push(list);
-  const explained = explanation(url, plan);
-  if (explained) out.push(explained);
-  return out;
 }
 
 /**

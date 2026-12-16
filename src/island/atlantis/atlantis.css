@@ -144,21 +144,19 @@
 .rev-age { color: var(--text-dim); font-size: var(--text-xs); white-space: nowrap; }
 .rev-sub { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-dim); font-size: var(--text-xs); }
 .rev-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A pull request's row and its Atlantis line under it (#163): one card, as a conversation's with its helpers (the ring is in tabs.css). */
+/* A pull request's row and what it opens under it (#163): one card, as a conversation's with its helpers (the ring is in tabs.css). */
 .pr-group { display: flex; flex-direction: column; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-card); }
-.pr-group > .rev-row { background: transparent; box-shadow: none; }
+.pr-top { position: relative; }
+.pr-top > .rev-row { background: transparent; box-shadow: none; }
 .pr-group.rev-row--new { box-shadow: inset 0 0 0 1.5px var(--tone-blue), inset 0 0 12px -6px var(--tone-blue); }
-.pr-group > .rev-row:hover { background: transparent; }
-.pr-group:has(> .rev-row:hover) { background: var(--btn-neutral-bg); }
-.pr-group > :not(.rev-row) { margin: 0 12px 8px; }
-.pr-group > .atl-line { margin-top: -2px; }
+.pr-top > .rev-row:hover { background: transparent; }
+.pr-group:has(> .pr-top > .rev-row:hover) { background: var(--btn-neutral-bg); }
+.pr-group > :not(.pr-top) { margin: 0 12px 8px; }
 
-/* A pull request's Atlantis line (#163), under its checks: the state, the numbers, its buttons in text. */
+/* A plan's numbers on a line, in Apply…'s question (#163). */
 .atl-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 4px; color: var(--text-dim); font-size: var(--text-xs); }
-.atl-line > .atl-icon { flex: none; color: var(--tone-atlantis); }
 .atl-line-hot { color: var(--plan-destroy); font-weight: 700; }
 .atl-line .plan-env { padding: 0 6px; }
-.atl-line .btn.btn-text { padding: 0 2px; font-size: var(--text-xs); text-decoration: underline; }
 /* An Atlantis notice's Resumo: the button says the plan in a sentence. */
 .atl-arrow { margin-left: 3px; }
 /* Run plan and Apply… (#163): what was asked, Atlantis's refusal, Apply…'s question, "apply only this one". */

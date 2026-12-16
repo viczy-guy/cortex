@@ -8,9 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use tauri::{AppHandle, Emitter};
 
-use cortex_core::photos::{
-    data_url, photo_url, Photos, MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_PHOTO_FETCH,
-};
+use cortex_core::photos::{data_url, Face, Photos, MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_PHOTO_FETCH};
 
 /// Sent to the island when a photo arrives: every photo, by login.
 pub const PHOTOS_EVENT: &str = "cortex://github-photos";
@@ -93,9 +91,9 @@ fn download(curl: &Path, url: &str) -> Option<String> {
 /// Downloads under way: a check never waits for them, nor starts more.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
-/// Downloads the photos of `people` that are due beside the checks, and
+/// Downloads the photos among `faces` that are due beside the checks, and
 /// tells the island when one arrived.
-pub fn fetch_soon(app: &AppHandle, people: Vec<String>) {
+pub fn fetch_soon(app: &AppHandle, faces: Vec<Face>) {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -108,28 +106,26 @@ pub fn fetch_soon(app: &AppHandle, people: Vec<String>) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _done = Done;
-        if let Some(photos) = fetch(&people, crate::state::now_ms()) {
+        if let Some(photos) = fetch(&faces, crate::state::now_ms()) {
             let _ = app.emit(PHOTOS_EVENT, photos);
         }
     });
 }
 
-/// Downloads the photos of `people` that are due, a few at a time; every
+/// Downloads the photos among `faces` that are due, a few at a time; every
 /// photo when one arrived, for the island.
-fn fetch(people: &[String], now_ms: u64) -> Option<BTreeMap<String, String>> {
-    let due = photos().as_ref()?.due(people, now_ms, MAX_PHOTO_FETCH);
+fn fetch(faces: &[Face], now_ms: u64) -> Option<BTreeMap<String, String>> {
+    let due = photos().as_ref()?.due(faces, now_ms, MAX_PHOTO_FETCH);
     if due.is_empty() {
         return None;
     }
     let curl = curl();
     let read: Vec<(String, Option<String>)> = due
         .into_iter()
-        .map(|login| {
-            let photo = curl
-                .as_deref()
-                .zip(photo_url(&login))
-                .and_then(|(curl, url)| download(curl, &url));
-            (login, photo)
+        .map(|face| {
+            let curl = curl.as_deref();
+            let photo = curl.and_then(|curl| download(curl, &face.url));
+            (face.key, photo)
         })
         .collect();
     let mut guard = photos();

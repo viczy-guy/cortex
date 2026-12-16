@@ -1,25 +1,29 @@
 /**
  * PRs (#305): a row per pull request, what asks for your review first, then
- * yours, then the ones that ended. A click opens one in place, with what
- * stands about it and its buttons: Approve… and Request changes… (#91) on a
- * review, Reply… on a comment (#261). The facts come from GitHub through Rust.
+ * yours, the ones that ended, then whoever only stands in the list or is
+ * hidden (#308). A click opens one in place, with what stands about it, the
+ * belt of its robots and its buttons: Approve… and Request changes… (#91) on
+ * a review, Reply… on a comment (#261). The facts come from GitHub through
+ * Rust.
  */
 
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import type { GithubNotice, PullRequest } from "../../shared/ipc";
-import { type AtlantisActions, atlantisBelow, atlantisLine, mergeLine } from "../atlantis/act";
+import { mergeLine } from "../atlantis/act";
 import { keepFocus } from "../history/history";
 import type { Tone } from "../notch";
-import { approvers, type BoxActions, buttons, checkChips, facts, noticeBox } from "../notices/boxes";
+import { approvers, type BoxActions, buttons, facts, noticeBox } from "../notices/boxes";
 import type { ViewNotice } from "../notices/notices";
 import { analysisBox, analysisOffer, riskChip } from "./analysis";
 import { verdictButtons, verdictPanel } from "./approve";
+import { applyInFoot, belt, type BeltActions, goingNow, miniBelt } from "./belt";
 import { readyToMerge } from "./cares";
 import type { SummarizedAccount } from "./github";
+import { whoMenu } from "./people";
 import { type ReviewRow, waited } from "./reviews";
 
-export interface PullActions extends BoxActions, AtlantisActions {
+export interface PullActions extends BoxActions, BeltActions {
   /** The account a review request asks, to approve as (#91); none, no buttons. */
   reviewer: (url: string) => string | undefined;
   /** The one open in place, by its address. */
@@ -49,8 +53,10 @@ interface Row {
   /** Opened in place: what it shows, before what was said of it. */
   body: () => HTMLElement[];
   /** Its buttons, or the question one of them opened. */
-  foot: (top: { title: string }) => HTMLElement;
+  foot: (top: { title: string }, more: HTMLElement[]) => HTMLElement;
   after?: HTMLElement[];
+  /** Another's: its "⋯" says whether they tell you (#308). */
+  others?: true;
 }
 
 function pullRow(row: Row, actions: PullActions): HTMLElement {
@@ -68,11 +74,18 @@ function pullRow(row: Row, actions: PullActions): HTMLElement {
   sub.append(el("span", "rev-where", row.who ? `${pull.repo} · ${row.who}` : pull.repo));
   if (row.chip) sub.append(row.chip);
   head.append(el("span", "rev-num", `#${pull.number}`), el("span", "rev-title", pull.title), row.end, sub);
-  const line = atlantisLine(pull.url, pull.plan, name, actions);
-  group.append(head, ...(line ? [line, ...atlantisBelow(pull.url, pull.plan, name, actions)] : []), ...(row.after ?? []));
+  const top = el("div", "pr-top");
+  top.append(head);
+  const mini = open ? null : miniBelt(pull, name, () => actions.toggle(pull.url));
+  if (mini) {
+    top.style.setProperty("--stops", String(mini.childElementCount));
+    top.append(mini);
+  }
+  group.append(top, ...(row.after ?? []));
   if (open) {
     const said = actions.notices(pull.url).filter((n) => n.github && SAID.has(n.github.kind));
-    group.append(...row.body(), ...said.map((n) => noticeBox(n, actions)), row.foot({ title: `${name} ${pull.title}` }));
+    const who = row.others ? whoMenu(pull, name, actions.redraw) : null;
+    group.append(...row.body(), ...belt(pull, name, actions), ...said.map((n) => noticeBox(n, actions)), row.foot({ title: `${name} ${pull.title}` }, who ? [who.button] : []), ...(who?.panel ? [who.panel] : []));
   }
   return group;
 }
@@ -98,10 +111,29 @@ export function reviewRows(rows: ReviewRow[], more: number, actions: PullActions
       who: pull.requested_by ?? pull.author ?? undefined,
       chip: actions.shown === pull.url ? null : riskChip(pull.url),
       body: () => [...facts(pull), ...analysisBox(pull.url, actions.redraw)],
-      foot: (top) => (login ? verdictPanel(pull, login) : null) ?? buttons(top, ...ways(pull.url, "box.open", actions), ...(login ? verdictButtons(pull, login) : [])),
+      foot: (top, who) => (login ? verdictPanel(pull, login) : null) ?? buttons(top, ...who, ...ways(pull.url, "box.open", actions), ...(login ? verdictButtons(pull, login) : [])),
+      others: true,
     }, actions));
   }
   if (more > 0) list.append(el("div", "github-more", t("github.more", more)));
+  return list;
+}
+
+/** Of whoever only stands in the list, or is hidden (#308): the same row, gray, and the same buttons while your review can go. */
+export function quietRows(pulls: PullRequest[], actions: PullActions): HTMLElement {
+  const list = el("div", "rev-rows rev-quiet");
+  for (const pull of pulls) {
+    const login = actions.reviewer(pull.url);
+    list.append(pullRow({
+      pull,
+      tone: "gray",
+      end: el("span", "rev-age", waited(pull.requested_at)),
+      who: pull.author ?? undefined,
+      body: () => facts(pull),
+      foot: (top, who) => (login ? verdictPanel(pull, login) : null) ?? buttons(top, ...who, ...ways(pull.url, "box.open", actions), ...(login ? verdictButtons(pull, login) : [])),
+      others: true,
+    }, actions));
+  }
   return list;
 }
 
@@ -111,7 +143,7 @@ function ownState(pr: PullRequest): { tone: Tone; say: string } {
   if (pr.review === "changes_requested") return { tone: "amber", say: t("github.changes") };
   if (pr.review === "approved") return { tone: "blue", say: t("github.approved") };
   if (pr.draft) return { tone: "gray", say: t("github.draft") };
-  if (pr.checks === "pending") return { tone: "gray", say: t("prs.pending") };
+  if (pr.checks === "pending" || goingNow(pr) > 0) return { tone: "gray", say: goingNow(pr) > 0 ? t("prs.going", goingNow(pr)) : t("prs.pending") };
   return { tone: "gray", say: pr.checks === "passing" ? t("prs.passing") : "" };
 }
 
@@ -129,10 +161,9 @@ export function ownRows(accounts: SummarizedAccount[], actions: PullActions): HT
         who: accounts.length > 1 ? login : undefined,
         body: () => [
           ...facts(pull),
-          ...(pull.checks !== "passing" && pull.check_runs ? [checkChips(pull.check_runs)] : []),
           ...(pull.approved_by?.length ? [approvers(pull.approved_by)] : []),
         ],
-        foot: (top) => buttons(top, ...ways(pull.url, pull.checks === "failing" ? "box.seeError" : "box.open", actions)),
+        foot: (top) => buttons(top, ...ways(pull.url, pull.checks === "failing" ? "box.seeError" : "box.open", actions), ...applyInFoot(pull, actions)),
         after: readyToMerge(pull) ? [mergeLine(`${pull.repo}#${pull.number}`, () => actions.open(pull.url))] : [],
       }, actions));
     }
@@ -144,7 +175,7 @@ export function ownRows(accounts: SummarizedAccount[], actions: PullActions): HT
 }
 
 /** The ones that ended lately. */
-export function endedRows(pulls: PullRequest[], actions: PullActions): HTMLElement {
+export function endedRows(pulls: PullRequest[], ofOthers: (pull: PullRequest) => boolean, actions: PullActions): HTMLElement {
   const list = el("div", "rev-rows");
   for (const pull of pulls) {
     list.append(pullRow({
@@ -153,7 +184,8 @@ export function endedRows(pulls: PullRequest[], actions: PullActions): HTMLEleme
       end: el("span", "pr-chip tone-gray", t("prs.merged")),
       who: pull.author ?? undefined,
       body: () => facts(pull),
-      foot: (top) => buttons(top, ...ways(pull.url, "box.open", actions)),
+      foot: (top, who) => buttons(top, ...who, ...ways(pull.url, "box.open", actions)),
+      others: ofOthers(pull) || undefined,
     }, actions));
   }
   return list;
