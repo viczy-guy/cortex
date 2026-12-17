@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const AT_WORK_SECS: u64 = 10 * 60;
 /// Just left by a conversation that ended: it may be ending too.
 const ENDING_SECS: u64 = 60;
-/// In no "Applications" folder, and open all the time.
+/// Open all the time: the Mac opens it again.
 const FINDER: &str = "/System/Library/CoreServices/Finder.app";
 /// They hold more than what the agent started in them.
 const SHARED: [&str; 4] = ["tmux", "screen", "ssh-agent", "gpg-agent"];
@@ -345,22 +345,25 @@ pub struct App {
     /// Where it is: the same one is asked to quit.
     #[serde(skip)]
     pub bundle: String,
+    /// Its programs, `pid` the first: beside the app itself there may be a helper.
+    #[serde(skip)]
+    pub mains: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stays {
     Ferlo,
-    /// The Finder: the Mac opens it again.
+    /// The Finder.
     Mac,
 }
 
-/// The open apps, the one that takes the most memory first; `me` is Ferlo.
+/// What may be an open app, wherever it is, the one that takes the most
+/// memory first: the Mac says which are. `me` is Ferlo.
 pub fn apps(programs: &[Program], memory: &HashMap<u32, u64>, me: u32) -> Vec<App> {
-    let mut by_bundle: HashMap<&str, (Option<u32>, u64, bool)> = HashMap::new();
+    let mut by_bundle: HashMap<&str, (Vec<u32>, u64, bool)> = HashMap::new();
     for program in programs {
-        let finder = || program.path.starts_with(FINDER).then_some(FINDER);
-        let Some(bundle) = app_of(&program.path).or_else(finder) else {
+        let Some(bundle) = bundle_of(&program.path) else {
             continue;
         };
         let app = by_bundle.entry(bundle).or_default();
@@ -369,15 +372,16 @@ pub fn apps(programs: &[Program], memory: &HashMap<u32, u64>, me: u32) -> Vec<Ap
         let main = program.path[bundle.len()..]
             .strip_prefix("/Contents/MacOS/")
             .is_some_and(|rest| !rest.contains('/'));
-        if main && app.0.is_none_or(|pid| program.pid < pid) {
-            app.0 = Some(program.pid);
+        if main {
+            app.0.push(program.pid);
         }
     }
     let mut apps: Vec<App> = by_bundle
         .into_iter()
-        .filter_map(|(bundle, (pid, bytes, mine))| {
+        .filter_map(|(bundle, (mut mains, bytes, mine))| {
             let name = file_name(bundle).trim_end_matches(".app").to_owned();
-            let pid = pid.filter(|_| bytes > 0)?;
+            mains.sort_unstable();
+            let pid = *mains.first().filter(|_| bytes > 0)?;
             let mac = (bundle == FINDER).then_some(Stays::Mac);
             Some(App {
                 pid,
@@ -385,6 +389,7 @@ pub fn apps(programs: &[Program], memory: &HashMap<u32, u64>, me: u32) -> Vec<Ap
                 bytes,
                 stays: mine.then_some(Stays::Ferlo).or(mac),
                 bundle: bundle.to_owned(),
+                mains,
             })
         })
         .collect();
@@ -392,10 +397,15 @@ pub fn apps(programs: &[Program], memory: &HashMap<u32, u64>, me: u32) -> Vec<Ap
     apps
 }
 
-/// The app in an "Applications" folder a program belongs to: its outermost bundle.
-pub fn app_of(path: &str) -> Option<&str> {
+/// The app a program belongs to: its outermost bundle.
+pub fn bundle_of(path: &str) -> Option<&str> {
     let end = path.find(".app/")? + ".app".len();
-    let bundle = &path[..end];
+    Some(&path[..end])
+}
+
+/// The same, of one in an "Applications" folder.
+pub fn app_of(path: &str) -> Option<&str> {
+    let bundle = bundle_of(path)?;
     let (folder, _) = bundle.rsplit_once('/')?;
     folder
         .split('/')

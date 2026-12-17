@@ -849,8 +849,8 @@ export const api = {
   cleanupLook: (again: boolean) => invoke<void>("cleanup_look", { again }),
   cleanupClean: (paths: string[], docker: boolean, trash: boolean) => invoke<Cleaned>("cleanup_clean", { paths, docker, trash }),
   /** Whether it ended. */
-  cleanupStop: (pid: number) => invoke<boolean>("cleanup_stop", { pid }),
-  cleanupQuit: (pid: number) => invoke<boolean>("cleanup_quit", { pid }),
+  cleanupStop: (pid: number, name: string) => invoke<boolean>("cleanup_stop", { pid, name }),
+  cleanupQuit: (pid: number, name: string) => invoke<boolean>("cleanup_quit", { pid, name }),
   /** "trash", "downloads", or a folder that is listed. */
   cleanupShow: (what: string) => invoke<void>("cleanup_show", { what }),
   cleanupDownloads: () => invoke<void>("cleanup_downloads"),

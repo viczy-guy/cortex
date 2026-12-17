@@ -3,7 +3,7 @@
 
 use super::output;
 use cortex_core::cleanup::memory::{by_program, memory, Memory};
-use cortex_core::cleanup::programs::{read, App, Program};
+use cortex_core::cleanup::programs::{app_of, read, App, Program};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -47,15 +47,15 @@ pub fn runs_from(folder: &Path) -> bool {
 
 /// None when the Mac did not say.
 pub fn programs() -> Vec<Program> {
-    let ps = |args: &[&str]| say("/bin/ps", args).unwrap_or_default();
-    // The arguments first: what changed between the two has no mark.
-    let args = ps(&["-xww", "-o", "pid=,command="]);
-    let with_env = ps(&["-xwwE", "-o", "pid=,command="]);
-    read(
-        &ps(&["-xww", "-o", "pid=,ppid=,etime=,comm="]),
-        &args,
-        &with_env,
-    )
+    let ps = |args: &[&str]| say("/bin/ps", args);
+    let all = || {
+        // The arguments first: what changed between the two has no mark.
+        let args = ps(&["-xww", "-o", "pid=,command="])?;
+        let with_env = ps(&["-xwwE", "-o", "pid=,command="])?;
+        let list = ps(&["-xww", "-o", "pid=,ppid=,etime=,comm="])?;
+        Some(read(&list, &args, &with_env))
+    };
+    all().unwrap_or_default()
 }
 
 pub fn memory_now() -> Option<Memory> {
@@ -112,17 +112,23 @@ fn gone(pids: &[u32]) -> bool {
 }
 
 /// The ones the Mac itself counts as open apps, by the name it shows them by.
+/// One with no icon in the Dock only from an "Applications" folder: elsewhere
+/// they are the Mac's own pieces.
 pub fn opened(apps: Vec<App>) -> Vec<App> {
     use tauri_nspanel::objc2::rc::autoreleasepool;
     use tauri_nspanel::objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication};
     autoreleasepool(|_| {
         let named = |mut app: App| {
-            let pid = i32::try_from(app.pid).ok()?;
-            let open = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
-            // One that only works for others has nothing to show, nor to close.
-            if open.activationPolicy() == NSApplicationActivationPolicy::Prohibited {
-                return None;
-            }
+            let yours = app_of(&format!("{}/", app.bundle)).is_some();
+            let (pid, open) = app.mains.iter().find_map(|&pid| {
+                let number = i32::try_from(pid).ok()?;
+                let open = NSRunningApplication::runningApplicationWithProcessIdentifier(number)?;
+                let policy = open.activationPolicy();
+                let shown = policy == NSApplicationActivationPolicy::Regular
+                    || yours && policy == NSApplicationActivationPolicy::Accessory;
+                shown.then_some((pid, open))
+            })?;
+            app.pid = pid;
             if let Some(name) = open.localizedName() {
                 app.name = name.to_string();
             }
@@ -152,8 +158,8 @@ pub fn free(home: &Path) -> Option<u64> {
     })
 }
 
-/// Quit an app as its own menu does: it may ask you to save first.
-pub fn quit(pid: u32) -> bool {
+/// Quit the app at `bundle` as its own menu does: it may ask you to save first.
+pub fn quit(pid: u32, bundle: &str) -> bool {
     use tauri_nspanel::objc2::rc::autoreleasepool;
     use tauri_nspanel::objc2_app_kit::NSRunningApplication;
     let Ok(number) = i32::try_from(pid) else {
@@ -161,6 +167,11 @@ pub fn quit(pid: u32) -> bool {
     };
     let asked = autoreleasepool(|_| {
         NSRunningApplication::runningApplicationWithProcessIdentifier(number)
+            .filter(|app| {
+                // The very one asked: another may have its number by now.
+                let path = app.bundleURL().and_then(|url| url.path());
+                path.is_some_and(|path| path.to_string() == bundle)
+            })
             .is_some_and(|app| app.terminate())
     });
     asked && gone(&[pid])

@@ -189,9 +189,16 @@ impl Drop for Measuring {
     }
 }
 
+/// One look at a time: one that began before would write over what came after.
+fn one_look() -> MutexGuard<'static, ()> {
+    static LOOK: Mutex<()> = Mutex::new(());
+    LOOK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(target_os = "macos")]
 fn look_at_programs(app: &AppHandle) {
     use cortex_core::cleanup::programs::{apps, left};
+    let _one = one_look();
     let (programs, bytes, memory) = (mac::programs(), mac::memory_by_program(), mac::memory_now());
     let me = std::process::id();
     let found = left(&programs, me);
@@ -329,22 +336,23 @@ fn disk_now(home: &Path) -> Option<Disk> {
 
 /// What the disk has free, and the Trash holds.
 fn look_at_disk(app: &AppHandle, home: &Path) {
-    let disk = disk_now(home);
-    watch::note(
-        app,
-        Seen {
-            free: disk.map(|disk| disk.free),
-            ..Seen::default()
-        },
-    );
+    {
+        let _one = one_look();
+        let disk = disk_now(home);
+        watch::note(
+            app,
+            Seen {
+                free: disk.map(|disk| disk.free),
+                ..Seen::default()
+            },
+        );
+        change(app, |view| view.disk = disk.or(view.disk));
+    }
     #[cfg(target_os = "macos")]
     let trash = mac::trash_bytes(home);
     #[cfg(not(target_os = "macos"))]
     let trash = None;
-    change(app, |view| {
-        view.disk = disk;
-        view.trash = trash;
-    });
+    change(app, |view| view.trash = trash);
 }
 
 /// Move what you marked to the Trash, each looked at again first. `docker`
@@ -493,12 +501,12 @@ fn docker_unused(docker: &Docker) -> Option<u64> {
 /// Stop what an agent left running: still the same one, asked to end and
 /// never forced. Whether it did.
 #[tauri::command]
-pub async fn cleanup_stop(app: AppHandle, pid: u32) -> Result<bool, String> {
+pub async fn cleanup_stop(app: AppHandle, pid: u32, name: String) -> Result<bool, String> {
     let seen = {
         let state = app.state::<CleanupState>();
         let inner = state.lock();
         let mut left = inner.view.left.iter();
-        left.find(|one| one.pid == pid).cloned()
+        left.find(|one| one.pid == pid && one.name == name).cloned()
     };
     let seen = seen.ok_or(UNKNOWN)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -531,25 +539,26 @@ pub async fn cleanup_stop(app: AppHandle, pid: u32) -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Quit an app as its own menu does. Whether it did: it may be asking you to save.
+/// Quit an app as its own menu does. Whether it did: it may be asking you to
+/// save. By its name too: the list may have changed since the row was drawn.
 #[tauri::command]
-pub async fn cleanup_quit(app: AppHandle, pid: u32) -> Result<bool, String> {
+pub async fn cleanup_quit(app: AppHandle, pid: u32, name: String) -> Result<bool, String> {
     let seen = {
         let state = app.state::<CleanupState>();
         let inner = state.lock();
         let mut apps = inner.view.apps.iter();
-        apps.find(|one| one.pid == pid && one.stays.is_none())
+        apps.find(|one| one.pid == pid && one.name == name && one.stays.is_none())
             .cloned()
     };
     let seen = seen.ok_or(UNKNOWN)?;
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "macos")]
         {
-            use cortex_core::cleanup::programs::app_of;
+            use cortex_core::cleanup::programs::bundle_of;
             let programs = mac::programs();
             let mut now = programs.iter().filter(|p| p.pid == pid);
-            let same = now.any(|p| app_of(&p.path) == Some(&seen.bundle));
-            let quit = !programs.is_empty() && (!same || mac::quit(pid));
+            let same = now.any(|p| bundle_of(&p.path) == Some(&seen.bundle));
+            let quit = !programs.is_empty() && (!same || mac::quit(pid, &seen.bundle));
             look_at_programs(&app);
             Ok(quit)
         }

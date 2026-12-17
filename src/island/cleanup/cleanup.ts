@@ -200,10 +200,11 @@ function tile(id: Tab, is: Tile | null, redraw: () => void): HTMLElement {
   const on = tab === id;
   const node = view.mac
     ? keepFocus(button(`clean-bar clean-tile${on ? " clean-tile--on" : ""}${is?.hot ? " clean-tile--hot" : ""}`, "", () => {
+        if (on) return;
         // What you were asked about is not in sight any more.
         asking = null;
         tab = id;
-        if (!on && id === "memory") void api.cleanupLook(false).catch(() => { /* It shows what it had. */ });
+        if (id === "memory") void api.cleanupLook(false).catch(() => { /* It shows what it had. */ });
         redraw();
       }), `cleanup tab ${id}`)
     : el("div", "clean-bar");
@@ -349,7 +350,7 @@ function leftRow(one: CleanupView["left"][number], redraw: () => void): HTMLElem
   if (one.folder) text.title = one.folder;
   const sign = el("span", "clean-sign", "✻");
   sign.setAttribute("aria-hidden", "true");
-  const stop = keepFocus(button("btn-neutral clean-act", t(ending.get(one.pid) === "asked" ? "cleanup.stopping" : "cleanup.stop"), () => end(one.pid, api.cleanupStop, redraw)), `cleanup stop ${one.pid}`);
+  const stop = keepFocus(button("btn-neutral clean-act", t(ending.get(one.pid) === "asked" ? "cleanup.stopping" : "cleanup.stop"), () => end(one.pid, (pid) => api.cleanupStop(pid, one.name), redraw)), `cleanup stop ${one.pid}`);
   stop.setAttribute("aria-label", `${stop.textContent}: ${one.name}`);
   row.append(sign, text, el("span", "clean-size", memory(one.bytes)), stop);
   return row;
@@ -370,7 +371,7 @@ function appRow(one: CleanupView["apps"][number], most: number, redraw: () => vo
     row.append(el("span", "clean-stays", t(`cleanup.stays.${one.stays}`)));
     return row;
   }
-  const quit = keepFocus(button("btn-neutral clean-act", t(ending.get(one.pid) === "asked" ? "cleanup.quitting" : "cleanup.quit"), () => end(one.pid, api.cleanupQuit, redraw)), `cleanup quit ${one.pid}`);
+  const quit = keepFocus(button("btn-neutral clean-act", t(ending.get(one.pid) === "asked" ? "cleanup.quitting" : "cleanup.quit"), () => end(one.pid, (pid) => api.cleanupQuit(pid, one.name), redraw)), `cleanup quit ${one.pid}`);
   quit.setAttribute("aria-label", `${quit.textContent}: ${one.name}`);
   row.append(quit);
   return row;

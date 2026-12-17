@@ -2660,11 +2660,11 @@ async function start(): Promise<void> {
     if (!same) render();
   });
   await listen<CleanupView>(CLEANUP_EVENT, ({ payload }) => {
-    const before = JSON.stringify(cleanupWarned());
+    // Elsewhere, what it tells, and the sidebar's size once it is known.
+    const says = (): string => JSON.stringify([cleanupWarned(), payload.measuring ? "" : cleanupSays()]);
+    const before = says();
     setCleanup(payload);
-    const told = JSON.stringify(cleanupWarned()) !== before;
-    // Elsewhere, only the sidebar's size changes, once it is known.
-    if (told || (view !== null && (view === "cleanup" || !payload.measuring))) render();
+    if (view === "cleanup" || says() !== before) render();
   });
   void api.cleanupView().then((now) => {
     setCleanup(now);

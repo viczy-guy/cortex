@@ -106,7 +106,10 @@ impl Watch {
         } else if let Some(pressure) = seen.pressure {
             // "High", the Activity Monitor's yellow, is how a busy Mac spends its day.
             let short = pressure == Pressure::Critical;
-            let slept = now_ms.saturating_sub(self.looked) > GAP_MS;
+            // Or the clock went back.
+            let slept = now_ms
+                .checked_sub(self.looked)
+                .is_none_or(|gap| gap > GAP_MS);
             let since = self.short_since.filter(|_| !slept).unwrap_or(now_ms);
             self.looked = now_ms;
             self.short_since = short.then_some(since);
@@ -136,7 +139,8 @@ impl Watch {
             self.over.retain(|one, _| over.contains(one));
             self.put_away.retain(|one| over.contains(one));
             for one in &over {
-                self.over.entry(one.clone()).or_insert(now_ms);
+                let since = self.over.entry(one.clone()).or_insert(now_ms);
+                *since = now_ms.min(*since);
             }
             self.on.left = over
                 .into_iter()
@@ -232,6 +236,26 @@ mod tests {
         assert!(!watch.on().memory);
         watch.look(&FACTORY, press(Pressure::Critical), at(602));
         assert!(watch.on().memory);
+    }
+
+    #[test]
+    fn a_clock_set_back_delays_nothing() {
+        let on = Choices {
+            left: true,
+            ..FACTORY
+        };
+        let mut watch = Watch::default();
+        let over = [left(7, false)];
+        for minute in [600, 0, 1, 2, 60] {
+            watch.look(&on, press(Pressure::Critical), at(minute));
+            let seen = Seen {
+                left: Some(&over),
+                ..Seen::default()
+            };
+            watch.look(&on, seen, at(minute));
+            assert_eq!(watch.on().memory, (2..=60).contains(&minute));
+        }
+        assert_eq!(watch.on().left, [7]);
     }
 
     #[test]

@@ -235,14 +235,17 @@ fn an_app_s_memory_is_all_of_it_and_ferlo_and_the_finder_stay() {
         program(12, 1, HOUR, "x"),
         program(ME, 1, HOUR, "x"),
         program(13, 1, HOUR, "x"),
+        program(9, 1, HOUR, "x"),
     ];
     all[0].path = format!("{browser}/MacOS/Big Browser");
     all[1].path = format!("{browser}/Frameworks/Helper.app/Contents/MacOS/Helper");
-    // No app: a program with a bundle of its own, elsewhere.
-    all[2].path = "/opt/Python.app/Contents/MacOS/Python".into();
+    // Opened from where it was downloaded.
+    all[2].path = "/Users/me/Downloads/Tool.app/Contents/MacOS/Tool".into();
     all[3].path = "/Applications/Ferlo.app/Contents/MacOS/cortex-app".into();
     all[4].path = "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder".into();
-    let memory = HashMap::from([(10, 100), (11, 50), (12, 900), (ME, 90), (13, 9)]);
+    // A helper beside the app, started before it.
+    all[5].path = format!("{browser}/MacOS/Helper");
+    let memory = HashMap::from([(10, 100), (11, 50), (12, 95), (ME, 90), (13, 9)]);
     let apps = apps(&all, &memory, ME);
     let seen: Vec<_> = apps
         .iter()
@@ -251,9 +254,11 @@ fn an_app_s_memory_is_all_of_it_and_ferlo_and_the_finder_stay() {
     assert_eq!(
         seen,
         [
-            (10, "Big Browser", 150, None),
+            (9, "Big Browser", 150, None),
+            (12, "Tool", 95, None),
             (ME, "Ferlo", 90, Some(Stays::Ferlo)),
             (13, "Finder", 9, Some(Stays::Mac)),
         ]
     );
+    assert_eq!(apps[0].mains, [9, 10]);
 }

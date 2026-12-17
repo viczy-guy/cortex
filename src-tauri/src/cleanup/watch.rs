@@ -13,6 +13,10 @@ const EVERY: Duration = Duration::from_secs(60);
 const PROGRAMS_EVERY: u32 = 5;
 
 pub fn spawn(app: AppHandle) {
+    // Nothing to look at there yet.
+    if cfg!(windows) {
+        return;
+    }
     let started = std::thread::Builder::new()
         .name("cortex-cleanup".into())
         .spawn(move || {
@@ -30,6 +34,7 @@ pub fn spawn(app: AppHandle) {
 
 fn look(app: &AppHandle, programs: bool) {
     let choices = Choices::from(&prefs::load());
+    let one = super::one_look();
     let home = crate::hooks::home().ok().filter(|_| choices.disk);
     let disk = home.and_then(|home| super::disk_now(&home));
     #[cfg(target_os = "macos")]
@@ -50,6 +55,7 @@ fn look(app: &AppHandle, programs: bool) {
         left: None,
     };
     note(app, seen);
+    drop(one);
     let now = app.state::<CleanupState>().lock().watch.on().clone();
     // The memory's line says which app takes the most; and what is left, whose.
     if now.memory && !before.memory || programs && (choices.left || now.memory) {
@@ -61,11 +67,12 @@ fn look(app: &AppHandle, programs: bool) {
 
 /// What was seen now, by what you chose; the next `change` shows what came of it.
 pub(super) fn note(app: &AppHandle, seen: Seen) {
-    let choices = Choices::from(&prefs::load());
     let now = crate::state::now_ms();
     let told = {
         let state = app.state::<CleanupState>();
         let mut inner = state.lock();
+        // Read with it held: a switch turned off meanwhile is not turned back.
+        let choices = Choices::from(&prefs::load());
         let before = inner.watch.on().disk;
         inner.watch.look(&choices, seen, now);
         inner.watch.on().disk && !before
@@ -86,11 +93,10 @@ fn disk_told(now: u64) {
 #[tauri::command]
 pub fn cleanup_warned(app: AppHandle, about: About) {
     let now = crate::state::now_ms();
-    let state = app.state::<CleanupState>();
-    state.lock().watch.done(about, now);
     if about == About::Disk {
         disk_told(now);
     }
+    app.state::<CleanupState>().lock().watch.done(about, now);
     change(&app, |_| ());
 }
 

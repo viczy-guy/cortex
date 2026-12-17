@@ -987,7 +987,7 @@ memory at its limit, or the disk under what you call almost full.
   unused images (`docker image prune --all`, only of a Docker on this
   computer, the one that was measured) and emptying the Trash (macOS, through the Finder).
 - **Apps using memory** (macOS): every open one, the biggest first, by the
-  name the Mac shows, counted as the Activity Monitor does. **Quit** is the
+  name the Mac shows (with no icon in the Dock, only from an Applications folder), counted as the Activity Monitor does. **Quit** is the
   app's own: it may ask you to save. Ferlo and the Finder are listed without it.
   Safari's pages are programs of the Mac's, not in its sum.
   There is no "free memory" button: it does not help.
@@ -1017,11 +1017,12 @@ is over; a click opens Cleanup on that part, × puts it away.
 
 - **Memory at its limit** (macOS, on): the Mac itself says it is critical (the
   Activity Monitor's red; yellow is how a busy Mac spends its day) for 2
-  minutes without a break. At most once an hour.
+  minutes without a break. At most once an hour, while Ferlo stays open.
 - **Disk almost full** (on; not on Windows): under 20 GB free, or 10 or 50. At
   most once a day, Ferlo opened again or not.
 - **An agent left something running** (macOS, off): an hour after its
-  conversation ended, as Ferlo saw it. Put away, that one is not told again.
+  conversation ended, as Ferlo saw it. Put away, that one is not told again
+  until Ferlo is opened again.
 
 While one is on, Ferlo looks once a minute (at the programs, every five), and
 never while nobody is at the computer.
