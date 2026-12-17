@@ -1084,8 +1084,9 @@ own in it, and needs no account but for the whole playlist.
   Music in sight; the same list is looked at again after two minutes, and
   read again only if it changed. Asked to wait, it waits as long as told.
 - **Signed out:** by you, or when the site no longer takes the key (six
-  months, or the access taken back there): the key leaves the Keychain, and
-  Music says so. No list: a song on its own, a radio or an artist's page; a
+  months, the access taken back there, or your app deleted): the key leaves
+  the Keychain, and Music says so. A locked Keychain signs nobody out; one
+  that does not let go of the key keeps you signed in, and Settings says it. No list: a song on its own, a radio or an artist's page; a
   playlist made by Spotify, which tells its songs to nobody.
 - **What leaves the computer:** the cover's download, from Spotify's
   pictures server (`i.scdn.co`), up to 200 KB, kept in memory; and, signed

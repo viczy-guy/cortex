@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use cortex_core::music::site::{self, From, Keys, List, Problem};
+use cortex_core::music::site::{self, From, Keys, List, Page, Problem};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -47,6 +47,8 @@ pub struct SiteView {
 #[derive(Default)]
 pub struct SiteState {
     view: Mutex<SiteView>,
+    /// What changed is told in its order.
+    told: Mutex<()>,
     /// One thing at a time is asked of the site.
     reader: Mutex<Reader>,
     /// Another sign-in or a sign-out: what was on its way is dropped.
@@ -70,6 +72,7 @@ fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Changes what shows, unless what asked for it is of the past.
 fn show(app: &AppHandle, turn: u64, with: impl FnOnce(&mut SiteView)) -> bool {
     let state = app.state::<SiteState>();
+    let _told = locked(&state.told);
     let view = {
         let mut view = locked(&state.view);
         if state.turn.load(Ordering::Acquire) != turn {
@@ -163,7 +166,13 @@ impl Reader {
             }
         }
         let client = prefs::load().music_client.ok_or(Problem::Over)?;
-        let kept = spotify::kept().ok_or(Problem::Over)?;
+        let kept = spotify::kept().ok_or_else(|| {
+            if spotify::is_kept() {
+                Problem::Locked
+            } else {
+                Problem::Over
+            }
+        })?;
         let keys = keys(&site::again_form(&client, &kept))?;
         if let Some(next) = keys.kept.as_ref().filter(|next| **next != kept) {
             if !spotify::keep(next) {
@@ -201,73 +210,91 @@ impl Reader {
         }
     }
 
+    fn page(&mut self, from: &From, at: usize) -> Result<Page, Problem> {
+        match self.ask(&from.songs(at)) {
+            Ok(text) => site::page(&text).ok_or(Problem::Offline),
+            Err(problem) => {
+                if problem == Problem::Own {
+                    self.last = Some((from.uri(), Instant::now(), Some(problem)));
+                }
+                Err(problem)
+            }
+        }
+    }
+
     /// The list that plays, or `more` of the one that shows.
     fn read(&mut self, app: &AppHandle, turn: u64, more: bool) -> Result<(), Problem> {
-        let shown = locked(&app.state::<SiteState>().view).list.clone();
-        let (from, mut list, before) = match shown {
-            Some(list) if more => {
-                let from = From::read(&list.uri).ok_or(Problem::Single)?;
-                (from, list, None)
-            }
-            shown => {
-                let now = self.ask(NOW).map_err(|problem| match problem {
-                    Problem::Own => Problem::Offline,
-                    other => other,
-                })?;
-                // Nothing plays: what showed stays.
-                if now.trim().is_empty() {
-                    return Ok(());
-                }
-                let from = site::playing_from(&now).ok_or(Problem::Single)?;
-                let before = shown.filter(|list| list.uri == from.uri());
-                if let Some((uri, at, problem)) = &self.last {
-                    let there = problem.is_some() || before.is_some();
-                    if there && *uri == from.uri() && at.elapsed() < FRESH {
-                        return problem.map_or(Ok(()), Err);
-                    }
-                }
-                let name = match (&before, from.about()) {
-                    (Some(before), _) => before.name.clone(),
-                    (None, Some(path)) => match self.ask(&path) {
-                        Ok(text) => site::name(&text),
-                        Err(problem @ (Problem::Busy | Problem::Over)) => return Err(problem),
-                        Err(_) => None,
-                    },
-                    (None, None) => None,
-                };
-                let list = List::new(&from, name);
-                (from, list, before)
-            }
-        };
-        let until = match &before {
-            Some(before) => before.read.max(site::STEP),
-            None => list.read + site::STEP,
-        };
-        loop {
-            let page = match self.ask(&from.songs(list.read)) {
-                Ok(text) => site::page(&text).ok_or(Problem::Offline)?,
-                Err(problem) => {
-                    if problem == Problem::Own {
-                        self.last = Some((from.uri(), Instant::now(), Some(problem)));
-                    }
-                    return Err(problem);
-                }
+        let state = app.state::<SiteState>();
+        let shown = locked(&state.view).list.clone();
+        let (from, before, until) = if more {
+            let Some(list) = shown else {
+                return Ok(());
             };
-            let first = list.read == 0;
-            if first && before.as_ref().is_some_and(|list| list.begins(&page)) {
-                break;
+            let from = From::read(&list.uri).ok_or(Problem::Single)?;
+            let until = list.read + site::STEP;
+            (from, Some(list), until)
+        } else {
+            let now = self.ask(NOW).map_err(|problem| match problem {
+                Problem::Own => Problem::Offline,
+                other => other,
+            })?;
+            // Nothing plays: what showed stays.
+            if now.trim().is_empty() {
+                return Ok(());
             }
-            let goes_on = list.add(page) && list.read < until;
-            // Read again, it changes all at once: never shorter for a moment.
-            if before.is_none() || !goes_on {
+            let from = site::playing_from(&now).ok_or(Problem::Single)?;
+            let before = shown.filter(|list| list.uri == from.uri());
+            if let Some((uri, at, problem)) = &self.last {
+                let there = problem.is_some() || before.is_some();
+                if there && *uri == from.uri() && at.elapsed() < FRESH {
+                    return problem.map_or(Ok(()), Err);
+                }
+            }
+            let until = before.as_ref().map_or(0, |list| list.read);
+            (from, before, until.max(site::STEP))
+        };
+        let about = match from.about().map(|path| self.ask(&path)) {
+            Some(Ok(text)) => site::about(&text),
+            Some(Err(problem @ (Problem::Busy | Problem::Locked | Problem::Over))) => {
+                return Err(problem);
+            }
+            Some(Err(_)) | None => (None, None),
+        };
+        let mut list = List::new(&from, about);
+        let mut goes_on = true;
+        let mut same = before.as_ref().is_some_and(|old| old.is_still(&list));
+        if !same {
+            let page = self.page(&from, 0)?;
+            same = before.as_ref().is_some_and(|old| old.begins(&page)) && list.version.is_none();
+            if !same {
+                goes_on = list.add(page);
+            }
+        }
+        // One that changed is shown all at once: never shorter for a moment.
+        let mut at_once = false;
+        if let Some(old) = before {
+            if same {
+                list = old;
+                goes_on = more && list.read < list.total;
+            }
+            at_once = !same;
+        }
+        loop {
+            let ends = !goes_on || list.read >= until;
+            if ends || !at_once {
                 let list = Some(list.clone());
                 if !show(app, turn, |view| view.list = list) {
                     return Ok(());
                 }
             }
-            if !goes_on {
+            if ends {
                 break;
             }
+            // Signed out meanwhile: no more is asked.
+            if state.turn.load(Ordering::Acquire) != turn {
+                return Ok(());
+            }
+            goes_on = list.add(self.page(&from, list.read)?);
         }
         self.last = Some((from.uri(), Instant::now(), None));
         Ok(())
@@ -294,16 +321,20 @@ fn read(app: &AppHandle, more: bool) {
             view.list = None;
         }
     });
+    // No good any more: one the Keychain holds on to opens nothing.
     if over && current {
-        forget(&mut reader);
+        let _ = forget(&mut reader);
     }
 }
 
-fn forget(reader: &mut Reader) {
+fn forget(reader: &mut Reader) -> Result<(), String> {
     *reader = Reader::default();
-    spotify::forget();
-    // Not kept: without its key, the next reading finds it out.
-    let _ = prefs::update(|prefs| prefs.music_signed = None);
+    if !spotify::forget() {
+        return Err(
+            "The Mac’s Keychain did not let go of the key: you are still signed in.".into(),
+        );
+    }
+    prefs::update(|prefs| prefs.music_signed = None).map(|_| ())
 }
 
 /// What the browser brought back, answered with a page that says where to go.
@@ -313,7 +344,12 @@ fn heard(mut from: TcpStream, mark: &str) -> Option<Result<String, ()>> {
     from.set_write_timeout(Some(Duration::from_secs(2))).ok()?;
     let mut text = Vec::new();
     let mut some = [0; 1024];
-    while text.len() < 8192 && !text.windows(4).any(|end| end == b"\r\n\r\n") {
+    // Another program's, sent little by little, does not keep the browser's waiting.
+    let until = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < until
+        && text.len() < 8192
+        && !text.windows(4).any(|end| end == b"\r\n\r\n")
+    {
         match from.read(&mut some) {
             Ok(0) | Err(_) => break,
             Ok(n) => text.extend_from_slice(&some[..n]),
@@ -423,23 +459,37 @@ fn let_in(app: &AppHandle, turn: u64, client: &str) -> Result<bool, String> {
         prefs.music_signed = Some(true);
     });
     if let Err(err) = saved {
-        spotify::forget();
+        let _ = spotify::forget();
         return Err(err);
     }
     reader.may(&keys);
     Ok(true)
 }
 
-fn leave(app: &AppHandle) {
+fn leave(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<SiteState>();
     let turn = state.turn.fetch_add(1, Ordering::AcqRel) + 1;
-    show(app, turn, |view| {
+    let off = |view: &mut SiteView| {
         *view = SiteView {
             client: view.client.take(),
             ..SiteView::default()
         };
+    };
+    let entering = locked(&state.view).link == Link::Entering;
+    if entering {
+        show(app, turn, off);
+    }
+    let mut reader = locked(&state.reader);
+    // Signing in again by now: the key there is of that one.
+    if state.turn.load(Ordering::Acquire) != turn {
+        return Ok(());
+    }
+    let forgot = forget(&mut reader);
+    show(app, turn, |view| match forgot {
+        Ok(()) => off(view),
+        Err(_) => view.loading = false,
     });
-    forget(&mut locked(&state.reader));
+    forgot
 }
 
 /// The address of the list that shows.
@@ -474,7 +524,7 @@ pub async fn music_enter(app: AppHandle, client: String) -> Result<(), String> {
 /// Signs out, or gives up on signing in: the key is taken out of the Keychain.
 #[tauri::command]
 pub async fn music_leave(app: AppHandle) -> Result<(), String> {
-    beside(move || leave(&app)).await
+    beside(move || leave(&app)).await?
 }
 
 /// Reads the list that plays, or `more` of it.

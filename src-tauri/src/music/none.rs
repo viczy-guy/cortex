@@ -37,4 +37,9 @@ pub fn keep(_: &str) -> bool {
 pub fn kept() -> Option<String> {
     None
 }
-pub fn forget() {}
+pub fn is_kept() -> bool {
+    false
+}
+pub fn forget() -> bool {
+    true
+}

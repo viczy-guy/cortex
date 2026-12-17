@@ -239,8 +239,14 @@ pub fn kept() -> Option<String> {
     Some(text.trim().to_owned()).filter(|key| is_key(key))
 }
 
-pub fn forget() {
-    security(&["delete-generic-password", "-s", KEPT, "-a", WHOSE], None);
+/// Whether it is there, even in a locked Keychain, which hands over nothing.
+pub fn is_kept() -> bool {
+    security(&["find-generic-password", "-s", KEPT, "-a", WHOSE], None).is_some()
+}
+
+/// `false`: it is still there.
+pub fn forget() -> bool {
+    security(&["delete-generic-password", "-s", KEPT, "-a", WHOSE], None).is_some() || !is_kept()
 }
 
 #[cfg(test)]

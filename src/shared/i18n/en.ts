@@ -1114,6 +1114,7 @@ export const en = {
   "music.site.refused": "Spotify did not let Ferlo read the list. Is the account Premium, and the one your app belongs to?",
   "music.site.busy": "Spotify asked Ferlo to wait a little. It reads the list again at the next song.",
   "music.site.offline": "Spotify’s site did not answer. Ferlo tries again at the next song.",
+  "music.site.locked": "This Mac’s Keychain did not hand over the key. Ferlo asks again at the next song.",
   "music.site.playlist": "Playlist",
   "music.site.album": "Album",
   "music.site.liked": "Songs you liked",

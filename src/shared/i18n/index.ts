@@ -101,6 +101,7 @@ const FROM_RUST: Record<string, string> = {
   "You did not let Ferlo in on Spotify’s page.": "Você não autorizou o Ferlo na página do Spotify.",
   "Spotify’s page did not answer in five minutes. Try again.": "A página do Spotify não respondeu em cinco minutos. Tente de novo.",
   "Spotify’s site did not finish the sign-in. Try again.": "O site do Spotify não terminou a entrada. Tente de novo.",
+  "The Mac’s Keychain did not let go of the key: you are still signed in.": "As Chaves do Mac não soltaram a chave: você continua conectado.",
   "The Mac’s Keychain did not keep the key: you are not signed in.": "As Chaves do Mac não guardaram a chave: você não está conectado.",
   "Not a color.": "Isso não é uma cor.",
   "Unknown color.": "Cor desconhecida.",

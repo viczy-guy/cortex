@@ -34,7 +34,11 @@ export function setMusic(now: MusicView, seen = false): void {
   window.clearTimeout(asking);
   asking = window.setTimeout(() => readList(false), TOLD_MS);
 }
-export const setMusicSite = (now: MusicSite): void => void (site = now);
+/** The same list told again is the one already drawn. */
+export function setMusicSite(now: MusicSite): void {
+  const same = now.list && site.list && JSON.stringify(now.list) === JSON.stringify(site.list);
+  site = same ? { ...now, list: site.list } : now;
+}
 function readList(more: boolean): void {
   if (site.link === "on" && view.running) void api.musicList(more).catch(() => { /* It shows what it had. */ });
 }
@@ -277,7 +281,7 @@ function whole(connect: () => void): HTMLElement[] {
 }
 
 /** Its songs, built once for each list: hundreds of them, and the island draws itself often. */
-let built: { list: MusicList; node: HTMLElement; rows: HTMLElement[] } | null = null;
+let built: { list: MusicList; node: HTMLElement; rows: HTMLButtonElement[] } | null = null;
 /** Where it was, and the song the keys were on, as it was taken out to be drawn again. */
 let scrolled = 0;
 let hadKeys: HTMLElement | null = null;
@@ -285,6 +289,7 @@ let hadKeys: HTMLElement | null = null;
 let inSight = "";
 
 function songs(list: MusicList): HTMLElement {
+  const keysAt = built?.list.uri === list.uri ? built.rows.findIndex((row) => row === document.activeElement) : -1;
   if (built?.list !== list) {
     const node = el("div", "music-list music-songs");
     const rows = list.songs.map((track, i) => {
@@ -310,13 +315,14 @@ function songs(list: MusicList): HTMLElement {
   }
   const { node, rows } = built;
   if (node.isConnected) scrolled = node.scrollTop;
-  const active = document.activeElement;
-  hadKeys = active instanceof HTMLElement && node.contains(active) ? active : null;
+  hadKeys = rows[keysAt] ?? null;
   const on = songOn(list);
+  // A file of yours cannot take the keys: then, the first that can.
+  const stop = rows[on] && !rows[on].disabled ? on : rows.findIndex((row) => !row.disabled);
   for (const [i, row] of rows.entries()) {
     if (i === on) row.setAttribute("aria-current", "true");
     else row.removeAttribute("aria-current");
-    row.tabIndex = i === Math.max(on, 0) ? 0 : -1;
+    row.tabIndex = i === stop ? 0 : -1;
   }
   return node;
 }

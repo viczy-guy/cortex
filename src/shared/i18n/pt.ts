@@ -1106,6 +1106,7 @@ export const pt: Messages = {
   "music.site.refused": "O Spotify não deixou o Ferlo ler a lista. A conta é Premium e é a dona do app?",
   "music.site.busy": "O Spotify pediu para o Ferlo esperar um pouco. A lista é lida de novo na próxima música.",
   "music.site.offline": "O site do Spotify não respondeu. O Ferlo tenta de novo na próxima música.",
+  "music.site.locked": "As Chaves deste Mac não entregaram a chave. O Ferlo pede de novo na próxima música.",
   "music.site.playlist": "Playlist",
   "music.site.album": "Álbum",
   "music.site.liked": "Músicas curtidas",

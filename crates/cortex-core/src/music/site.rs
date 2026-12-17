@@ -132,10 +132,11 @@ pub fn keys(text: &str) -> Option<Keys> {
     })
 }
 
-/// The site no longer takes what Ferlo kept: six months went by, or you took it back.
+/// The site no longer takes what Ferlo kept: six months went by, you took it
+/// back, or your app there is gone.
 pub fn is_over(text: &str) -> bool {
     let v: Value = serde_json::from_str(text).unwrap_or_default();
-    v["error"] == "invalid_grant"
+    v["error"] == "invalid_grant" || v["error"] == "invalid_client"
 }
 
 /// What `curl` wrote: what came, then its status and how many seconds to wait.
@@ -200,7 +201,7 @@ impl From {
     /// Where its name is; the ones you liked have none.
     pub fn about(&self) -> Option<String> {
         match self {
-            Self::Playlist(id) => Some(format!("/playlists/{id}?fields=name")),
+            Self::Playlist(id) => Some(format!("/playlists/{id}?fields=name,snapshot_id")),
             Self::Album(id) => Some(format!("/albums/{id}")),
             Self::Liked(_) => None,
         }
@@ -225,10 +226,13 @@ pub fn playing_from(text: &str) -> Option<From> {
     From::read(v["context"]["uri"].as_str()?)
 }
 
-pub fn name(text: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    let name = v["name"].as_str()?;
-    Some(super::cut(name)).filter(|name| !name.is_empty())
+/// A list's name, and what changes when it does: an album's never does.
+pub fn about(text: &str) -> (Option<String>, Option<String>) {
+    let v: Value = serde_json::from_str(text).unwrap_or_default();
+    let word = |key: &str| Some(super::cut(v[key].as_str()?)).filter(|word| !word.is_empty());
+    let name = word("name");
+    let version = word("snapshot_id").or_else(|| name.clone());
+    (name, version)
 }
 
 /// Some songs of a list, and how many it has.
@@ -286,6 +290,9 @@ pub struct List {
     pub uri: String,
     pub kind: Kind,
     pub name: Option<String>,
+    /// The one of these that was read, for the lists that tell it.
+    #[serde(skip)]
+    pub version: Option<String>,
     pub total: usize,
     /// Read so far, those with nothing to show too.
     pub read: usize,
@@ -293,18 +300,25 @@ pub struct List {
 }
 
 impl List {
-    pub fn new(from: &From, name: Option<String>) -> Self {
+    pub fn new(from: &From, (name, version): (Option<String>, Option<String>)) -> Self {
         Self {
             uri: from.uri(),
             kind: from.kind(),
             name,
+            version,
             total: 0,
             read: 0,
             songs: Vec::new(),
         }
     }
 
-    /// Its first songs and how many it has are still these: it did not change.
+    /// The same list, of the same version: what was read of it still holds.
+    pub fn is_still(&self, now: &Self) -> bool {
+        self.version.is_some() && self.version == now.version && self.uri == now.uri
+    }
+
+    /// For one that tells no version: its first songs and how many it has are
+    /// still these. What you like goes in at the start.
     pub fn begins(&self, page: &Page) -> bool {
         self.total == page.total && self.songs.starts_with(&page.songs)
     }
@@ -331,6 +345,8 @@ pub enum Problem {
     /// Asked too much: later.
     Busy,
     Offline,
+    /// The Mac did not hand over what Ferlo kept: its Keychain is locked.
+    Locked,
     /// What Ferlo kept is no longer good: sign in again.
     Over,
 }
@@ -420,7 +436,8 @@ mod tests {
         assert!(is_over(
             r#"{"error":"invalid_grant","error_description":"x"}"#
         ));
-        assert!(!is_over(r#"{"error":"invalid_client"}"#));
+        assert!(is_over(r#"{"error":"invalid_client"}"#));
+        assert!(!is_over(r#"{"error":"server_error"}"#));
     }
 
     #[test]
@@ -499,9 +516,21 @@ mod tests {
         assert_eq!(page.came, 2);
         assert_eq!(page.songs.len(), 1);
         assert_eq!(page.songs[0].id, "");
-        let mut list = List::new(&From::Album(ID.into()), None);
+        let mut list = List::new(&From::Album(ID.into()), (None, None));
         assert!(!list.add(page));
         assert_eq!((list.read, list.total, list.songs.len()), (2, 2, 1));
+    }
+
+    #[test]
+    fn a_list_is_still_the_same_while_its_version_is() {
+        let list = |text: &str| List::new(&From::Playlist(ID.into()), about(text));
+        let old = list(r#"{"name":"Focus","snapshot_id":"AAA="}"#);
+        assert_eq!(old.name.as_deref(), Some("Focus"));
+        assert!(old.is_still(&list(r#"{"name":"Focus","snapshot_id":"AAA="}"#)));
+        assert!(!old.is_still(&list(r#"{"name":"Focus","snapshot_id":"AAB="}"#)));
+        let untold = list("{}");
+        assert!(!untold.is_still(&untold));
+        assert_eq!(about(r#"{"name":"Night"}"#).1.as_deref(), Some("Night"));
     }
 
     #[test]
@@ -514,7 +543,7 @@ mod tests {
             came: names.len(),
             total,
         };
-        let mut list = List::new(&From::Playlist(ID.into()), None);
+        let mut list = List::new(&From::Playlist(ID.into()), (None, None));
         list.add(page(&["a", "b", "c"], 3));
         assert!(list.begins(&page(&["a", "b"], 3)));
         assert!(!list.begins(&page(&["a", "b"], 4)));
@@ -528,7 +557,7 @@ mod tests {
             came,
             total,
         };
-        let mut list = List::new(&From::Playlist(ID.into()), None);
+        let mut list = List::new(&From::Playlist(ID.into()), (None, None));
         assert!(list.add(page(100, 150)));
         assert!(!list.add(page(50, 150)));
         // It says there is more, and brings none.

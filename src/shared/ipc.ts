@@ -791,7 +791,7 @@ export interface MusicSite {
   link: "off" | "entering" | "on";
   list: MusicList | null;
   loading: boolean;
-  problem: "single" | "own" | "refused" | "busy" | "offline" | "over" | null;
+  problem: "single" | "own" | "refused" | "busy" | "offline" | "locked" | "over" | null;
 }
 /** The folders you chose for Cleanup (#311), each from your home ("~/code"). */
 export interface CleanupFolders {

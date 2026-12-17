@@ -96,7 +96,7 @@ function siteSection(): { root: HTMLElement; draw: () => void } {
       setText(now.title, t(link === "on" ? "music.site.on" : "music.site.entering"));
       setText(now.desc, t(link === "on" ? "music.site.onNote" : "music.site.enteringNote"));
       leave.textContent = t(link === "on" ? "music.site.leave" : "music.site.giveUp");
-      if (input.value === "" && S.music?.client) input.value = S.music.client;
+      if (input.value === "" && document.activeElement !== input && S.music?.client) input.value = S.music.client;
       enter.disabled = input.value.trim() === "";
     },
   };
