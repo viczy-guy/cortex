@@ -1081,8 +1081,8 @@ own in it, and needs no account but for the whole playlist.
   list: you sign in once (Settings → Music), in three steps, with an app of
   your own there. Before that, Music has one line that leads to it.
 - **A click stays on the island:** Spotify comes to the front with every song
-  it is asked for by name (its own bug). For three seconds after such a click
-  Ferlo sends it back, hidden or behind, with the app you were in in front;
+  it is asked for by name (its own bug). When it comes, up to three seconds
+  after such a click, Ferlo sends it back, hidden or behind, with the app you were in in front;
   with Spotify itself in front, nothing changes. Only **Open Spotify ↗** and
   **See in Spotify ↗** show it.
 - **When it asks the site:** when Music opens, and when the song changes with

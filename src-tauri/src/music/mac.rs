@@ -62,29 +62,37 @@ define_class!(
 
         #[unsafe(method(front:))]
         fn front(&self, notice: &NSNotification) {
-            if let Some(app) = of_spotify(notice) {
-                send_back(&app);
+            match of_spotify(notice) {
+                Some(app) => send_back(&app),
+                None => now_in(notice),
             }
         }
     }
 );
 
-/// The app a notice is about, when it is Spotify.
-fn of_spotify(notice: &NSNotification) -> Option<Retained<NSRunningApplication>> {
+fn app_of(notice: &NSNotification) -> Option<Retained<NSRunningApplication>> {
     // SAFETY: a constant of AppKit's.
     let app = value(notice, unsafe { NSWorkspaceApplicationKey })?;
-    let app = app.downcast::<NSRunningApplication>().ok()?;
+    app.downcast::<NSRunningApplication>().ok()
+}
+
+/// The app a notice is about, when it is Spotify.
+fn of_spotify(notice: &NSNotification) -> Option<Retained<NSRunningApplication>> {
+    let app = app_of(notice)?;
     let id = app.bundleIdentifier()?;
     (id.to_string() == app_id()).then_some(app)
 }
 
 /// How things were before a song was asked for: Spotify comes to the front
 /// with each one, with no way to ask it not to.
+#[derive(Clone, Copy)]
 struct Before {
     hidden: bool,
     /// The app you were in.
     front: i32,
     until: Instant,
+    /// It came, and was sent back.
+    came: bool,
 }
 
 static BEFORE: Mutex<Option<Before>> = Mutex::new(None);
@@ -103,21 +111,41 @@ pub fn hold(long: Duration) {
             hidden: it.isHidden(),
             front: front.processIdentifier(),
             until: Instant::now() + long,
+            came: false,
         })
     });
     *before() = now;
 }
 
-/// What is held goes on for `long` from now.
-pub fn hold_only(long: Duration) {
-    if let Some(before) = before().as_mut() {
-        before.until = Instant::now() + long;
+/// What is held goes on for `long` from now; with none, it is let go.
+pub fn hold_only(long: Option<Duration>) {
+    let mut before = before();
+    match (before.as_mut(), long) {
+        (Some(held), Some(long)) if !held.came => held.until = Instant::now() + long,
+        (Some(_), Some(_)) => {}
+        _ => *before = None,
+    }
+}
+
+/// You went to another app meanwhile: that is the one to go back to.
+fn now_in(notice: &NSNotification) {
+    let app = app_of(notice).filter(|app| app.isActive());
+    if let (Some(app), Some(before)) = (app, before().as_mut()) {
+        before.front = app.processIdentifier();
     }
 }
 
 fn send_back(app: &NSRunningApplication) {
-    let before = before();
-    let Some(before) = before.as_ref().filter(|b| Instant::now() < b.until) else {
+    let now = Instant::now();
+    let held = before().as_mut().filter(|b| now < b.until).map(|before| {
+        // It comes once; a moment later, it is you who opens it.
+        if !before.came {
+            before.came = true;
+            before.until = before.until.min(now + Duration::from_secs(1));
+        }
+        *before
+    });
+    let Some(before) = held else {
         return;
     };
     if before.hidden {

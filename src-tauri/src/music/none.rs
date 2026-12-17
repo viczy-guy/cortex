@@ -23,7 +23,7 @@ pub fn open(_: bool) -> bool {
 }
 pub fn show(_: &str) {}
 pub fn hold(_: Duration) {}
-pub fn hold_only(_: Duration) {}
+pub fn hold_only(_: Option<Duration>) {}
 pub fn quit() -> bool {
     false
 }

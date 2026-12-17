@@ -270,7 +270,7 @@ impl Deck {
         }
         let said = self.ask(Some(ask));
         if song {
-            spotify::hold_only(HELD_FOR);
+            spotify::hold_only(matches!(said, Said::Answer(_)).then_some(HELD_FOR));
         }
         if matches!(ask, Ask::Repeat { .. }) && !matches!(said, Said::Answer(_)) {
             self.player.settled(Due::Again, false);
