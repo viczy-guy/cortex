@@ -21,6 +21,20 @@ pub fn tell(_: &str, _: Duration) -> Option<String> {
 pub fn open(_: bool) -> bool {
     false
 }
+pub fn show(_: &str) {}
 pub fn quit() -> bool {
     false
 }
+pub fn random() -> Option<[u8; 32]> {
+    None
+}
+pub fn sha256(_: &[u8]) -> Option<[u8; 32]> {
+    None
+}
+pub fn keep(_: &str) -> bool {
+    false
+}
+pub fn kept() -> Option<String> {
+    None
+}
+pub fn forget() {}

@@ -1,11 +1,12 @@
 //! Spotify on a Mac: what it tells by itself, through the system's own
 //! notices between apps, and what is asked of it, through `osascript`.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use cortex_core::music::{Playing, Track, APP};
+use cortex_core::music::{site::is_key, Playing, Track, APP};
 use tauri_nspanel::objc2::rc::{autoreleasepool, Retained};
 use tauri_nspanel::objc2::runtime::{AnyObject, NSObject};
 use tauri_nspanel::objc2::{define_class, msg_send, sel, AnyThread, DefinedClass};
@@ -163,7 +164,95 @@ pub fn open(window: bool) -> bool {
     crate::cleanup::output(Path::new("/usr/bin/open"), args, WAIT).is_some_and(|(ok, _)| ok)
 }
 
+/// One of its own addresses, in its window.
+pub fn show(uri: &str) {
+    crate::cleanup::output(Path::new("/usr/bin/open"), &["-b", app_id(), uri], WAIT);
+}
+
 /// As its own menu does.
 pub fn quit() -> bool {
     autoreleasepool(|_| open_one().is_some_and(|app| app.terminate()))
+}
+
+pub fn random() -> Option<[u8; 32]> {
+    let mut bytes = [0; 32];
+    let from = std::fs::File::open("/dev/urandom");
+    from.ok()?.read_exact(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+// Part of every Mac's own library.
+extern "C" {
+    fn CC_SHA256(data: *const u8, len: u32, out: *mut u8) -> *mut u8;
+}
+
+pub fn sha256(data: &[u8]) -> Option<[u8; 32]> {
+    let len = u32::try_from(data.len()).ok()?;
+    let mut out = [0; 32];
+    // SAFETY: it reads `len` bytes of `data` and writes the 32 of `out`.
+    unsafe { CC_SHA256(data.as_ptr(), len, out.as_mut_ptr()) };
+    Some(out)
+}
+
+/// The key's place in the Keychain; a build under development has its own.
+const KEPT: &str = if cfg!(debug_assertions) {
+    "com.ferlo.spotify.dev"
+} else {
+    "com.ferlo.spotify"
+};
+const WHOSE: &str = "ferlo";
+
+/// Dev aid: a Keychain of its own, and not the login's.
+fn keychain() -> Option<String> {
+    cfg!(debug_assertions).then(|| std::env::var("CORTEX_DEV_MUSIC_KEYS").ok())?
+}
+
+/// The system's own program for the Keychain, as `gh` asks it. It may wait
+/// for you: a locked Keychain asks for your password.
+fn security(args: &[&str], input: Option<&str>) -> Option<String> {
+    let keychain = keychain().filter(|_| input.is_none());
+    let mut args = args.to_vec();
+    args.extend(keychain.as_deref());
+    let program = Path::new("/usr/bin/security");
+    let input = input.map(str::as_bytes);
+    let (ok, text) = crate::cleanup::output_of(program, &args, input, Duration::from_secs(60))?;
+    ok.then_some(text)
+}
+
+pub fn keep(key: &str) -> bool {
+    if !is_key(key) {
+        return false;
+    }
+    let keychain = keychain().map_or(String::new(), |path| format!(" \"{path}\""));
+    // By its input: other programs can see what is in a command.
+    let line = format!("add-generic-password -U -s {KEPT} -a {WHOSE} -l \"Ferlo (Spotify)\" -w \"{key}\"{keychain}\n");
+    security(&["-i"], Some(&line));
+    // It ends well even when it could not.
+    kept().as_deref() == Some(key)
+}
+
+pub fn kept() -> Option<String> {
+    let text = security(
+        &["find-generic-password", "-s", KEPT, "-a", WHOSE, "-w"],
+        None,
+    )?;
+    Some(text.trim().to_owned()).filter(|key| is_key(key))
+}
+
+pub fn forget() {
+    security(&["delete-generic-password", "-s", KEPT, "-a", WHOSE], None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_challenge_is_the_one_the_standard_gives_as_example() {
+        let hash = sha256(b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").unwrap();
+        assert_eq!(
+            cortex_core::music::site::letters(&hash),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
 }

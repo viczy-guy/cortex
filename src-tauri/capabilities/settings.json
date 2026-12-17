@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings-capability",
-  "description": "Settings: hooks, Always rules, GitHub, Cleanup's warnings and the folders it may look into, suggestions (with a failed update written in, #265) and quit. It cannot answer approval or question cards. What leaves the user less protected (removing the hooks, quitting, a folder Cleanup never entered) is asked by the system, in a window no page can answer (`src/question.rs`, #311).",
+  "description": "Settings: hooks, Always rules, GitHub, Cleanup's warnings and the folders it may look into, suggestions (with a failed update written in, #265), signing in to Spotify's site in the browser and out of it (`music_enter`, `music_leave`: the key never reaches a page, #315) and quit. It cannot answer approval or question cards. What leaves the user less protected (removing the hooks, quitting, a folder Cleanup never entered) is asked by the system, in a window no page can answer (`src/question.rs`, #311).",
   "windows": ["settings"],
   "permissions": [
     "allow-requests-view",
@@ -70,6 +70,10 @@
     "allow-cleanup-warn-under",
     "allow-music-view",
     "allow-music-set",
+    "allow-music-app",
+    "allow-music-site",
+    "allow-music-enter",
+    "allow-music-leave",
     "allow-cleanup-folders",
     "allow-cleanup-folder-pick",
     "allow-cleanup-folder-drop",

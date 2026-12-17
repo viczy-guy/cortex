@@ -20,7 +20,7 @@ use cortex_core::transcripts::Agent;
 use disk::Outcome;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Mutex, MutexGuard};
@@ -630,6 +630,16 @@ pub async fn cleanup_downloads(app: AppHandle) -> Result<(), String> {
 /// What a program printed and whether it ended well; none when it did not
 /// start, or took longer than `wait`.
 pub(crate) fn output(program: &Path, args: &[&str], wait: Duration) -> Option<(bool, String)> {
+    output_of(program, args, None, wait)
+}
+
+/// The same, told `input`: a few lines, which any program takes at once.
+pub(crate) fn output_of(
+    program: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    wait: Duration,
+) -> Option<(bool, String)> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -643,11 +653,19 @@ pub(crate) fn output(program: &Path, args: &[&str], wait: Duration) -> Option<(b
                 "C"
             },
         )
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     crate::github::no_console(&mut command);
     let mut child = command.spawn().ok()?;
+    if let (Some(input), Some(mut to)) = (input, child.stdin.take()) {
+        // One that ended without reading it says so by how it ended.
+        let _ = to.write_all(input);
+    }
     let pipe = child.stdout.take()?;
     let (said, heard) = mpsc::sync_channel(1);
     std::thread::spawn(move || {

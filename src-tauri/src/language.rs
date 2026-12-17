@@ -55,6 +55,19 @@ pub fn review_mark(lang: &str) -> &'static str {
     }
 }
 
+/// What the browser shows once you answered on Spotify's page (#315).
+pub fn back_to_ferlo(lang: &str) -> String {
+    let (title, text) = if lang == "pt" {
+        (
+            "Pronto por aqui",
+            "Volte para o Ferlo. Pode fechar esta aba.",
+        )
+    } else {
+        ("Done here", "Go back to Ferlo. You may close this tab.")
+    };
+    format!("<!doctype html><html lang=\"{lang}\"><meta charset=\"utf-8\"><title>Ferlo</title><body style=\"margin:18vh auto;max-width:26em;padding:0 1em;font:17px/1.5 system-ui;text-align:center\"><h1>{title}</h1><p>{text}</p>")
+}
+
 pub struct Words {
     pub title: &'static str,
     pub text: String,

@@ -217,6 +217,7 @@ pub fn run() {
         .manage(explain::ExplainState::default())
         .manage(jira::JiraState::default())
         .manage(music::MusicState::default())
+        .manage(music::site::SiteState::default())
         .manage(cleanup::CleanupState::default())
         .manage(analysis::AnalysisState::load())
         .manage(terminal::TerminalState::default())
@@ -359,6 +360,10 @@ pub fn run() {
             music::music_do,
             music::music_app,
             music::music_set,
+            music::site::music_site,
+            music::site::music_enter,
+            music::site::music_leave,
+            music::site::music_list,
             analysis::analysis_view,
             analysis::analysis_again,
             analysis::analysis_turn,

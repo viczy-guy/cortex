@@ -4,7 +4,7 @@
  * date and calls `changed()`. And how a part changes a setting (`apply`).
  */
 
-import type { AlwaysRule, AutostartStatus, GithubStatus, HooksStatus, IslandPrefs, RequestsView, SettingsPage, UpdateStatus } from "../shared/ipc";
+import type { AlwaysRule, AutostartStatus, GithubStatus, HooksStatus, IslandPrefs, MusicSite, RequestsView, SettingsPage, UpdateStatus } from "../shared/ipc";
 import { fromRust } from "../shared/i18n";
 import { saved, setText } from "../shared/ui/kit";
 
@@ -24,6 +24,7 @@ export const S = {
   startupError: null as string | null,
   version: null as string | null,
   requests: null as RequestsView | null,
+  music: null as MusicSite | null,
 };
 
 let watchers: (() => void)[] = [];

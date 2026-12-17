@@ -768,8 +768,31 @@ export type MusicAsk =
   | { do: "volume"; level: number }
   | { do: "repeat"; mode: MusicRepeat }
   | { do: "shuffle"; on: boolean }
-  | { do: "track"; id: string };
+  /** One that played; or one of `list`, which goes on from it. */
+  | { do: "track"; id: string; list?: string };
 export type MusicChoice = "shown" | "bars" | "window" | "closes";
+
+export const MUSIC_SITE_EVENT = "cortex://music-site";
+/** Where Spotify's site sends you back to: what you register with your app there. `back` in cortex-core's music/site.rs. */
+export const MUSIC_BACK = "http://127.0.0.1:8888/callback";
+/** As `List` in cortex-core's music/site.rs. A song with no `id` is a file of yours: nobody else can ask for it. */
+export interface MusicList {
+  uri: string;
+  kind: "playlist" | "album" | "liked";
+  name: string | null;
+  total: number;
+  read: number;
+  songs: MusicTrack[];
+}
+/** As `SiteView` in src-tauri's music/site.rs (#315). */
+export interface MusicSite {
+  /** Your app there; not a secret. */
+  client: string | null;
+  link: "off" | "entering" | "on";
+  list: MusicList | null;
+  loading: boolean;
+  problem: "single" | "own" | "refused" | "busy" | "offline" | "over" | null;
+}
 /** The folders you chose for Cleanup (#311), each from your home ("~/code"). */
 export interface CleanupFolders {
   look: string[];
@@ -913,8 +936,14 @@ export const api = {
   musicLook: () => invoke<void>("music_look"),
   musicDo: (ask: MusicAsk) => invoke<void>("music_do", { ask }),
   /** "allow": the Mac asks you, or its settings open when you said no before. */
-  musicApp: (what: "open" | "quit" | "allow") => invoke<void>("music_app", { what }),
+  musicApp: (what: "open" | "quit" | "allow" | "list" | "site") => invoke<void>("music_app", { what }),
   musicSet: (what: MusicChoice, on: boolean) => invoke<void>("music_set", { what, on }),
+  musicSite: () => invoke<MusicSite>("music_site"),
+  /** Your browser opens on Spotify's page; it ends once you answered there, or gave up. */
+  musicEnter: (client: string) => invoke<void>("music_enter", { client }),
+  musicLeave: () => invoke<void>("music_leave"),
+  /** The list that plays, read again if it changed; or `more` of it. */
+  musicList: (more: boolean) => invoke<void>("music_list", { more }),
   jiraView: () => invoke<JiraItem[]>("jira_view"),
   /** `today`: where you are, as YYYY-MM-DD. `insteadOf`: the question you rewrote. */
   jiraAsk: (text: string, model: string, today: string, insteadOf: number | null) => invoke<void>("jira_ask", { text, model, today, insteadOf }),

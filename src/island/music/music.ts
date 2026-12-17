@@ -6,7 +6,7 @@
 
 import { button, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
-import { api, type IslandPrefs, type MusicAsk, type MusicChoice, type MusicTrack, type MusicView, REPEATS } from "../../shared/ipc";
+import { api, type IslandPrefs, type MusicAsk, type MusicChoice, type MusicList, type MusicSite, type MusicTrack, type MusicView, REPEATS } from "../../shared/ipc";
 import { segmented, switchRow } from "../../shared/ui/kit";
 import { memory } from "../cleanup/cleanup";
 import { keepFocus } from "../history/history";
@@ -15,13 +15,29 @@ import { sectionIcon } from "../side/side";
 type Choices = Pick<IslandPrefs, "music" | "music_bars" | "music_window" | "music_closes">;
 let choices: Choices = { music: true, music_bars: true, music_window: false, music_closes: false };
 let view: MusicView = { installed: false, running: false, access: "ask", silent: false, opening: false, now: { playing: false, track: null, position: 0, at: 0 }, volume: null, shuffle: null, repeat: "off", cover: null, played: [], bytes: null };
+/** The whole list that plays, from Spotify's site, once you signed in there (#315). */
+let site: MusicSite = { client: null, link: "off", list: null, loading: false, problem: null };
+let asking: number | undefined;
+/** Spotify's site takes this long to know of a new song. */
+const TOLD_MS = 1200;
 /** Why the last one asked did not go. */
 let failed: string | null = null;
 let timer: number | undefined;
 /** Paused longer than this, it leaves the peek. */
 const PAUSED_MS = 10 * 60 * 1000;
 
-export const setMusic = (now: MusicView): void => void (view = now);
+/** `seen`: its section is in sight, where another song may be of another list. */
+export function setMusic(now: MusicView, seen = false): void {
+  const other = now.now.track?.id !== view.now.track?.id;
+  view = now;
+  if (!seen || !other || !now.now.track) return;
+  window.clearTimeout(asking);
+  asking = window.setTimeout(() => readList(false), TOLD_MS);
+}
+export const setMusicSite = (now: MusicSite): void => void (site = now);
+function readList(more: boolean): void {
+  if (site.link === "on" && view.running) void api.musicList(more).catch(() => { /* It shows what it had. */ });
+}
 /** Whether something of it changed. */
 export function setMusicPrefs({ music, music_bars, music_window, music_closes }: Choices): boolean {
   const before = JSON.stringify(choices);
@@ -42,6 +58,7 @@ export const musicSays = (): boolean => musicThere() && view.running && view.now
 export function musicOpened(): void {
   failed = null;
   void api.musicLook().catch(() => { /* It shows what it had. */ });
+  readList(false);
 }
 
 /** Asks it; refused by the Mac before, its section says how to let it. */
@@ -167,13 +184,14 @@ function slider(key: string, label: string, max: number, value: number, show: (v
   return node;
 }
 
-export function musicItems(): HTMLElement[] {
+/** `connect`: where you sign in for the whole list. */
+export function musicItems(connect: () => void): HTMLElement[] {
   const top = el("div", "main-head");
   const about = el("div");
   about.append(el("h2", undefined, t("tabs.music")), el("p", undefined, t("side.about.music")));
   top.append(about);
   if (view.running) top.append(keepFocus(button("btn-neutral clean-again", t("music.window"), () => void api.musicApp("open").catch(() => { /* Nothing opened. */ })), "music window"));
-  return [top, player(), ...allowance(), ...(failed ? [el("p", "clean-none tone-red", failed)] : []), ...order(), ...played(), ...house()];
+  return [top, player(), ...allowance(), ...(failed ? [el("p", "clean-none tone-red", failed)] : []), ...order(), ...whole(connect), ...played(), ...house()];
 }
 
 function player(): HTMLElement {
@@ -239,6 +257,93 @@ function order(): HTMLElement[] {
   return [rows];
 }
 
+/** The whole list that plays; before you signed in, the way to it. */
+function whole(connect: () => void): HTMLElement[] {
+  if (!view.running) return [];
+  const { list, loading, problem } = site;
+  if (site.link !== "on") {
+    const node = el("div", "clean-row music-allow");
+    node.append(el("p", undefined, t(site.link === "entering" ? "music.site.enteringNote" : problem === "over" ? "music.site.over" : "music.site.offer")), keepFocus(button("btn-neutral", t("music.site.connect"), connect), "music connect"));
+    return [node];
+  }
+  const said = problem && problem !== "over" ? [el("p", `clean-none${list ? " tone-amber" : ""}`, t(`music.site.${problem}`))] : [];
+  if (!list) return [title(t("music.site.list")), ...(loading ? [el("p", "clean-none", t("music.site.reading"))] : said.length > 0 ? said : [el("p", "clean-none", t("music.site.none"))])];
+  const head = title("");
+  const name = el("span", "music-list-name", `${t(`music.site.${list.kind}`)}${list.name ? ` · ${list.name}` : ""} · ${t("music.site.songs", list.total)}`);
+  head.append(name, keepFocus(button("btn-neutral", t("music.site.see"), () => void api.musicApp("list").catch(() => { /* Nothing opened. */ })), "music list"));
+  const left = list.total - list.read;
+  const more = left > 0 && !loading ? [keepFocus(button("btn-neutral music-more", t("music.site.more", left), () => readList(true)), "music more")] : [];
+  return [head, songs(list), ...said, ...more];
+}
+
+/** Its songs, built once for each list: hundreds of them, and the island draws itself often. */
+let built: { list: MusicList; node: HTMLElement; rows: HTMLElement[] } | null = null;
+/** Where it was, and the song the keys were on, as it was taken out to be drawn again. */
+let scrolled = 0;
+let hadKeys: HTMLElement | null = null;
+/** The song last brought in sight. */
+let inSight = "";
+
+function songs(list: MusicList): HTMLElement {
+  if (built?.list !== list) {
+    const node = el("div", "music-list music-songs");
+    const rows = list.songs.map((track, i) => {
+      const row = button("music-one", "", () => ask({ do: "track", id: track.id, list: list.uri }));
+      row.append(el("i", undefined, String(i + 1)), el("b", undefined, track.name), el("small", undefined, track.artist), el("span", undefined, track.ms > 0 ? time(track.ms) : ""));
+      row.disabled = track.id === "";
+      row.title = track.id ? said(track) : t("music.site.yours");
+      return row;
+    });
+    node.append(...rows);
+    // One stop for Tab; the arrows go from song to song.
+    node.addEventListener("keydown", (event) => {
+      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const open = rows.filter((row) => !row.disabled);
+      open[open.indexOf(document.activeElement as HTMLButtonElement) + step]?.focus();
+    });
+    // More of the same list: it stays where it was.
+    if (built?.node.isConnected && built.list.uri === list.uri) scrolled = built.node.scrollTop;
+    else scrolled = 0;
+    built = { list, node, rows };
+  }
+  const { node, rows } = built;
+  if (node.isConnected) scrolled = node.scrollTop;
+  const active = document.activeElement;
+  hadKeys = active instanceof HTMLElement && node.contains(active) ? active : null;
+  const on = songOn(list);
+  for (const [i, row] of rows.entries()) {
+    if (i === on) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+    row.tabIndex = i === Math.max(on, 0) ? 0 : -1;
+  }
+  return node;
+}
+
+/** Where the song on now is. Another edition of it plays under another id: then, by its name and length. */
+function songOn(list: MusicList): number {
+  const { track } = view.now;
+  if (!track) return -1;
+  const same = list.songs.findIndex((one) => one.id !== "" && one.id === track.id);
+  return same >= 0 ? same : list.songs.findIndex((one) => one.name === track.name && Math.abs(one.ms - track.ms) < 2000);
+}
+
+/** Drawn: the keys back where they were, and a new song in sight, unless it already is. */
+function songsDrawn(root: ParentNode | null): void {
+  const node = built?.node;
+  if (!built || !node || !root?.contains(node)) return void (inSight = "");
+  node.scrollTop = scrolled;
+  hadKeys?.focus({ preventScroll: true });
+  hadKeys = null;
+  const row = built.rows[songOn(built.list)];
+  const key = `${built.list.uri} ${view.now.track?.id ?? ""}`;
+  if (!row || key === inSight) return;
+  inSight = key;
+  const top = row.offsetTop - node.scrollTop;
+  if (top < 0 || top + row.offsetHeight > node.clientHeight) node.scrollTop = row.offsetTop - (node.clientHeight - row.offsetHeight) / 2;
+}
+
 /** The last ones since Ferlo opened; a click plays it again. */
 function played(): HTMLElement[] {
   if (!view.running || view.played.length === 0) return [];
@@ -271,6 +376,7 @@ function choice(what: MusicChoice, text: "music.hidden" | "music.closes", is: bo
 
 /** Drawn: the line goes on by itself while a song plays and somebody looks. */
 export function musicDrawn(root: ParentNode | null): void {
+  songsDrawn(root);
   window.clearInterval(timer);
   const line = root?.querySelector<HTMLInputElement>(".music-place");
   if (!line || !view.now.playing) return;

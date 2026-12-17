@@ -22,6 +22,8 @@ import {
   type CleanupView,
   type CleanupWarning,
   MUSIC_EVENT,
+  MUSIC_SITE_EVENT,
+  type MusicSite,
   type MusicView,
   type AnalysisView,
   GITHUB_PHOTOS_EVENT,
@@ -86,7 +88,7 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
-import { musicBars, musicDrawn, musicFoot, musicItems, musicKey, musicOpened, musicRow, musicSays, musicThere, setMusic, setMusicPrefs } from "./music/music";
+import { musicBars, musicDrawn, musicFoot, musicItems, musicKey, musicOpened, musicRow, musicSays, musicThere, setMusic, setMusicPrefs, setMusicSite } from "./music/music";
 import { cleanupEscape, cleanupItems, cleanupOpened, cleanupSays, cleanupTab, cleanupWarned, setCleanup, setCleanupPrefs, warnedLine } from "./cleanup/cleanup";
 import { foldJira, type JiraActions, jiraAsking, jiraBusy, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraPuck, jiraSays, jiraTelling, jiraTold, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
 import { botBalloon, botDoing, botRow, botSign } from "./jira/live";
@@ -2226,7 +2228,7 @@ function sectionItems(section: Exclude<Section, "settings">, accounts: ReturnTyp
     case "cleanup":
       return [...stoppedLine(), ...reminderStrip(), ...cleanupItems(render)];
     case "music":
-      return [...stoppedLine(), ...reminderStrip(), ...musicItems()];
+      return [...stoppedLine(), ...reminderStrip(), ...musicItems(() => void settingsAt("music"))];
     default:
       return homeItems(accounts, reviews, waiting);
   }
@@ -2717,7 +2719,7 @@ async function start(): Promise<void> {
   await listen<MusicView>(MUSIC_EVENT, ({ payload }) => {
     musicChanged = true;
     const before = musicKey();
-    setMusic(payload);
+    setMusic(payload, view === "music");
     // Closed, only what its bars say; folded with nobody looking, not even that.
     if (view !== null || drawnMode === "peek" || musicKey() !== before) render();
   });
@@ -2726,6 +2728,15 @@ async function start(): Promise<void> {
     setMusic(now);
     if (musicThere()) render();
   }).catch(() => { /* Nothing plays, then. */ });
+  let siteChanged = false;
+  await listen<MusicSite>(MUSIC_SITE_EVENT, ({ payload }) => {
+    siteChanged = true;
+    setMusicSite(payload);
+    if (view === "music") render();
+  });
+  void api.musicSite().then((now) => {
+    if (!siteChanged) setMusicSite(now);
+  }).catch(() => { /* Not signed in, then. */ });
   let jiraChanged = false;
   await listen<JiraItem[]>(JIRA_EVENT, ({ payload }) => {
     jiraChanged = true;

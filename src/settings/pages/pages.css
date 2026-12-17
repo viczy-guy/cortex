@@ -17,6 +17,9 @@
 :where(.kit) .row-stack > .row-desc + .diff { margin-top: 8px; }
 :where(.kit) .btn-inline { padding: 0 4px; }
 :where(.kit) .group > .row-desc { padding: 12px 16px; }
+/* Signing in to Spotify's site (#315). */
+:where(.kit) .music-enter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+:where(.kit) .music-enter > .text-input { flex: 1 1 220px; max-width: 340px; font-family: var(--font-mono); }
 /* Cleanup's folders, under the line that picks one (#311). */
 :where(.kit) .places { border-top: 1px solid var(--border); }
 

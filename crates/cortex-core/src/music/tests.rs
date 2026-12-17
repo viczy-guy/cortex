@@ -76,17 +76,32 @@ fn a_script_never_opens_spotify_nor_carries_what_is_not_its_own() {
     assert!(of(&all[1]).contains("\nset player position to 72\n"));
     assert!(of(&all[2]).contains("\nset sound volume to 100\n"));
     assert!(of(&all[3]).contains("\nset repeating to true\n"));
-    assert!(of(&Ask::Track { id: song(1, 1).id })
-        .contains("play track \"spotify:track:0000000000000000000001\""));
+    assert!(of(&Ask::Track {
+        id: song(1, 1).id,
+        list: None
+    })
+    .contains("play track \"spotify:track:0000000000000000000001\""));
     for bad in [
         "spotify:track:x\" & (do shell script \"ls\")",
         "spotify:playlist:0000000000000000000001",
         "",
         "spotify:local:a:b:c:1",
     ] {
-        let track = Ask::Track { id: bad.into() };
+        let track = Ask::Track {
+            id: bad.into(),
+            list: None,
+        };
         assert_eq!(script(Some(&track), 10), None, "{bad}");
     }
+    let of_list = |list: &str| Ask::Track {
+        id: song(1, 1).id,
+        list: Some(list.into()),
+    };
+    assert!(of(&of_list("spotify:playlist:0123456789abcdefABCDEF")).contains(
+        "\nplay track \"spotify:track:0000000000000000000001\" in context \"spotify:playlist:0123456789abcdefABCDEF\"\n"
+    ));
+    let bad = of_list("spotify:playlist:0123\" & (do shell script \"ls\") & \"");
+    assert_eq!(script(Some(&bad), 10), None);
 }
 
 #[test]

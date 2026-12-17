@@ -1044,8 +1044,8 @@ never while nobody is at the computer.
 
 The Spotify app already on the Mac, shown and controlled (macOS;
 `src/island/music/`, `src-tauri/src/music.rs`, rules in
-`cortex-core/src/music.rs`). Spotify is what plays: Ferlo has no account,
-key or sound of its own in it.
+`cortex-core/src/music.rs`). Spotify is what plays: Ferlo has no sound of its
+own in it, and needs no account but for the whole playlist.
 
 - **Where:** at the sidebar's foot, the cover, the song, pause and next, and
   a click opens Music; on the closed island, three bars while it plays, still
@@ -1073,10 +1073,24 @@ key or sound of its own in it.
 - **Closed:** play opens it, with no window unless you choose so, and it goes
   on with what it had. After ten minutes paused it can be closed by itself
   (off), as its own menu does, never by force, once it says it is still paused.
-- **What leaves the computer:** only the cover's download, from Spotify's
-  pictures server (`i.scdn.co`), up to 200 KB, kept in memory.
-- **Not there:** the playlist's other songs. The Spotify app does not tell
-  them; only an account's sign-in would.
+- **The whole playlist** (#315, ADR 0009): under the controls, the songs of the
+  playlist, the album or the songs you liked that plays, the one on now
+  marked and brought in sight; a click plays another, and the list goes on
+  from it. Five hundred at a time, the rest with **Show more**. A file of
+  yours in it shows, and cannot be picked. Only Spotify's site tells the
+  list: you sign in once (Settings → Music), in three steps, with an app of
+  your own there. Before that, Music has one line that leads to it.
+- **When it asks the site:** when Music opens, and when the song changes with
+  Music in sight; the same list is looked at again after two minutes, and
+  read again only if it changed. Asked to wait, it waits as long as told.
+- **Signed out:** by you, or when the site no longer takes the key (six
+  months, or the access taken back there): the key leaves the Keychain, and
+  Music says so. No list: a song on its own, a radio or an artist's page; a
+  playlist made by Spotify, which tells its songs to nobody.
+- **What leaves the computer:** the cover's download, from Spotify's
+  pictures server (`i.scdn.co`), up to 200 KB, kept in memory; and, signed
+  in, those questions to `api.spotify.com` and `accounts.spotify.com`. The
+  list is kept in memory only.
 
 ## Hook installer
 

@@ -9,7 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import { fromRust, type Language } from "../shared/i18n";
 import {
   type AlwaysRule, api, GITHUB_EVENT, type GithubStatus, githubShown, HOOKS_EVENT, type HooksStatus, ISLAND_PREFS_EVENT, ISLAND_SCREENS_EVENT,
-  type IslandPrefs, REQUESTS_EVENT, type RequestsView, RULES_EVENT, UPDATES_EVENT, type UpdateStatus,
+  type IslandPrefs, MUSIC_SITE_EVENT, type MusicSite, REQUESTS_EVENT, type RequestsView, RULES_EVENT, UPDATES_EVENT, type UpdateStatus,
 } from "../shared/ipc";
 import { drawAbout, versionFailed } from "./pages/about";
 import { drawAgents, drawAgentsFound, hooksEvent, loadHooksStatus, retryHooks, rulesFailed, showRules } from "./pages/agents";
@@ -103,6 +103,12 @@ export async function loadSettings(relabel: (now: Language) => boolean): Promise
     S.islandError = null;
     if (!relabel(event.payload.language)) drawPrefs();
   });
+  let musicChanged = false;
+  await listen<MusicSite>(MUSIC_SITE_EVENT, (event) => {
+    musicChanged = true;
+    S.music = event.payload;
+    drawMusic();
+  });
   await listen(ISLAND_SCREENS_EVENT, () => void refreshScreens());
   let hooksChanged = false;
   let rulesChanged = false;
@@ -123,6 +129,7 @@ export async function loadSettings(relabel: (now: Language) => boolean): Promise
     api.islandPrefs().then((value) => { if (!islandChanged) S.island = value; }).catch((error: unknown) => { S.islandError = failed(error); }).finally(drawPrefs),
     api.updatesStatus().then((value) => { if (!updatesChanged) S.updates = value; }).catch((error: unknown) => { S.updatesError = failed(error); }).finally(() => { drawGeneral(); changed(); }),
     api.githubStatus().then((value) => { if (!githubChanged) S.github = value; }).catch((error: unknown) => { S.githubError = failed(error); }).finally(() => { drawGithub(); changed(); }),
+    api.musicSite().then((value) => { if (!musicChanged) S.music = value; }).catch(() => { /* Not signed in, then. */ }).finally(drawMusic),
     loadHooksStatus(() => hooksChanged),
     api.rulesList().then((value) => {
       if (!rulesChanged) S.rules = value;

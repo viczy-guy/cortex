@@ -7,6 +7,8 @@
 #[cfg_attr(not(target_os = "macos"), path = "music/none.rs")]
 mod spotify;
 
+pub mod site;
+
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -115,6 +117,7 @@ pub fn spawn(app: &AppHandle) {
     let (to, from) = channel();
     spotify::listen(to.clone());
     app.state::<MusicState>().view().installed = true;
+    site::start(app);
     *app.state::<MusicState>()
         .to
         .lock()
@@ -453,7 +456,8 @@ pub fn music_do(app: AppHandle, ask: Ask) {
 }
 
 /// Spotify itself: "open" its window, "quit" it, or "allow" Ferlo to ask
-/// things of it (the Mac asks you; denied before, its settings open).
+/// things of it (the Mac asks you; denied before, its settings open); the
+/// "list" that shows, opened in it; and the "site" where an app of yours is made.
 #[tauri::command]
 pub fn music_app(app: AppHandle, what: String) -> Result<(), String> {
     let state = app.state::<MusicState>();
@@ -467,6 +471,15 @@ pub fn music_app(app: AppHandle, what: String) -> Result<(), String> {
             );
         }
         "allow" => Msg::Allow,
+        "list" => {
+            if let Some(uri) = site::shown(&app) {
+                std::thread::spawn(move || spotify::show(&uri));
+            }
+            return Ok(());
+        }
+        "site" => {
+            return crate::github::open_in_browser("https://developer.spotify.com/dashboard");
+        }
         _ => return Err("Unknown choice.".into()),
     });
     Ok(())

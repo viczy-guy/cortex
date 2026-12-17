@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod site;
+
 pub const APP: &str = "com.spotify.client";
 /// Ten minutes paused, and it may be closed, when you chose so.
 pub const IDLE_MS: u64 = 10 * 60 * 1000;
@@ -33,10 +35,6 @@ pub struct Track {
 impl Track {
     /// `None` without a name: an ad, or nothing. Texts are cut, never refused.
     pub fn new(id: &str, name: &str, artist: &str, album: &str, ms: u64) -> Option<Self> {
-        let cut = |text: &str| -> String {
-            let text = text.chars().filter(|c| !c.is_control());
-            text.take(MAX_TEXT).collect::<String>().trim().to_owned()
-        };
         let name = cut(name);
         (!name.is_empty() && !id.starts_with("spotify:ad:")).then(|| Self {
             id: cut(id),
@@ -46,6 +44,11 @@ impl Track {
             ms,
         })
     }
+}
+
+fn cut(text: &str) -> String {
+    let text = text.chars().filter(|c| !c.is_control());
+    text.take(MAX_TEXT).collect::<String>().trim().to_owned()
 }
 
 /// One of Spotify's own addresses for a song or an episode: what may go in a script.
@@ -131,9 +134,11 @@ pub enum Ask {
     Shuffle {
         on: bool,
     },
-    /// One of those that played, again.
+    /// One of those that played, again; or one of `list`, which goes on from it.
     Track {
         id: String,
+        #[serde(default)]
+        list: Option<String>,
     },
     /// Ferlo's own, for "only this song": back to its start, if it is ending.
     #[serde(skip)]
@@ -153,8 +158,12 @@ impl Ask {
             Self::Repeat { mode: Repeat::One } => String::new(),
             Self::Repeat { mode } => format!("set repeating to {}", *mode == Repeat::List),
             Self::Shuffle { on } => format!("set shuffling to {on}"),
-            Self::Track { id } if is_playable(id) => format!("play track \"{id}\""),
-            Self::Track { .. } => return None,
+            Self::Track { id, .. } if !is_playable(id) => return None,
+            Self::Track { id, list: None } => format!("play track \"{id}\""),
+            Self::Track { id, list: Some(list) } => {
+                let list = site::From::read(list)?.uri();
+                format!("play track \"{id}\" in context \"{list}\"")
+            }
             Self::Again => "if (duration of current track) - ((player position) * 1000) < 3000 then set player position to 0".into(),
         })
     }
