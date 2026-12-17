@@ -193,7 +193,15 @@ fn what_played_is_listed_once_newest_first_without_the_one_on() {
     for n in 4..90 {
         player.hear(on(n, 0, 50), 50);
     }
-    assert_eq!(player.played.len(), MAX_PLAYED);
+    assert_eq!(player.played().len(), MAX_PLAYED);
+    player.hear(Playing::default(), 60);
+    assert_eq!(player.played().len(), MAX_PLAYED);
+    // A file of yours plays, but nobody can ask Spotify for it again.
+    let mut player = Player::default();
+    let file = Track::new("spotify:local:a:b:c:1", "Ensaio", "", "", MIN);
+    player.hear(Playing::told("Playing", file, 0.0, 0), 0);
+    player.hear(on(1, 0, 10), 10);
+    assert!(player.played().is_empty());
 }
 
 #[test]
@@ -229,6 +237,14 @@ fn a_song_that_blended_into_the_next_comes_back_but_not_one_you_skipped() {
         player.hear(on(2, 0, 3 * MIN - 5_000), 3 * MIN - 5_000),
         "five seconds of blend"
     );
+    // Asked back by Ferlo: the next one, however short, did not end too.
+    let short = Playing {
+        track: Some(song(2, 9_000)),
+        ..on(2, 0, 3 * MIN - 4_000)
+    };
+    player.hear(short, 3 * MIN - 4_000);
+    player.asked(&Ask::Previous, 3 * MIN - 3_900);
+    assert!(!player.hear(on(1, 0, 3 * MIN - 3_700), 3 * MIN - 3_700));
 
     let mut player = Player::default();
     player.asked(&repeat, 0);

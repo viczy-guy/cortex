@@ -947,7 +947,8 @@ Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
   until you see the answer. Its sound is its own, two beeps and a note going
   up (down, when it failed), under the same volume, quiet hours and "which
   notices ring" as the rest; Settings has it to listen to. With nobody
-  looking, no balloon and no sound: the line.
+  looking there is no sound, only the line; the balloon comes once somebody is
+  back.
 - **A change** (comment, move, edit, create a card) is never made when it
   asks. At the end of its answer one card shows them all, at most 5: which
   card, the comment whole, each field as it was and as it would be. No,
@@ -1057,7 +1058,9 @@ key or sound of its own in it.
 - **Repeat:** off, the list (the playlist or album, Spotify's own), or this
   song. Spotify lets no other app ask for the last one, so Ferlo takes the
   song back to its start 0.9 s before its end; when Spotify blends one song
-  into the next, it goes back to the one before. A song you skip is skipped.
+  into the next, it goes back to the one before. A song you skip is skipped;
+  in its last 13 seconds and in Spotify itself, where that looks like a blend,
+  it comes back once.
   It holds while Ferlo is open.
 - **How it knows:** Spotify tells the Mac's other apps when a song starts,
   pauses or changes; nothing is polled. The cover, the volume, shuffle and
@@ -1065,10 +1068,11 @@ key or sound of its own in it.
 - **Permission:** the Mac asks, once, whether Ferlo may control Spotify, and
   only after a click of yours; before it, only what Spotify tells by itself
   shows. Ferlo keeps the version it was allowed in (`music_allowed`), for
-  another one may be asked about again. Refused, Music says where to change it.
+  another one may be asked about again (so may this one, if the Mac's
+  permissions are reset). Refused, Music says where to change it.
 - **Closed:** play opens it, with no window unless you choose so, and it goes
   on with what it had. After ten minutes paused it can be closed by itself
-  (off), as its own menu does, never by force.
+  (off), as its own menu does, never by force, once it says it is still paused.
 - **What leaves the computer:** only the cover's download, from Spotify's
   pictures server (`i.scdn.co`), up to 200 KB, kept in memory.
 - **Not there:** the playlist's other songs. The Spotify app does not tell

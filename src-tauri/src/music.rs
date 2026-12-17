@@ -135,6 +135,8 @@ struct Deck {
     asked_volume: Option<u8>,
     /// The last song whose cover was asked for.
     cover_of: Option<String>,
+    /// The song to repeat ended before Ferlo took it back.
+    slipped: bool,
 }
 
 impl Deck {
@@ -144,6 +146,7 @@ impl Deck {
             player: Player::default(),
             asked_volume: None,
             cover_of: None,
+            slipped: false,
         }
     }
 
@@ -167,7 +170,7 @@ impl Deck {
                             Due::Again => {
                                 matches!(self.ask(Some(&Ask::Again)), Said::Answer(_))
                             }
-                            Due::Close => spotify::quit(),
+                            Due::Close => self.still_paused() && spotify::quit(),
                         };
                         self.player.settled(due, worked);
                         self.show(|_| ());
@@ -175,6 +178,29 @@ impl Deck {
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+            self.bring_back();
+        }
+    }
+
+    /// Asked of Spotify itself before it is closed, when the Mac already lets
+    /// it: what it told may be old, or another app's word.
+    fn still_paused(&mut self) -> bool {
+        if self.access() != Access::Allowed {
+            return true;
+        }
+        matches!(self.ask(None), Said::Answer(answer) if !answer.playing.playing)
+    }
+
+    /// The song to repeat, gone on to the next one: however Ferlo learned it,
+    /// told by Spotify or in the answer to something asked meanwhile.
+    fn bring_back(&mut self) {
+        if std::mem::take(&mut self.slipped) && self.access() == Access::Allowed {
+            let back = Ask::Previous;
+            // Its own doing: not a song that ended, too.
+            self.player.asked(&back, now_ms());
+            self.ask(Some(&back));
+            self.slipped = false;
+            self.show(|_| ());
         }
     }
 
@@ -182,11 +208,11 @@ impl Deck {
         let shown = prefs::load().music != Some(false);
         match msg {
             Msg::Told(playing) if shown => {
-                let slipped = self.player.hear(playing, now_ms());
-                if slipped && self.access() == Access::Allowed {
-                    self.ask(Some(&Ask::Previous));
-                }
-                self.show(|view| view.running = true);
+                self.slipped |= self.player.hear(playing, now_ms());
+                self.bring_back();
+                // Its last words may come after it closed.
+                let running = spotify::running();
+                self.show(|view| view.running = running);
                 self.cover();
             }
             Msg::Told(_) => {}
@@ -304,7 +330,7 @@ impl Deck {
     }
 
     fn take(&mut self, answer: Answer) {
-        self.player.hear(answer.playing, now_ms());
+        self.slipped |= self.player.hear(answer.playing, now_ms());
         let near = |asked: &u8| asked.abs_diff(answer.volume) <= 1;
         let volume = self.asked_volume.filter(near).unwrap_or(answer.volume);
         let repeat = match (self.player.repeats_one(), answer.repeating) {

@@ -9,6 +9,8 @@ import { banner, errorLine, group, pageTitle, switchRow } from "../../shared/ui/
 import { apply, S } from "../state";
 
 let draw: () => void = () => undefined;
+/** Spotify is on this Mac; until told, taken as so. */
+let there = true;
 
 export function musicPart(page: HTMLElement): void {
   const error = errorLine();
@@ -19,13 +21,16 @@ export function musicPart(page: HTMLElement): void {
   const closes = turn("closes", t("music.closes"), t("music.closesNote"));
   const rows = group(shown.root, bars.root, hidden.root, closes.root, error);
   const none = banner(t("music.none"), t("music.noneNote"));
-  none.hidden = true;
   page.append(pageTitle(t("nav.music"), t("page.music")), none, rows);
-  void api.musicView().then((now) => void (none.hidden = now.installed)).catch(() => { /* The switches still say what you chose. */ });
+  void api.musicView().then((now) => {
+    there = now.installed;
+    draw();
+  }).catch(() => { /* The switches still say what you chose. */ });
 
   draw = () => {
     const prefs = S.island;
-    rows.hidden = !prefs;
+    none.hidden = there;
+    rows.hidden = !prefs || !there;
     if (!prefs) return;
     shown.control.set(prefs.music);
     bars.control.set(prefs.music_bars);

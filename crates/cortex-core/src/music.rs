@@ -8,7 +8,7 @@ pub const APP: &str = "com.spotify.client";
 /// Ten minutes paused, and it may be closed, when you chose so.
 pub const IDLE_MS: u64 = 10 * 60 * 1000;
 const MAX_TEXT: usize = 200;
-/// What played lately.
+/// What played lately, without the one on now.
 const MAX_PLAYED: usize = 10;
 /// "Only this song" goes back to its start this long before its end: later,
 /// Spotify may have gone on to the next one.
@@ -294,10 +294,11 @@ impl Player {
     /// The last ones, the newest first, without the one on now.
     pub fn played(&self) -> &[Track] {
         let on = self.now.track.as_ref();
-        match self.played.first() {
+        let before = match self.played.first() {
             Some(first) if on.is_some_and(|on| on.id == first.id) => &self.played[1..],
             _ => &self.played,
-        }
+        };
+        &before[..before.len().min(MAX_PLAYED)]
     }
 
     /// What was due is done, or could not be: it is not due again by itself.
@@ -328,11 +329,13 @@ impl Player {
         } else if before.playing || self.paused_at.is_none() {
             self.paused_at = Some(now);
         }
-        if let Some(track) = self.now.track.as_ref().filter(|_| self.now.playing) {
+        // A file of yours cannot be asked for again: it is not listed.
+        let on = self.now.track.as_ref();
+        if let Some(track) = on.filter(|track| self.now.playing && is_playable(&track.id)) {
             if self.played.first().is_none_or(|last| last.id != track.id) {
                 self.played.retain(|one| one.id != track.id);
                 self.played.insert(0, track.clone());
-                self.played.truncate(MAX_PLAYED);
+                self.played.truncate(MAX_PLAYED + 1);
             }
         }
         let yours = self
