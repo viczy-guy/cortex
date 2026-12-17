@@ -16,7 +16,7 @@ type Choices = Pick<IslandPrefs, "music" | "music_bars" | "music_window" | "musi
 let choices: Choices = { music: true, music_bars: true, music_window: false, music_closes: false };
 let view: MusicView = { installed: false, running: false, access: "ask", silent: false, opening: false, now: { playing: false, track: null, position: 0, at: 0 }, volume: null, shuffle: null, repeat: "off", cover: null, played: [], bytes: null };
 /** The whole list that plays, from Spotify's site, once you signed in there (#315). */
-let site: MusicSite = { client: null, link: "off", list: null, loading: false, problem: null };
+let site: MusicSite = { client: null, link: "off", list: null, loading: false, problem: null, said: null };
 let asking: number | undefined;
 /** Spotify's site takes this long to know of a new song. */
 const TOLD_MS = 1200;
@@ -126,7 +126,7 @@ function words(): HTMLElement {
   const [title, small] = view.opening ? [t("music.opening"), t("music.wait")]
     : !view.running ? ["Spotify", t("music.closed")]
     : track ? [track.name, track.artist]
-    : ["Spotify", t("music.nothing")];
+    : ["Spotify", t(view.access === "allowed" ? "music.nothing" : "music.unknown")];
   node.append(el("b", undefined, title), el("small", undefined, small));
   return node;
 }
@@ -275,7 +275,14 @@ function whole(connect: () => void): HTMLElement[] {
     node.append(el("p", undefined, t(site.link === "entering" ? "music.site.enteringNote" : problem === "over" ? "music.site.over" : "music.site.offer")), keepFocus(button("btn-neutral", t("music.site.connect"), connect), "music connect"));
     return [node];
   }
-  const said = problem && problem !== "over" ? [el("p", `clean-none${list ? " tone-amber" : ""}`, t(`music.site.${problem}`))] : [];
+  const said = problem && problem !== "over" && !loading ? [el("p", `clean-none${list ? " tone-amber" : ""}`, t(`music.site.${problem}`))] : [];
+  if (said.length > 0 && problem === "refused") {
+    const node = el("div", "clean-row music-allow");
+    const why = el("p", undefined, t("music.site.refused"));
+    if (site.said) why.append(el("small", undefined, t("music.site.said", site.said)));
+    node.append(why, keepFocus(button("btn-neutral", t("music.site.change"), connect), "music connect"));
+    said.splice(0, 1, node);
+  }
   if (!list) return [title(t("music.site.list")), ...(loading ? [el("p", "clean-none", t("music.site.reading"))] : said.length > 0 ? said : [el("p", "clean-none", t("music.site.none"))])];
   const head = title("");
   const name = el("span", "music-list-name", `${t(`music.site.${list.kind}`)}${list.name ? ` · ${list.name}` : ""} · ${t("music.site.songs", list.total)}`);

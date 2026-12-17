@@ -42,6 +42,8 @@ pub struct SiteView {
     list: Option<List>,
     loading: bool,
     problem: Option<Problem>,
+    /// What the site said of a refusal, as it said it.
+    said: Option<String>,
 }
 
 #[derive(Default)]
@@ -63,6 +65,7 @@ struct Reader {
     rest: Option<Instant>,
     /// The last list, when it was read and what came of it.
     last: Option<(String, Instant, Option<Problem>)>,
+    said: Option<String>,
 }
 
 fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -205,7 +208,10 @@ impl Reader {
                     self.rest = Some(Instant::now() + wait);
                     return Err(Problem::Busy);
                 }
-                _ => return Err(site::problem(status)),
+                _ => {
+                    self.said = site::said(&text);
+                    return Err(site::problem(status));
+                }
             }
         }
     }
@@ -314,9 +320,12 @@ fn read(app: &AppHandle, more: bool) {
     }
     let problem = reader.read(app, turn, more).err();
     let over = problem == Some(Problem::Over);
+    let said = reader.said.take();
+    let said = said.filter(|_| problem == Some(Problem::Refused));
     let current = show(app, turn, |view| {
         view.loading = false;
         view.problem = problem;
+        view.said = said;
         if over {
             view.link = Link::Off;
         }

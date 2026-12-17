@@ -1067,7 +1067,7 @@ own in it, and needs no account but for the whole playlist.
   repeat are asked of it, by AppleScript worded in Rust, as is each control.
 - **Permission:** the Mac asks, once, whether Ferlo may control Spotify, and
   only after a click of yours; before it, only what Spotify tells by itself
-  shows. Ferlo keeps the version it was allowed in (`music_allowed`), for
+  shows, and Music says it needs your yes, never that nothing plays. Ferlo keeps the version it was allowed in (`music_allowed`), for
   another one may be asked about again (so may this one, if the Mac's
   permissions are reset). Refused, Music says where to change it.
 - **Closed:** play opens it, with no window unless you choose so, and it goes
@@ -1082,12 +1082,15 @@ own in it, and needs no account but for the whole playlist.
   your own there. Before that, Music has one line that leads to it.
 - **A click stays on the island:** Spotify comes to the front with every song
   it is asked for by name (its own bug). When it comes, up to three seconds
-  after such a click, Ferlo sends it back, hidden or behind, with the app you were in in front;
-  with Spotify itself in front, nothing changes. Only **Open Spotify ↗** and
-  **See in Spotify ↗** show it.
+  after such a click, Ferlo sends it back, hidden or behind, with the app you
+  were in in front; with Spotify itself in front, nothing changes. Only **Open
+  Spotify ↗** and **See in Spotify ↗** show it.
 - **When it asks the site:** when Music opens, and when the song changes with
   Music in sight; the same list is looked at again after two minutes, and
   read again only if it changed. Asked to wait, it waits as long as told.
+- **Refused by the site** (the account you signed in with is not your app's,
+  or not Premium): Music says so, with the site's own words under it and the
+  way to another account. Its sign-in page always shows which account it is.
 - **Signed out:** by you, or when the site no longer takes the key (six
   months, the access taken back there, or your app deleted): the key leaves
   the Keychain, and Music says so. A locked Keychain signs nobody out; one

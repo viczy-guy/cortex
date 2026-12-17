@@ -73,6 +73,8 @@ pub fn enter_url(accounts: &str, client: &str, port: u16, state: &str, challenge
         ("state", state),
         ("code_challenge_method", "S256"),
         ("code_challenge", challenge),
+        // Always shows which account it is: the browser may have another.
+        ("show_dialog", "true"),
     ]);
     format!("{accounts}/authorize?{asks}")
 }
@@ -351,6 +353,23 @@ pub enum Problem {
     Over,
 }
 
+/// Why, in the site's own words: to show, never to decide by.
+pub fn said(text: &str) -> Option<String> {
+    let text = text.trim();
+    let json = serde_json::from_str::<Value>(text);
+    let said = match &json {
+        Ok(v) => v["error"]["message"].as_str()?,
+        // A page of some server's on the way.
+        Err(_) if text.starts_with('<') => return None,
+        Err(_) => text,
+    };
+    // No word is this long: a key sent back would be.
+    if said.split_whitespace().any(|word| word.len() > 80) {
+        return None;
+    }
+    Some(super::cut(said)).filter(|said| !said.is_empty())
+}
+
 /// What a status that brought nothing means.
 pub fn problem(status: u16) -> Problem {
     match status {
@@ -519,6 +538,18 @@ mod tests {
         let mut list = List::new(&From::Album(ID.into()), (None, None));
         assert!(!list.add(page));
         assert_eq!((list.read, list.total, list.songs.len()), (2, 2, 1));
+    }
+
+    #[test]
+    fn a_refusal_is_told_in_the_sites_words() {
+        let told = "Check settings on https://developer.spotify.com/dashboard, the user may not be registered.";
+        assert_eq!(said(told).as_deref(), Some(told));
+        let json = r#"{"error":{"status":403,"message":"Insufficient client scope"}}"#;
+        assert_eq!(said(json).as_deref(), Some("Insufficient client scope"));
+        let key = format!("not allowed: Bearer {}", "k".repeat(180));
+        for nothing in ["", "  ", "{}", "<html>403</html>", &key] {
+            assert_eq!(said(nothing), None, "{nothing}");
+        }
     }
 
     #[test]

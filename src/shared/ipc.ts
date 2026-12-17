@@ -792,6 +792,8 @@ export interface MusicSite {
   list: MusicList | null;
   loading: boolean;
   problem: "single" | "own" | "refused" | "busy" | "offline" | "locked" | "over" | null;
+  /** What Spotify's site said of a refusal, in its words. */
+  said: string | null;
 }
 /** The folders you chose for Cleanup (#311), each from your home ("~/code"). */
 export interface CleanupFolders {
