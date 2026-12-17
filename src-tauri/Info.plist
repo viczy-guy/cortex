@@ -7,9 +7,10 @@
   <key>LSUIElement</key>
   <true/>
   <!-- What the Mac shows when it asks you, the first time: only after you
-       confirm emptying the Trash, or click to measure your downloads (#310). -->
+       confirm emptying the Trash, click to measure your downloads (#310), or
+       use a button of Music (#314). -->
   <key>NSAppleEventsUsageDescription</key>
-  <string>Ferlo asks the Finder to empty the Trash when you confirm it in Cleanup. O Ferlo pede ao Finder para esvaziar a Lixeira quando você confirma na Limpeza.</string>
+  <string>Ferlo asks Spotify to play, pause and skip when you click in Music, and the Finder to empty the Trash when you confirm it in Cleanup. O Ferlo pede ao Spotify para tocar, pausar e pular quando você clica na Música, e ao Finder para esvaziar a Lixeira quando você confirma na Limpeza.</string>
   <key>NSDownloadsFolderUsageDescription</key>
   <string>Ferlo measures your old downloads when you ask in Cleanup; it never moves them. O Ferlo mede os downloads antigos quando você pede na Limpeza; nunca mexe neles.</string>
 </dict>

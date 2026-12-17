@@ -84,6 +84,16 @@ pub struct Prefs {
     pub warn_left: Option<bool>,
     pub warn_disk_under: Option<u8>,
     pub disk_told: Option<u64>,
+    /// The music (#314): on the island, and its bars on the closed one (`None`
+    /// is on for both); Spotify opened with its window, and closed after ten
+    /// minutes paused (`None` is off for both).
+    pub music: Option<bool>,
+    pub music_bars: Option<bool>,
+    pub music_window: Option<bool>,
+    pub music_closes: Option<bool>,
+    /// The version of Ferlo the Mac last let ask things of Spotify: another
+    /// one would be asked about again, and only a click of yours may do that.
+    pub music_allowed: Option<String>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -336,6 +346,14 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .into_iter()
             .find(|&n| v["warn_disk_under"].as_u64() == Some(n.into())),
         disk_told: v["disk_told"].as_u64(),
+        music: v.get("music").and_then(Value::as_bool),
+        music_bars: v.get("music_bars").and_then(Value::as_bool),
+        music_window: v.get("music_window").and_then(Value::as_bool),
+        music_closes: v.get("music_closes").and_then(Value::as_bool),
+        music_allowed: v["music_allowed"]
+            .as_str()
+            .filter(|s| s.len() <= 40)
+            .map(str::to_owned),
         island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
             let mut order: Vec<&str> = tabs.iter().map(Value::as_str).collect::<Option<_>>()?;
             // The Conversations tab went in 0.12.0 (#263): an order dragged before keeps the rest.
@@ -357,7 +375,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"island_side":prefs.island_side,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours,"task_lead":prefs.task_lead,"task_again":prefs.task_again,"task_quiet":prefs.task_quiet,"warn_memory":prefs.warn_memory,"warn_disk":prefs.warn_disk,"warn_left":prefs.warn_left,"warn_disk_under":prefs.warn_disk_under,"disk_told":prefs.disk_told})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"island_side":prefs.island_side,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours,"task_lead":prefs.task_lead,"task_again":prefs.task_again,"task_quiet":prefs.task_quiet,"warn_memory":prefs.warn_memory,"warn_disk":prefs.warn_disk,"warn_left":prefs.warn_left,"warn_disk_under":prefs.warn_disk_under,"disk_told":prefs.disk_told,"music":prefs.music,"music_bars":prefs.music_bars,"music_window":prefs.music_window,"music_closes":prefs.music_closes,"music_allowed":prefs.music_allowed})
         .to_string()
 }
 #[cfg(test)]

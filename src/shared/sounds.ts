@@ -4,7 +4,9 @@ import type { IslandPrefs, SoundFamily } from "./ipc";
 type Tone = "green" | "atlantis" | "blue" | "amber" | "red" | "pink" | "join";
 /** The mascot's reactions to a click (#254). */
 type Effect = "happy" | "dizzy" | "angry" | "startle";
-type SoundKind = Tone | Effect | "opening" | "arrival" | "done" | "vrum";
+/** A bot of yours ended (#313): its own voice, never a notice's. */
+type Voice = "bot" | "botSad";
+type SoundKind = Tone | Effect | Voice | "opening" | "arrival" | "done" | "vrum";
 /**
  * Frequency (Hz), start and duration (s), waveform, peak volume (> 0: an exponential ramp cannot reach 0),
  * for a note that swells, how long it takes to get there (s), and its shape (#259).
@@ -54,7 +56,7 @@ interface Figure {
   cutoff?: number;
 }
 
-const SCREENS: Record<Exclude<SoundKind, Tone | Effect>, Figure> = {
+const SCREENS: Record<Exclude<SoundKind, Tone | Effect | Voice>, Figure> = {
   // The opening screen (#192), in its own window: nothing else plays there.
   opening: { rank: 0, cutoff: 2400, notes: AURORA },
   // After an update there is no assembly: only the chord, when the parcel opens.
@@ -135,6 +137,13 @@ const EFFECTS: Record<Effect, Note[]> = {
   startle: [[330, 0, 0.08, "sine", 0.15, 0.003, { to: 1250 }]],
 };
 
+/** Two short chirps and a question going up, a small robot's; down when it could not. As urgent as a request. */
+const VOICES: Record<Voice, Figure> = {
+  bot: { rank: 2, notes: [[880, 0, 0.07, "square", 0.05, 0.004, { lp: 2600 }], [1174.66, 0.09, 0.07, "square", 0.05, 0.004, { lp: 2600 }], [1318.51, 0.2, 0.2, "triangle", 0.16, 0.01, { to: 1760 }]] },
+  botSad: { rank: 2, notes: [[880, 0, 0.07, "square", 0.05, 0.004, { lp: 2600 }], [659.25, 0.1, 0.24, "triangle", 0.16, 0.01, { to: 440 }]] },
+};
+
+const isVoice = (kind: SoundKind): kind is Voice => kind in VOICES;
 const isTone = (kind: SoundKind): kind is Tone => kind in RANK;
 const isEffect = (kind: SoundKind): kind is Effect => kind in EFFECTS;
 
@@ -194,7 +203,7 @@ function stop(): void {
  */
 export function playSound(kind: SoundKind, force = false): boolean {
   if (force ? prefs.sound_volume <= 0 : !hears(kind)) return false;
-  const { rank, notes, cutoff } = isTone(kind) ? { rank: RANK[kind], notes: FAMILIES[prefs.sound_family][kind] } : isEffect(kind) ? { rank: -1, notes: EFFECTS[kind] } : SCREENS[kind];
+  const { rank, notes, cutoff } = isTone(kind) ? { rank: RANK[kind], notes: FAMILIES[prefs.sound_family][kind] } : isEffect(kind) ? { rank: -1, notes: EFFECTS[kind] } : isVoice(kind) ? VOICES[kind] : SCREENS[kind];
   // The mascot's sounds rank below every notice; one of them replaces another.
   if (!force && active && active.rank >= rank && !(rank < 0 && active.rank < 0)) return false;
   stop();

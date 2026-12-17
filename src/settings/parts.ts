@@ -15,6 +15,7 @@ import { generalPart } from "./pages/general";
 import { githubPart } from "./pages/github";
 import { islandPart } from "./pages/island";
 import { lookPart } from "./pages/look";
+import { musicPart } from "./pages/music";
 import { noticesPart } from "./pages/notices";
 import { overviewPart } from "./pages/overview";
 import { reviewerPart } from "./pages/reviewer";
@@ -35,6 +36,7 @@ const BUILD: Record<SettingsPage, (part: HTMLElement) => void> = {
   reviewer: reviewerPart,
   github: githubPart,
   cleanup: cleanupPart,
+  music: musicPart,
   suggestion: suggestionPart,
 };
 
@@ -48,6 +50,7 @@ const PARTS = {
   reviewer: ["reviewer"],
   github: ["github"],
   cleanup: ["cleanup"],
+  music: ["music"],
   suggestion: ["suggestion"],
 } as const satisfies Record<string, readonly SettingsPage[]>;
 export type CardId = keyof typeof PARTS;
@@ -65,6 +68,7 @@ export const CARD_ICONS: Record<CardId, string> = {
   reviewer: "M1.6 8c1.6-2.9 3.8-4.3 6.4-4.3s4.8 1.4 6.4 4.3c-1.6 2.9-3.8 4.3-6.4 4.3S3.2 10.9 1.6 8zM6.2 8a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0",
   github: "M3 3.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M3 12.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M10 12.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M4.5 5v6M11.5 11V7a2 2 0 0 0-2-2H8m1.5-1.8L7.7 5l1.8 1.8",
   cleanup: "M8 2v3M8 11v3M2 8h3M11 8h3M3.8 3.8l2.1 2.1M10.1 10.1l2.1 2.1M12.2 3.8l-2.1 2.1M5.9 10.1l-2.1 2.1",
+  music: "M6 11.6V3.9l6.6-1.4v7.8M6 11.6a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0zM12.6 10.3a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0z",
   suggestion: "M5.8 11.2c0-1.2-1.9-2.2-1.9-4.6a4.1 4.1 0 0 1 8.2 0c0 2.4-1.9 3.4-1.9 4.6zM6.3 13.8h3.4",
 };
 

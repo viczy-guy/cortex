@@ -21,6 +21,7 @@ import { drawNotices } from "./pages/notices";
 import { showReviewer } from "./pages/reviewer";
 import { extensionsWaiting, loadExtensions } from "./pages/skills";
 import { drawCleanup } from "./pages/cleanup";
+import { drawMusic } from "./pages/music";
 import { drawTasks } from "./pages/tasks";
 import { changed, S } from "./state";
 
@@ -31,6 +32,7 @@ function drawPrefs(): void {
   drawNotices();
   drawTasks();
   drawCleanup();
+  drawMusic();
   drawGeneral();
   changed();
 }

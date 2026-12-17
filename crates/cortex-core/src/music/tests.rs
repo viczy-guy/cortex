@@ -1,0 +1,270 @@
+use super::*;
+
+const MIN: u64 = 60_000;
+
+fn song(n: u8, ms: u64) -> Track {
+    let id = format!("spotify:track:{n:022}");
+    Track::new(
+        &id,
+        &format!("Faixa {n}"),
+        "Os Plantonistas",
+        "Madrugada",
+        ms,
+    )
+    .unwrap()
+}
+
+fn on(n: u8, position: u64, at: u64) -> Playing {
+    Playing {
+        playing: true,
+        track: Some(song(n, 3 * MIN)),
+        position,
+        at,
+    }
+}
+
+fn paused(n: u8, position: u64, at: u64) -> Playing {
+    Playing {
+        playing: false,
+        ..on(n, position, at)
+    }
+}
+
+#[test]
+fn what_spotify_tells_by_itself_is_read() {
+    let told = Playing::told("Playing", Some(song(1, 3 * MIN)), 72.5, 1_000);
+    assert_eq!((told.playing, told.position), (true, 72_500));
+    assert_eq!(told.position_at(2_000), 73_500);
+    assert_eq!(
+        told.position_at(1_000 + 10 * MIN),
+        3 * MIN,
+        "no further than its end"
+    );
+    let still = Playing::told("Paused", Some(song(1, 3 * MIN)), 72.5, 1_000);
+    assert_eq!(still.position_at(9_000), 72_500);
+    assert_eq!(
+        Playing::told("Stopped", Some(song(1, 1)), 0.0, 1).track,
+        None
+    );
+    assert!(!Playing::told("Playing", None, f64::NAN, 1).playing);
+}
+
+#[test]
+fn an_ad_and_a_song_with_no_name_are_none() {
+    assert_eq!(Track::new("spotify:ad:1", "Anúncio", "", "", 1), None);
+    assert_eq!(Track::new("spotify:track:1", " \n ", "", "", 1), None);
+    let long = Track::new("x", &"a".repeat(900), "b\nc", "", 1).unwrap();
+    assert_eq!((long.name.len(), long.artist.as_str()), (MAX_TEXT, "bc"));
+}
+
+#[test]
+fn a_script_never_opens_spotify_nor_carries_what_is_not_its_own() {
+    let all = [
+        Ask::Play,
+        Ask::Seek { ms: 72_900 },
+        Ask::Volume { level: 200 },
+        Ask::Repeat { mode: Repeat::List },
+        Ask::Shuffle { on: false },
+        Ask::Again,
+    ];
+    for ask in &all {
+        let script = script(Some(ask), 10).unwrap();
+        assert!(script
+            .starts_with("if application id \"com.spotify.client\" is not running then return"));
+    }
+    let of = |ask: &Ask| script(Some(ask), 10).unwrap_or_default();
+    assert!(of(&all[1]).contains("\nset player position to 72\n"));
+    assert!(of(&all[2]).contains("\nset sound volume to 100\n"));
+    assert!(of(&all[3]).contains("\nset repeating to true\n"));
+    assert!(of(&Ask::Track { id: song(1, 1).id })
+        .contains("play track \"spotify:track:0000000000000000000001\""));
+    for bad in [
+        "spotify:track:x\" & (do shell script \"ls\")",
+        "spotify:playlist:0000000000000000000001",
+        "",
+        "spotify:local:a:b:c:1",
+    ] {
+        let track = Ask::Track { id: bad.into() };
+        assert_eq!(script(Some(&track), 10), None, "{bad}");
+    }
+}
+
+#[test]
+fn what_you_ask_comes_from_the_page_as_told() {
+    let ask = |text: &str| serde_json::from_str::<Ask>(text).ok();
+    assert_eq!(ask(r#"{"do":"next"}"#), Some(Ask::Next));
+    assert_eq!(
+        ask(r#"{"do":"repeat","mode":"one"}"#),
+        Some(Ask::Repeat { mode: Repeat::One })
+    );
+    assert_eq!(
+        ask(r#"{"do":"volume","level":40}"#),
+        Some(Ask::Volume { level: 40 })
+    );
+    for bad in [
+        r#"{"do":"again"}"#,
+        r#"{"do":"volume","level":-1}"#,
+        r#"{"do":"quit"}"#,
+    ] {
+        assert_eq!(ask(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn an_answer_is_read_and_its_cover_only_from_spotify() {
+    let parts = |cover: &str| {
+        let all = [
+            "playing",
+            "40",
+            "true",
+            "false",
+            "72500",
+            "180000",
+            "spotify:track:0000000000000000000001",
+            "Deploy de Sexta",
+            "Rollback",
+            "Produção",
+            cover,
+        ];
+        format!("{}\n", all.join("\u{1f}"))
+    };
+    let answer = answer(
+        &parts("https://i.scdn.co/image/ab67616d0000b2730123abcd"),
+        5,
+    )
+    .unwrap();
+    assert_eq!(
+        (answer.volume, answer.repeating, answer.shuffling),
+        (40, true, false)
+    );
+    assert_eq!(answer.playing.position, 72_500);
+    assert_eq!(answer.playing.track.unwrap().name, "Deploy de Sexta");
+    assert_eq!(
+        answer.cover.as_deref(),
+        Some("https://i.scdn.co/image/ab67616d00001e020123abcd")
+    );
+    let other = "https://image-cdn-ak.spotifycdn.com/image/ab01";
+    assert_eq!(
+        super::answer(&parts(other), 5).unwrap().cover.as_deref(),
+        Some("https://i.scdn.co/image/ab01")
+    );
+    for bad in [
+        "https://spotifycdn.com.example.com/image/ab",
+        "http://i.scdn.co/image/ab",
+        "https://i.scdn.co/image/../x",
+        "https://example.com/a",
+        "",
+    ] {
+        assert_eq!(super::answer(&parts(bad), 5).unwrap().cover, None, "{bad}");
+    }
+    let bare = super::answer("stopped\u{1f}40\u{1f}false\u{1f}false", 5).unwrap();
+    assert_eq!(bare.playing.track, None);
+}
+
+#[test]
+fn what_is_not_an_answer_says_why() {
+    let said = |text: &str| read(text, 5);
+    assert_eq!(
+        (said("\n"), said("error-600\n")),
+        (Said::Closed, Said::Closed)
+    );
+    assert_eq!(said("error-1743\n"), Said::Refused);
+    for text in ["error-1712\n", "missing value\n", "playing"] {
+        assert_eq!(said(text), Said::Nothing, "{text}");
+    }
+    assert!(matches!(
+        said("paused\u{1f}40\u{1f}false\u{1f}false\n"),
+        Said::Answer(_)
+    ));
+}
+
+#[test]
+fn what_played_is_listed_once_newest_first_without_the_one_on() {
+    let mut player = Player::default();
+    for (n, at) in [(2, 0), (1, 5), (1, 10), (2, 20), (3, 30)] {
+        player.hear(on(n, 0, at), at);
+    }
+    let names = |player: &Player| -> Vec<String> {
+        player.played().iter().map(|t| t.name.clone()).collect()
+    };
+    assert_eq!(names(&player), ["Faixa 2", "Faixa 1"]);
+    player.hear(Playing::default(), 40);
+    assert_eq!(names(&player), ["Faixa 3", "Faixa 2", "Faixa 1"]);
+    for n in 4..90 {
+        player.hear(on(n, 0, 50), 50);
+    }
+    assert_eq!(player.played.len(), MAX_PLAYED);
+}
+
+#[test]
+fn only_this_song_goes_back_to_its_start_before_it_ends() {
+    let mut player = Player::default();
+    player.hear(on(1, 0, 0), 0);
+    assert_eq!(player.wait(0, false), None, "nothing to repeat");
+    player.asked(&Ask::Repeat { mode: Repeat::One }, 1_000);
+    assert_eq!(player.wait(1_000, false), Some(3 * MIN - 900 - 1_000));
+    assert_eq!(player.due(1_000, false), None);
+    assert_eq!(player.due(3 * MIN - 900, false), Some(Due::Again));
+    // Taken back: the whole song again.
+    assert!(!player.hear(on(1, 0, 3 * MIN), 3 * MIN));
+    assert_eq!(player.wait(3 * MIN, false), Some(3 * MIN - 900));
+    // Paused, nothing ends; and what could not be done is not tried over and over.
+    player.hear(paused(1, 10_000, 4 * MIN), 4 * MIN);
+    assert_eq!(player.wait(4 * MIN, false), None);
+    player.hear(on(1, 0, 5 * MIN), 5 * MIN);
+    player.settled(Due::Again, false);
+    assert_eq!(
+        (player.wait(5 * MIN, false), player.repeats_one()),
+        (None, false)
+    );
+}
+
+#[test]
+fn a_song_that_blended_into_the_next_comes_back_but_not_one_you_skipped() {
+    let repeat = Ask::Repeat { mode: Repeat::One };
+    let mut player = Player::default();
+    player.asked(&repeat, 0);
+    player.hear(on(1, 0, 0), 0);
+    assert!(
+        player.hear(on(2, 0, 3 * MIN - 5_000), 3 * MIN - 5_000),
+        "five seconds of blend"
+    );
+
+    let mut player = Player::default();
+    player.asked(&repeat, 0);
+    player.hear(on(1, 0, 0), 0);
+    assert!(!player.hear(on(2, 0, MIN), MIN), "skipped in Spotify");
+    player.asked(&Ask::Next, 4 * MIN - 2_000);
+    assert!(
+        !player.hear(on(3, 0, 4 * MIN - 1_000), 4 * MIN - 1_000),
+        "skipped here, near its end"
+    );
+    // The one on now is the one to repeat.
+    assert_eq!(player.wait(4 * MIN - 1_000, false), Some(3 * MIN - 900));
+
+    let mut player = Player::default();
+    player.hear(on(1, 0, 0), 0);
+    assert!(
+        !player.hear(on(2, 0, 3 * MIN), 3 * MIN),
+        "nothing to repeat"
+    );
+}
+
+#[test]
+fn spotify_closes_after_ten_minutes_paused_only_when_you_chose_so() {
+    let mut player = Player::default();
+    player.hear(on(1, 0, 0), 0);
+    assert_eq!(player.wait(0, true), None);
+    player.hear(paused(1, MIN, MIN), MIN);
+    // Told twice, the minutes go on from the first.
+    player.hear(paused(1, MIN, 3 * MIN), 3 * MIN);
+    assert_eq!(player.wait(3 * MIN, false), None);
+    assert_eq!(player.wait(3 * MIN, true), Some(8 * MIN));
+    assert_eq!(player.due(11 * MIN, true), Some(Due::Close));
+    player.settled(Due::Close, true);
+    assert_eq!(player.wait(11 * MIN, true), None);
+    // Playing again, or closed: nothing to close.
+    player.hear(paused(1, MIN, 20 * MIN), 20 * MIN);
+    player.hear(Playing::default(), 21 * MIN);
+    assert_eq!(player.wait(40 * MIN, true), None);
+}

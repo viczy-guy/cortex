@@ -56,9 +56,14 @@ fn curl() -> Option<PathBuf> {
     found
 }
 
+/// One picture, no bigger than `max` bytes, or none.
+pub fn picture(url: &str, max: usize) -> Option<String> {
+    download(&curl()?, url, max)
+}
+
 /// One photo, over HTTPS only, small and quick, or none.
-fn download(curl: &Path, url: &str) -> Option<String> {
-    let max = MAX_PHOTO_BYTES.to_string();
+fn download(curl: &Path, url: &str, bytes: usize) -> Option<String> {
+    let max = bytes.to_string();
     let args = [
         // First, or curl reads the user's own settings (~/.curlrc).
         "--disable",
@@ -80,9 +85,9 @@ fn download(curl: &Path, url: &str) -> Option<String> {
         "--url",
         url,
     ];
-    let (ok, bytes, _) = crate::github::gh_output(curl, &args, None).ok()?;
+    let (ok, read, _) = crate::github::gh_output(curl, &args, None).ok()?;
     if ok {
-        data_url(&bytes)
+        data_url(&read, bytes)
     } else {
         None
     }
@@ -124,7 +129,7 @@ fn fetch(faces: &[Face], now_ms: u64) -> Option<BTreeMap<String, String>> {
         .into_iter()
         .map(|face| {
             let curl = curl.as_deref();
-            let photo = curl.and_then(|curl| download(curl, &face.url));
+            let photo = curl.and_then(|curl| download(curl, &face.url, MAX_PHOTO_BYTES));
             (face.key, photo)
         })
         .collect();

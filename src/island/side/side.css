@@ -37,7 +37,7 @@
   border-bottom: 1px solid var(--surface-border);
   white-space: nowrap;
 }
-.side-head > :first-child { flex: none; }
+.side-head > :first-child { flex: none; cursor: pointer; }
 .side-name { display: flex; flex-direction: column; min-width: 0; }
 .side-name > b { font-size: 14px; }
 .side-name > small { display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--text-dim); font-size: var(--text-xs); }
@@ -68,6 +68,7 @@
 .sec-atlantis { --hue: var(--tone-atlantis); }
 .sec-terminal { --hue: var(--zinc-300); }
 .sec-cleanup { --hue: var(--pink-400); }
+.sec-music { --hue: var(--music); }
 .sec-settings { --hue: var(--steel-300); }
 
 .side-icon {
@@ -180,6 +181,7 @@
   color: var(--text);
   text-align: left;
 }
+.stopped.tone-blue { --row-tone: var(--tone-blue); }
 .stopped .say-act { color: var(--row-tone, var(--tone-amber)); }
 
 /* Where a click led: lit for a moment, for the eye to find it (main.ts's LIT_MS). Drawn again meanwhile, it goes on from where it was. */

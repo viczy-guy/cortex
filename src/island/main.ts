@@ -21,6 +21,8 @@ import {
   CLEANUP_EVENT,
   type CleanupView,
   type CleanupWarning,
+  MUSIC_EVENT,
+  type MusicView,
   type AnalysisView,
   GITHUB_PHOTOS_EVENT,
   type GithubNotice,
@@ -84,8 +86,10 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
+import { musicBars, musicDrawn, musicFoot, musicItems, musicKey, musicOpened, musicRow, musicSays, musicThere, setMusic, setMusicPrefs } from "./music/music";
 import { cleanupEscape, cleanupItems, cleanupOpened, cleanupSays, cleanupTab, cleanupWarned, setCleanup, setCleanupPrefs, warnedLine } from "./cleanup/cleanup";
-import { foldJira, type JiraActions, jiraAsking, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraPuck, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
+import { foldJira, type JiraActions, jiraAsking, jiraBusy, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraPuck, jiraSays, jiraTelling, jiraTold, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
+import { botBalloon, botDoing, botRow, botSign } from "./jira/live";
 import { closeHistory, historyDrawn, historyItems, historyOpen, keepFocus, staleHistory } from "./history/history";
 import { replyEscape } from "./history/reply";
 import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, showNow, staleAll, viewSwitch } from "./history/list";
@@ -190,6 +194,8 @@ const previousStates = new Map<string, SessionView["state"]>();
 let arrivals: Arrivals = EMPTY;
 /** Ends the phrase on screen: set while one is drawn. */
 let sayTimer: number | undefined;
+/** The JiraBot's balloon goes then (#313). */
+let botTimer: number | undefined;
 /** Notices alike join until you look (#258): Settings → Notices & sounds. */
 let joinNotices = true;
 let tone: Tone = "gray";
@@ -291,7 +297,7 @@ function modeNow(): Mode {
   if (!nothingWaits() || savedNote() || undo?.closed) return "card";
   if (fanOpen()) return "folded";
   // An agent's card first; with nobody looking, it waits for them (#307).
-  if (!away && snapshot.approvals.length === 0 && (jiraUp() || reminderUp())) return "card";
+  if (!away && snapshot.approvals.length === 0 && (jiraUp() || reminderUp() || jiraSays(hovered))) return "card";
   if (!hovered) return "folded";
   // Cards a click outside folded away are back under the pointer.
   return snapshot.approvals.length > 0 ? "card" : "peek";
@@ -638,6 +644,7 @@ function openOn(section: Section, keys = true): void {
   // The file is yours too: what you changed in it shows.
   if (section === "tasks" && view !== section) void loadTasks().then(render);
   if (section === "cleanup" && view !== section) cleanupOpened();
+  if (section === "music" && view !== section) musicOpened();
   view = section;
   render();
 }
@@ -1051,6 +1058,8 @@ function cardIds(): string[] {
   return [...snapshot.approvals.map((a) => a.request_id), ...(jira ? [jiraCardId(jira)] : [])];
 }
 
+const goToMusic = (): void => openOn("music");
+
 /** Cleanup, on what that warning is about (#312). */
 function goToCleanup(about: CleanupWarning): void {
   cameFrom = view === "notices" && pinned ? "notices" : null;
@@ -1113,13 +1122,20 @@ function linksNow(): TaskLink[] {
   ];
 }
 
-/** A reminder, seen from a section that does not show it. */
+/** What the JiraBot asks or answered, and a reminder, seen from a section that does not show them. */
 function reminderStrip(): HTMLElement[] {
   const [first] = dueTasks();
-  if (!first) return [];
+  const jira = view === "jira" ? null : jiraWaits();
+  const bot: HTMLElement[] = [];
+  if (jira) {
+    const line = button(`stopped tone-${jira.state === "asking" ? "amber" : "blue"}`, "", goToJira);
+    line.append(...jiraLine(jira), el("span", "say-act", `${t(jira.state === "asking" ? "needs.answer" : "jira.see")} ›`));
+    bot.push(line);
+  }
+  if (!first) return bot;
   const line = button(`stopped tone-${TONE[first.priority]}`, "", () => goToTask(first));
   line.append(...reminderLine(first), el("span", "say-act", `${t("tasks.open")} ›`));
-  return [line];
+  return [...bot, line];
 }
 
 /** The one up, or in Tasks the first one standing. */
@@ -1176,7 +1192,8 @@ function foldedKey(phrase: Phrase | null, waiting: Waiting): string {
   const atlantis = atlantisRuns > 0 ? `${atlantisRuns}${away ? " still" : ""}` : "";
   // Who works (#226), as drawn.
   const signs = `${signsKey()}${away ? " still" : ""}`;
-  return `${tone}|${mascot}|${mascotSize}|${position}|${bounce?.tone}|${waiting.key}|${waiting.lines.length}|${cutout?.width}|${cutout?.height}|${say}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}`;
+  const bot = jiraBusy();
+  return `${bot ? botDoing(bot) : ""}|${tone}|${mascot}|${mascotSize}|${position}|${bounce?.tone}|${waiting.key}|${waiting.lines.length}|${cutout?.width}|${cutout?.height}|${say}|${language()}|${atlantis}|${fanOpen() ? fanKey() : ""}|${signs}|${musicKey()}`;
 }
 
 /** At the left or right edge the island stands (#183) and opens along it (#189); the bottom corners lie as on top. */
@@ -1451,7 +1468,7 @@ function render(): void {
   dismissed = new Set([...dismissed].filter((id) => pending.has(id)));
   pruneSelections(new Set(cardIds()));
   updateTone();
-  setBusy(atWorkNow() > 0);
+  setBusy(atWorkNow() > 0 || jiraBusy() !== null);
   atlantisNow = watchedNow();
   atlantisRuns = atlantisNow.filter(runsForYou).length;
   if (welcomeOwed && revealed && soundReady && !away) {
@@ -1528,6 +1545,7 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   if (mode !== "card" && !fanOpen()) setPinned(false);
   setClock(false);
   window.clearTimeout(sayTimer);
+  window.clearTimeout(botTimer);
   sayTimer = undefined;
   // Under a card, what came speaks once the card is gone; its seconds count from when it is drawn (#258).
   const fresh = mode !== "card" && arrivals.saying?.start === null;
@@ -1562,20 +1580,24 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   // With the fan, the window holds more than the island: it is not eased.
   const before = fanOpen() || fanFit ? undefined : sizeBefore();
   setClass(false);
+  // The JiraBot at work (#313): its face, with what it does when nothing waits for you; not with "nothing" picked for who works.
+  const bot = workingLook() === "quiet" ? null : jiraBusy();
   // Lying, its words: the phrase of what just came, what waits in turns, or that all is good.
   const words = side || cutout ? []
     : phrase ? sayLine(phrase, pullByUrl)
-    : count === 0 ? [el("span", "calm", t("needs.none"))]
+    : count === 0 ? (bot ? [botSign(bot, true, goToJira)] : [el("span", "calm", t("needs.none"))])
     : mode === "folded" ? [turns(waiting.lines)] : [el("span", "calm", t("needs.count", count))];
   const node = el("div", side ? "side-pill" : words.length > 0 ? "notch notch--say" : "notch");
   // A phrase in the pill is the whole line while it speaks (#258): the rest comes back once it goes.
   const alone = phrase !== null && words.length > 0;
   const signs = alone ? [] : [
     ...(count > 0 ? [waitingBadge(count, waiting.tone)] : []),
+    ...(bot && (count > 0 || side || cutout) ? [botSign(bot, false, goToJira)] : []),
     // Who works (#226): their icons, or the mascot's dots.
     ...workNodes(),
     // Atlantis running (#173): a click opens its section.
     ...(atlantisRuns > 0 ? [atlantisSign(atlantisRuns, openFirstRun)] : []),
+    ...(musicKey() ? [musicBars(goToMusic)] : []),
   ];
   if (cutout && !side) splitAtCamera(node, [mascotNode()], signs);
   else node.append(mascotNode(), ...words, ...signs);
@@ -1601,17 +1623,20 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   }
   const cards = mode === "card" ? cardsInView() : [];
   const jira = jiraUp();
+  const ended = mode === "card" && cards.length === 0 && !undo?.closed && !jira && !reminderUp() ? jiraSays(hovered) : null;
   const grown = mode === "card" ? panel(cards.length > 0 ? cards : undo?.closed ? undoToast() : jira ? [jiraCard(jira, jiraActions, () => {
     foldJira();
     foldNow();
     render();
-  })] : reminderNow(reminderUp(), () => {
+  })] : ended ? [botEnded(ended)] : reminderNow(reminderUp(), () => {
     foldReminders(render);
     foldNow();
     render();
   }))
     // At the side the balloon stays under the pointer while it speaks.
     : mode === "peek" && !(side && phrase) ? peek(waiting.lines, newsNow(waiting), () => openOn("notices"), updatePills()) : null;
+  if (grown && mode === "peek" && bot) grown.prepend(botRow(bot, goToJira));
+  if (grown && mode === "peek" && musicSays()) grown.append(musicRow(goToMusic));
   if (grown) {
     if (side) {
       const body = el("div", "side-grown");
@@ -1643,6 +1668,17 @@ function drawClosed(mode: "folded" | "peek" | "card", stand: ViewNotice[], waiti
   void fitWindowToContent(before, drawnMode !== mode);
 }
 
+/** The JiraBot's balloon (#313), for its seconds from when it is drawn; under the pointer it stays. */
+function botEnded(item: JiraItem): HTMLElement {
+  const { left, fresh } = jiraTelling();
+  if (left > 0) botTimer = window.setTimeout(render, left + 20);
+  return botBalloon(item, fresh, jiraActions, () => {
+    jiraTold();
+    foldNow();
+    render();
+  });
+}
+
 function panel(cards: HTMLElement[]): HTMLElement {
   const node = el("div", "panel");
   node.dataset.scroll = "panel";
@@ -1667,6 +1703,8 @@ function openPhrase(phrase: Phrase): void {
 /** The open island: its sidebar and the section shown, the same size on each. */
 function drawOpen(shown: Section, waiting: Waiting): void {
   folded = null;
+  // Open, it is told there: a line on Home, a strip elsewhere.
+  jiraTold();
   setTurning(false);
   // Open, the island says who works in its top line: no light round it, no reading.
   setReading(false);
@@ -1721,6 +1759,7 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   historyDrawn();
   shellDrawn(view === "terminal");
   if (view === "jira") jiraDrawn(root.querySelector(".main"));
+  musicDrawn(!away && view === "music" ? root : null);
   void fitWindowToContent(before, drawnMode !== "open");
 }
 
@@ -1981,12 +2020,12 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   const mine = accounts.reduce((n, { summary }) => n + Math.max(summary.mine_total, summary.mine.length), 0);
   const work: SideItem[] = [{ id: "tasks", count: tasksNow().tasks.filter((task) => task.when === "late" || task.when === "today").length }, { id: "agents", count: snapshot.sessions.length }];
   const jira = jiraWaits();
-  work.push({ id: "jira", count: jira ? 1 : 0, tone: jira?.state === "asking" ? "amber" : "blue" });
+  work.push({ id: "jira", count: jira ? 1 : 0, tone: jira?.state === "asking" ? "amber" : "blue", live: jiraBusy() !== null });
   if (accounts.length > 0) work.push({ id: "prs", count: reviews.count + mine });
   if (atlantisCards().length > 0) atlantisSeen = true;
   if (atlantisSeen) work.push({ id: "atlantis", count: atlantisCards().length });
   // Its section gone (GitHub turned off, say): Home, always there.
-  const section = shown === "notices" || shown === "terminal" || shown === "cleanup" || shown === "settings" || work.some((item) => item.id === shown) ? shown : "notices";
+  const section = shown === "notices" || shown === "terminal" || shown === "cleanup" || shown === "settings" || (shown === "music" && musicThere()) || work.some((item) => item.id === shown) ? shown : "notices";
   view = section;
   const over: HTMLElement[] = [];
   if (section === "notices") homeAt = Date.now();
@@ -2006,10 +2045,12 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   return [
     ...sidebar({
       mascot: mascotNode(),
+      touch: poke,
       status: statusLine(waiting),
       home: { id: "notices", count: waiting.lines.length, tone: waiting.tone },
       work,
       tools: [{ id: "terminal", live: shellLive() }, { id: "cleanup", say: cleanupSays() }],
+      foot: musicThere() ? musicFoot(section === "music", () => pick("music")) : null,
       shown: section,
       width: sideNow,
       fixed: standing(),
@@ -2184,6 +2225,8 @@ function sectionItems(section: Exclude<Section, "settings">, accounts: ReturnTyp
       return [...stoppedLine(), ...reminderStrip(), ...shellItems()];
     case "cleanup":
       return [...stoppedLine(), ...reminderStrip(), ...cleanupItems(render)];
+    case "music":
+      return [...stoppedLine(), ...reminderStrip(), ...musicItems()];
     default:
       return homeItems(accounts, reviews, waiting);
   }
@@ -2670,10 +2713,24 @@ async function start(): Promise<void> {
     setCleanup(now);
     if (cleanupWarned().length > 0) render();
   }).catch(() => { /* Nothing measured yet, then. */ });
+  let musicChanged = false;
+  await listen<MusicView>(MUSIC_EVENT, ({ payload }) => {
+    musicChanged = true;
+    const before = musicKey();
+    setMusic(payload);
+    // Closed, only what its bars say; folded with nobody looking, not even that.
+    if (view !== null || drawnMode === "peek" || musicKey() !== before) render();
+  });
+  void api.musicView().then((now) => {
+    if (musicChanged) return;
+    setMusic(now);
+    if (musicThere()) render();
+  }).catch(() => { /* Nothing plays, then. */ });
   let jiraChanged = false;
   await listen<JiraItem[]>(JIRA_EVENT, ({ payload }) => {
     jiraChanged = true;
-    setJira(payload);
+    const ended = setJira(payload);
+    if (ended && soundReady && !away && !(modeNow() === "open" && view === "jira")) playSound(ended === "done" ? "bot" : "botSad");
     render();
   });
   void api.jiraView().then((view) => {
@@ -2749,6 +2806,7 @@ async function start(): Promise<void> {
     setSoundPrefs(payload);
     setTaskPrefs(payload);
     if (setCleanupPrefs(payload) && view === "cleanup") render();
+    if (setMusicPrefs(payload)) render();
     joinNotices = payload.join_notices;
     setLively(payload.lively);
     const relabel = payload.language !== language();

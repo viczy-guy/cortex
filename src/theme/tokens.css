@@ -32,6 +32,8 @@
   --teal-800: #0f6b60;
   --emerald-300: #6ee7b7;
   --emerald-400: #34d399;
+  --spring-400: #1ed760;
+  --spring-700: #15883f;
   --green-300: #86efac;
   --blue-300: #93c5fd;
   --blue-400: #60a5fa;
@@ -243,6 +245,8 @@
 
   /* One meaning per color, on the mascot and the border (#78). */
   --tone-green: var(--emerald-400);
+  /* Music (#314): the green people know it by. */
+  --music: var(--spring-400);
   --tone-blue: var(--blue-450);
   --tone-amber: var(--amber-400);
   --tone-red: var(--red-400);
@@ -363,6 +367,7 @@
   --tile-reviewer: var(--violet-500);
   --tile-github: var(--gray-700);
   --tile-cleanup: var(--rose-400);
+  --tile-music: var(--spring-700);
   --tile-suggestion: var(--blue-500);
   --tile-ink: var(--white);
   /* A camera's lens, in the island's preview. */

@@ -250,30 +250,30 @@ function circle(className: string, done: boolean, label: string, act: () => void
   return node;
 }
 
-/** A task's line; open, what it holds comes under it. `go`, where its click leads, when not to itself. */
+/** A task's line: a click opens what it holds under it, and the next one closes it. `go`, where its click leads, when not to itself. */
 export function taskRow(task: SeenTask, actions: TaskActions, go?: () => void): HTMLElement[] {
   const shown = !go && open === task.id && !task.done;
   const row = el("div", `task tone-${TONE[task.priority]}${task.done ? " task--done" : ""}${shown ? " task--open" : ""}${actions.lit(task.id) ? " lit" : ""}`);
   row.append(circle("", task.done !== null, t("tasks.check", task.title), () => void setDone(task, task.done === null, actions), `task check ${task.id}`));
+  const turn = (): void => {
+    if (task.done) return;
+    turnTo(shown ? null : task.id, actions);
+    actions.redraw();
+  };
+  const body = keepFocus(button("task-go", "", go ?? turn), `task ${task.id}`);
+  body.append(el("b", undefined, task.title));
+  row.append(body);
+  // The line's own click, said: the keys have the line.
+  const fold = button("task-x task-fold", shown ? "▴" : "▾", turn);
+  fold.title = t(shown ? "tasks.close" : "tasks.open");
+  fold.tabIndex = -1;
+  fold.setAttribute("aria-hidden", "true");
+  if (!go && !task.done) body.setAttribute("aria-expanded", String(shown));
   if (shown) {
-    row.append(named(task, actions));
-    const close = keepFocus(button("task-x", "×", () => {
-      focusOnDraw(`task ${task.id}`);
-      turnTo(null, actions);
-      actions.redraw();
-    }), `task close ${task.id}`);
-    close.title = t("tasks.close");
-    close.setAttribute("aria-label", t("tasks.close"));
-    row.append(close);
+    row.append(fold);
     return [row, sheet(task, actions)];
   }
-  const body = keepFocus(button("task-go", "", go ?? (() => {
-    if (task.done) return;
-    turnTo(task.id, actions);
-    actions.redraw();
-  })), `task ${task.id}`);
-  body.append(el("b", undefined, task.title), el("small", task.when === "late" ? "late" : undefined, metaWords(task, nowHere())));
-  row.append(body);
+  body.append(el("small", task.when === "late" ? "late" : undefined, metaWords(task, nowHere())));
   if (task.done) return [row];
   if (task.priority !== "normal") row.append(el("span", "task-tag", t(`tasks.priority.${task.priority}`)));
   const link = task.links[0];
@@ -284,6 +284,7 @@ export function taskRow(task: SeenTask, actions: TaskActions, go?: () => void): 
   }
   // Its number alone: the line is the task's.
   if (link && !go) row.append(chip(link, actions, link.label.split(" ")[0]));
+  if (!go) row.append(fold);
   return [row];
 }
 
@@ -320,7 +321,7 @@ function named(task: SeenTask, actions: TaskActions): HTMLElement {
 }
 
 /** The open task: what it is, its steps, what it is tied to, and when. */
-function sheet(task: SeenTask, actions: TaskActions, withName = false): HTMLElement {
+function sheet(task: SeenTask, actions: TaskActions): HTMLElement {
   const node = el("div", `task-sheet tone-${TONE[task.priority]}`);
   node.dataset.task = task.id;
   const note = textField(field(task.id, "note"), {
@@ -333,8 +334,7 @@ function sheet(task: SeenTask, actions: TaskActions, withName = false): HTMLElem
     onEscape: () => note.blur(),
   });
   if (note instanceof HTMLTextAreaElement) note.rows = Math.min(Math.max(note.value.split("\n").length + 1, 2), 8);
-  if (withName) node.append(named(task, actions));
-  node.append(note, el("div", "main-title", task.steps.length > 0 ? `${t("tasks.steps")} · ${task.steps.filter((s) => s.done).length}/${task.steps.length}` : t("tasks.steps")));
+  node.append(named(task, actions), note, el("div", "main-title", task.steps.length > 0 ? `${t("tasks.steps")} · ${task.steps.filter((s) => s.done).length}/${task.steps.length}` : t("tasks.steps")));
   const change = (changes: (now: Task) => Partial<Task>): void => void save(changes).then(actions.redraw);
   task.steps.forEach((step, i) => {
     const line = el("div", `task-step${step.done ? " task--done" : ""}`);
@@ -523,5 +523,5 @@ function agenda(actions: TaskActions): HTMLElement[] {
   const loose = here.filter((task) => !task.time);
   const rows = el("div", "task-rows");
   for (const task of loose) rows.append(...taskRow(task, actions));
-  return [days, hours, ...(chosen ? [sheet(chosen, actions, true)] : []), ...(loose.length > 0 ? [el("div", "main-title", `${t("tasks.noHour")} · ${loose.length}`), rows] : [])];
+  return [days, hours, ...(chosen ? [sheet(chosen, actions)] : []), ...(loose.length > 0 ? [el("div", "main-title", `${t("tasks.noHour")} · ${loose.length}`), rows] : [])];
 }

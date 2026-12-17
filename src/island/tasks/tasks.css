@@ -25,7 +25,7 @@
 }
 .task:is(.tone-amber, .tone-red) { box-shadow: inset 3px 0 0 var(--row-tone); }
 .task:hover { background: var(--fill-hover); }
-.task--open { padding-block: 7px; border-radius: 10px 10px 0 0; background: var(--fill-hover); }
+.task--open { border-radius: 10px 10px 0 0; background: var(--fill-hover); }
 .btn.task-circle {
   display: grid;
   flex: none;
@@ -97,7 +97,9 @@
 .btn:is(.task-circle, .task-go, .task-chip, .task-later, .task-x, .task-day, .task-hour, .task-block):focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 
 /* The open task, under its line. */
-.box-field.task-name { flex: 1; min-width: 0; padding: 2px 0 4px; border-width: 0 0 1px; border-radius: 0; font-weight: 600; }
+.btn.task-fold { margin-left: -4px; }
+.task:hover > .task-fold { color: var(--text-dim); }
+.box-field.task-name { padding: 2px 0 4px; border-width: 0 0 1px; border-radius: 0; font-weight: 600; }
 :is(.task-name, .task-bare)::-webkit-search-cancel-button { appearance: none; }
 .box-field.task-bare { padding: 2px 0 2px 25px; border: 0; }
 .task-sheet {

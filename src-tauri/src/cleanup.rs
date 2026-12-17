@@ -235,6 +235,16 @@ fn look_at_programs(app: &AppHandle) {
 #[cfg(not(target_os = "macos"))]
 fn look_at_programs(_: &AppHandle) {}
 
+/// The memory everything that runs from the app at `bundle` takes.
+#[cfg(target_os = "macos")]
+pub(crate) fn memory_of(bundle: &str) -> u64 {
+    let inside = format!("{}/", bundle.trim_end_matches('/'));
+    let bytes = mac::memory_by_program();
+    let programs = mac::programs();
+    let its = programs.iter().filter(|p| p.path.starts_with(&inside));
+    its.filter_map(|p| bytes.get(&p.pid)).sum()
+}
+
 fn look_at_folders(app: &AppHandle) {
     let Ok(home) = crate::hooks::home() else {
         return;
@@ -619,7 +629,7 @@ pub async fn cleanup_downloads(app: AppHandle) -> Result<(), String> {
 
 /// What a program printed and whether it ended well; none when it did not
 /// start, or took longer than `wait`.
-fn output(program: &Path, args: &[&str], wait: Duration) -> Option<(bool, String)> {
+pub(crate) fn output(program: &Path, args: &[&str], wait: Duration) -> Option<(bool, String)> {
     let mut command = Command::new(program);
     command
         .args(args)

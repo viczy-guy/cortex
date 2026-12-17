@@ -36,6 +36,7 @@ mod updates;
 
 #[cfg(target_os = "macos")]
 mod macos;
+mod music;
 mod windows;
 
 use std::sync::Mutex;
@@ -215,6 +216,7 @@ pub fn run() {
         .manage(requests::RequestsState::load())
         .manage(explain::ExplainState::default())
         .manage(jira::JiraState::default())
+        .manage(music::MusicState::default())
         .manage(cleanup::CleanupState::default())
         .manage(analysis::AnalysisState::load())
         .manage(terminal::TerminalState::default())
@@ -352,6 +354,11 @@ pub fn run() {
             jira::jira_stop,
             jira::jira_clear,
             jira::jira_open,
+            music::music_view,
+            music::music_look,
+            music::music_do,
+            music::music_app,
+            music::music_set,
             analysis::analysis_view,
             analysis::analysis_again,
             analysis::analysis_turn,
@@ -485,6 +492,7 @@ pub fn run() {
             gaze::spawn(handle.clone());
             away::spawn(handle.clone());
             cleanup::watch::spawn(handle.clone());
+            music::spawn(&handle);
 
             // The janitor (sleeps whenever the board is empty).
             tauri::async_runtime::spawn(server::janitor(handle));

@@ -45,9 +45,10 @@ export function noticesPart(page: HTMLElement): void {
   const how = section(t("notices.how"));
   how.append(group(stackRow(el("div", "row-title", t("notices.family")), families.el, el("p", "choice-about", t("notices.familyAbout"))), row(t("notices.volume"), t("notices.volumeNote"), volume, volumeValue).root, howError));
 
-  const tones = TONES.map((tone) => {
+  // The bots' own sound (#313) after the colors'.
+  const tones = ([...TONES, "bot"] as const).map((tone) => {
     const name = t(`tone.${tone}`);
-    const swatch = el("span", `row-icon tone-${tone}`);
+    const swatch = el("span", `row-icon tone-${tone === "bot" ? "blue" : tone}`);
     swatch.append(el("i"));
     const play = button("btn-ghost", t("colors.play"), () => playSound(tone, true));
     play.prepend(icon("M5 3.5v9l7-4.5z", "icon icon-play"));

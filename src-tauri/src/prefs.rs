@@ -68,6 +68,12 @@ pub struct IslandPrefs {
     pub warn_disk: bool,
     pub warn_left: bool,
     pub warn_disk_under: u8,
+    /// The music (#314): on the island, its bars on the closed one, Spotify
+    /// opened with its window, and closed after ten minutes paused.
+    pub music: bool,
+    pub music_bars: bool,
+    pub music_window: bool,
+    pub music_closes: bool,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -127,6 +133,10 @@ impl From<&Prefs> for IslandPrefs {
             warn_disk: warn.disk,
             warn_left: warn.left,
             warn_disk_under: warn.disk_under,
+            music: prefs.music.unwrap_or(true),
+            music_bars: prefs.music_bars.unwrap_or(true),
+            music_window: prefs.music_window.unwrap_or(false),
+            music_closes: prefs.music_closes.unwrap_or(false),
         }
     }
 }

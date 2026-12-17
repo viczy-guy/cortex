@@ -5,12 +5,13 @@
  * is Rust's (`src-tauri/src/jira.rs`), only what you are looking at lives here.
  */
 
-import { button, copy, el, shape } from "../../shared/dom";
+import { button, copy, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import { api, type JiraChange, type JiraItem, type JiraLine, type RequestsView } from "../../shared/ipc";
 import { icon } from "../../shared/ui/kit";
 import { lightUp, notePresses, settled } from "../cards/cards";
 import { keepFocus } from "../history/history";
+import { face } from "./face";
 import { dropField, fieldText, fillField, textField } from "../notices/field";
 import { nowHere } from "../tasks/store";
 import { tooLong } from "./long";
@@ -43,6 +44,9 @@ let editNow = false;
 let folded = 0;
 /** The last answer you saw. */
 let seen = 0;
+/** What just ended, for its balloon: until when, once it was drawn (#313). */
+let told: { id: number; until: number | null } | null = null;
+const TOLD_MS = 12_000;
 let wantKeys = false;
 /** The message of yours being rewritten, by its id; `fixNow`, just opened: the keys go to it. */
 let fixing: number | null = null;
@@ -55,8 +59,8 @@ const open = (item: JiraItem): boolean => item.state === "reading" || item.state
 const editKey = (item: JiraItem, at: number): string => `jira ${item.id} ${at}`;
 const fixKey = (id: number): string => `jira fix ${id}`;
 
-/** What Rust says of the conversation. */
-export function setJira(view: JiraItem[]): void {
+/** What Rust says of the conversation; how the question ended, when it just did. */
+export function setJira(view: JiraItem[]): "done" | "failed" | null {
   const before = last();
   items = view;
   if (before?.state === "asking" && jiraAsking()?.id !== before.id) {
@@ -65,7 +69,12 @@ export function setJira(view: JiraItem[]): void {
     editing = false;
     error = null;
   }
+  const now = last();
   if (fixing !== null && !items.some((item) => item.id === fixing)) stopFixing();
+  if (told && now?.id !== told.id) told = null;
+  if (!before || now?.id !== before.id || !open(before) || (now.state !== "done" && now.state !== "failed")) return null;
+  told = { id: now.id, until: null };
+  return now.state;
 }
 
 function stopFixing(): void {
@@ -82,6 +91,28 @@ export function jiraWaits(): JiraItem | null {
   const item = last();
   if (!item || item.state === "asking") return item;
   return (item.state === "done" || item.state === "failed") && item.id > seen ? item : null;
+}
+
+/** At work now: reading, or making the changes you allowed. */
+export const jiraBusy = (): JiraItem | null => (last()?.state === "reading" || last()?.state === "changing" ? last() : null);
+
+/** What its balloon says: for its seconds, and while the pointer is on it (`looking`). */
+export function jiraSays(looking: boolean): JiraItem | null {
+  const item = last();
+  if (!told || !item || item.id <= seen || (told.until !== null && Date.now() >= told.until && !looking)) told = null;
+  return told && item;
+}
+
+/** The balloon is drawn: how long it still has, and whether it is new to the eye. */
+export function jiraTelling(): { left: number; fresh: boolean } {
+  const fresh = told?.until === null;
+  if (told && fresh) told.until = Date.now() + TOLD_MS;
+  return { left: Math.max(0, (told?.until ?? 0) - Date.now()), fresh };
+}
+
+/** Put away, or told by the open island: its line stays until you see the answer. */
+export function jiraTold(): void {
+  told = null;
 }
 
 export function foldJira(): void {
@@ -106,24 +137,11 @@ export const jiraCardId = (item: JiraItem): string => `jira ${item.id}`;
 /** What its line says: the same, nothing to draw again. */
 export const jiraKey = (item: JiraItem): string => `${jiraCardId(item)} ${item.state}`;
 
-/** Its face, drawn here (not Jira's logo): a ticket with an antenna. */
-function face(size: number, thinks = false): SVGElement {
-  const eye = (x: number): SVGElement => shape("rect", { x, y: 16.7, width: 2.9, height: 5.2, rx: 1.45 });
-  return shape("svg", { class: `jira-face${thinks ? " jira-face--thinks" : ""}`, width: size, height: size, viewBox: "0 0 32 32", "aria-hidden": "true" },
-    shape("path", { class: "jira-mast", d: "M16 8.5V4.4" }),
-    shape("circle", { class: "jira-light", cx: 16, cy: 3.4, r: 2.2 }),
-    shape("path", { class: "jira-ticket", d: "M7 8.5h18a3 3 0 0 1 3 3v3.2a3.1 3.1 0 0 0 0 6.2v3.6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-3.6a3.1 3.1 0 0 0 0-6.2v-3.2a3 3 0 0 1 3-3z" }),
-    shape("path", { class: "jira-top", d: "M7 8.5h18a3 3 0 0 1 3 3v1.5H4v-1.5a3 3 0 0 1 3-3z" }),
-    shape("rect", { class: "jira-screen", x: 8.2, y: 14.6, width: 15.6, height: 9.4, rx: 4.7 }),
-    shape("g", { class: "jira-eyes" }, eye(11.5), eye(17.6)),
-  );
-}
-
 /** Its face among who answers in Agents' box: its name with the pointer on it, its section on a click. */
 export function jiraPuck(go: () => void): HTMLButtonElement {
   const node = button("ask-puck ask-bot", "", go);
   node.dataset.who = "jira";
-  node.append(face(20));
+  node.append(face(20, jiraBusy() ? "thinks" : undefined));
   node.setAttribute("aria-label", t("tabs.jira"));
   return node;
 }
@@ -171,7 +189,7 @@ function lines(all: JiraLine[]): HTMLElement[] {
 }
 
 /** "✓", a ring that turns, or "✗", and what it is about. */
-function did(all: { text: string; ok: boolean | null }[]): HTMLElement[] {
+export function did(all: { text: string; ok: boolean | null }[]): HTMLElement[] {
   if (all.length === 0) return [];
   const list = el("div", "jira-did");
   for (const { text, ok } of all) {
@@ -359,6 +377,14 @@ function yours(item: JiraItem, actions: JiraActions): HTMLElement {
   return node;
 }
 
+/** Its answer, copied: the balloon's. */
+export function jiraCopy(item: JiraItem): HTMLButtonElement {
+  return copyTool(`jira copy answer ${item.id}`, () => plain([...item.answer, ...item.after]));
+}
+
+/** The same question again. */
+export const jiraRetry = (item: JiraItem, actions: JiraActions): void => void send(item.ask, actions);
+
 /** A question, what it did for it and what it said. */
 function itemNode(item: JiraItem, actions: JiraActions): HTMLElement {
   const node = el("div", "jira-item");
@@ -379,11 +405,11 @@ function itemNode(item: JiraItem, actions: JiraActions): HTMLElement {
   }
   if (!open(item) && item.answer.length + item.after.length > 0) {
     const tools = el("div", "jira-tools");
-    tools.append(copyTool(`jira copy answer ${item.id}`, () => plain([...item.answer, ...item.after])));
+    tools.append(jiraCopy(item));
     said.append(tools);
   }
   const bot = el("div", "jira-bot");
-  bot.append(face(24, item.state === "reading" || item.state === "changing"), said);
+  bot.append(face(24, item.state === "reading" || item.state === "changing" ? "thinks" : undefined), said);
   node.append(yours(item, actions), bot);
   return node;
 }
@@ -502,7 +528,7 @@ export function jiraItems(view: RequestsView | null, actions: JiraActions): HTML
   const now = last();
   const lock = el("span", "jira-lock", `🔒 ${t("jira.lock")}`);
   lock.title = t("jira.lockAbout");
-  head.append(face(34, now?.state === "reading"), words, lock);
+  head.append(face(34, now?.state === "reading" ? "thinks" : undefined), words, lock);
   if (now && !open(now)) {
     const fresh = keepFocus(button("btn-neutral jira-new", "+", () => {
       error = null;

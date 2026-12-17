@@ -12,7 +12,7 @@ use crate::{macos, server};
 /// where it is" (#265) and the menu-bar item's suggestion (#250) do.
 /// "problem": a suggestion with the failed update written in it (#265);
 /// "crash": with when and where Ferlo stopped by itself (#305).
-pub(crate) const SETTINGS_PLACES: [&str; 15] = [
+pub(crate) const SETTINGS_PLACES: [&str; 16] = [
     "problem",
     "crash",
     "overview",
@@ -27,6 +27,7 @@ pub(crate) const SETTINGS_PLACES: [&str; 15] = [
     "reviewer",
     "github",
     "cleanup",
+    "music",
     "suggestion",
 ];
 /// An open Settings window hears where to go.

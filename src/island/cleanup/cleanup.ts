@@ -49,7 +49,7 @@ export function setCleanupPrefs({ warn_memory, warn_disk, warn_left, warn_disk_u
 const locale = (): string => (language() === "pt" ? "pt-BR" : "en-US");
 const space = (bytes: number): string => size(bytes, 1000, locale());
 const ago = (ms: number): string => waited(new Date(ms).toISOString());
-const memory = (bytes: number): string => size(bytes, 1024, locale());
+export const memory = (bytes: number): string => size(bytes, 1024, locale());
 
 /** Its section opened: the programs are looked at again, and the folders when it is time. */
 export function cleanupOpened(): void {

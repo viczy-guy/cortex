@@ -14,7 +14,7 @@ import { atlantisIcon, prIcon, type Tone } from "../notch";
 import { SIDE_MAX, SIDE_MIN, SIDE_NORMAL, sideKey, sideWidth } from "./width";
 
 /** "notices" is Home: the name it has in the saved preferences and in What's new. */
-export type Section = IslandTab | "tasks" | "jira" | "terminal" | "cleanup" | "settings";
+export type Section = IslandTab | "tasks" | "jira" | "terminal" | "cleanup" | "music" | "settings";
 
 export interface SideItem {
   id: Section;
@@ -29,11 +29,15 @@ export interface SideItem {
 
 export interface Side {
   mascot: Element;
+  /** A click on it. */
+  touch: () => void;
   /** Beside the mascot, under the name: what waits and who works. */
   status: HTMLElement;
   home: SideItem;
   work: SideItem[];
   tools: SideItem[];
+  /** What plays, over Settings. */
+  foot: HTMLElement | null;
   shown: Section;
   width: number;
   /** At a side of the screen, only its icons: no line to drag. */
@@ -52,6 +56,7 @@ const GLYPHS = {
   jira: "M3.7 4h8.6a1.2 1.2 0 0 1 1.2 1.2v1.5a1.3 1.3 0 0 0 0 2.6v1.5a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2V9.3a1.3 1.3 0 0 0 0-2.6V5.2A1.2 1.2 0 0 1 3.7 4zM9.9 4.2v1.4M9.9 7.3v1.4M9.9 10.4v1.4",
   terminal: "M3.8 3h8.4a1.3 1.3 0 0 1 1.3 1.3v7.4a1.3 1.3 0 0 1-1.3 1.3H3.8a1.3 1.3 0 0 1-1.3-1.3V4.3A1.3 1.3 0 0 1 3.8 3zM5 6.4l1.8 1.7L5 9.8M8.6 10h2.6",
   cleanup: "M8 2v3M8 11v3M2 8h3M11 8h3M3.8 3.8l2.1 2.1M10.1 10.1l2.1 2.1M12.2 3.8l-2.1 2.1M5.9 10.1l-2.1 2.1",
+  music: "M6 11.6V3.9l6.6-1.4v7.8M6 11.6a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0zM12.6 10.3a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0z",
   settings: "M8 5.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 0 0 0-4.8zM8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1",
 };
 
@@ -100,8 +105,12 @@ export function sidebar(s: Side): HTMLElement[] {
   const name = el("div", "side-name");
   name.append(el("b", undefined, "Ferlo"), s.status);
   head.append(s.mascot, name);
+  // It is the same node at every draw: the click is its place's.
+  head.addEventListener("click", (event) => {
+    if (event.target instanceof Node && s.mascot.contains(event.target)) s.touch();
+  });
   nav.append(head, item(s.home, s), group("side.work", s.work, s), group("side.tools", s.tools, s));
-  nav.append(el("span", "side-space"), item({ id: "settings" }, s));
+  nav.append(el("span", "side-space"), ...(s.foot ? [s.foot] : []), item({ id: "settings" }, s));
   const show = (width: number): void => {
     nav.style.width = `${width}px`;
     nav.classList.toggle("side--compact", width === SIDE_MIN);

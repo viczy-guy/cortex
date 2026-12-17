@@ -68,6 +68,8 @@
     "allow-updates-failure",
     "allow-cleanup-warn",
     "allow-cleanup-warn-under",
+    "allow-music-view",
+    "allow-music-set",
     "allow-cleanup-folders",
     "allow-cleanup-folder-pick",
     "allow-cleanup-folder-drop",

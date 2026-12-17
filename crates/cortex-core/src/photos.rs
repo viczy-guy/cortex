@@ -29,11 +29,11 @@ pub fn photo_url(login: &str) -> Option<String> {
         .then(|| format!("https://avatars.githubusercontent.com/{login}?s={PHOTO_PX}"))
 }
 
-/// The photo as a `data:` URL: a PNG, JPEG or GIF no bigger than
-/// [`MAX_PHOTO_BYTES`]; anything else is none. GitHub sends `curl` a PNG or
+/// A picture as a `data:` URL: a PNG, JPEG or GIF no bigger than `max`
+/// bytes; anything else is none. GitHub sends `curl` a PNG or
 /// a JPEG.
-pub fn data_url(bytes: &[u8]) -> Option<String> {
-    if bytes.len() > MAX_PHOTO_BYTES {
+pub fn data_url(bytes: &[u8], max: usize) -> Option<String> {
+    if bytes.len() > max {
         return None;
     }
     let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -314,24 +314,24 @@ mod tests {
         assert_eq!(encoded, ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYmFy"]);
         let png = b"\x89PNG\r\n\x1a\n\0\0";
         assert_eq!(
-            data_url(png).as_deref(),
+            data_url(png, MAX_PHOTO_BYTES).as_deref(),
             Some("data:image/png;base64,iVBORw0KGgoAAA==")
         );
-        assert!(data_url(&[0xFF, 0xD8, 0xFF, 0xE0])
+        assert!(data_url(&[0xFF, 0xD8, 0xFF, 0xE0], MAX_PHOTO_BYTES)
             .unwrap()
             .starts_with("data:image/jpeg;base64,"));
-        assert!(data_url(b"GIF89a")
+        assert!(data_url(b"GIF89a", MAX_PHOTO_BYTES)
             .unwrap()
             .starts_with("data:image/gif;base64,"));
         // Not an image, an image the file would not keep, or too big for a
         // small photo: none.
-        assert_eq!(data_url(b"<svg onload=alert(1)>"), None);
-        assert_eq!(data_url(b"RIFF\0\0\0\0WEBPVP8 "), None);
+        assert_eq!(data_url(b"<svg onload=alert(1)>", MAX_PHOTO_BYTES), None);
+        assert_eq!(data_url(b"RIFF\0\0\0\0WEBPVP8 ", MAX_PHOTO_BYTES), None);
         let mut big = png.to_vec();
         big.resize(MAX_PHOTO_BYTES + 1, 0);
-        assert_eq!(data_url(&big), None);
+        assert_eq!(data_url(&big, MAX_PHOTO_BYTES), None);
         // What is made is what the file may keep, and nothing else.
-        assert!(is_photo(&data_url(png).unwrap()));
+        assert!(is_photo(&data_url(png, MAX_PHOTO_BYTES).unwrap()));
         assert!(!is_photo("data:image/svg+xml;base64,PHN2Zz4="));
         assert!(!is_photo("data:image/png;base64,<b>"));
         // An image type over bytes of another kind, or of none.
@@ -339,7 +339,7 @@ mod tests {
         assert!(!is_photo("data:image/jpeg;base64,iVBORw0KGgo="));
         assert!(!is_photo("data:image/webp;base64,UklGRgAAAABXRUJQ"));
         for bytes in [&b"GIF87a"[..], b"GIF89a", &[0xFF, 0xD8, 0xFF]] {
-            assert!(is_photo(&data_url(bytes).unwrap()));
+            assert!(is_photo(&data_url(bytes, MAX_PHOTO_BYTES).unwrap()));
         }
         assert!(!is_photo("https://avatars.githubusercontent.com/u/1"));
         assert_eq!(
@@ -363,7 +363,7 @@ mod tests {
         };
         // Never tried: a few a check, each person once.
         assert_eq!(due(&photos, &people, 0), ["ana", "bruno", "carla"]);
-        let ana = data_url(b"\x89PNG\r\n\x1a\n").unwrap();
+        let ana = data_url(b"\x89PNG\r\n\x1a\n", MAX_PHOTO_BYTES).unwrap();
         photos.record("Ana", Some(ana.clone()), 0);
         photos.record("bruno", None, 0);
         assert_eq!(due(&photos, &people, 1), ["carla", "davi"]);
@@ -459,7 +459,11 @@ mod tests {
         assert_eq!(robot_face("cursor", None), None);
         // Kept between launches beside the people's.
         let mut photos = Photos::default();
-        photos.record("cursor[bot]", data_url(b"\x89PNG\r\n\x1a\n"), 1);
+        photos.record(
+            "cursor[bot]",
+            data_url(b"\x89PNG\r\n\x1a\n", MAX_PHOTO_BYTES),
+            1,
+        );
         assert_eq!(Photos::from_json(&photos.to_json()), photos);
     }
 }

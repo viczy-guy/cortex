@@ -313,6 +313,11 @@ export interface IslandPrefs {
   warn_disk: boolean;
   warn_left: boolean;
   warn_disk_under: number;
+  /** The music (#314): on the island, its bars on the closed one, Spotify opened with its window, and closed after ten minutes paused. */
+  music: boolean;
+  music_bars: boolean;
+  music_window: boolean;
+  music_closes: boolean;
 }
 /** As `cortex_core::prefs::SOUND_FAMILIES` (#259): glass, wood, or today's notes once. */
 export type SoundFamily = "glass" | "wood" | "once";
@@ -335,7 +340,7 @@ export const NOTICE_SWITCH: Partial<Record<GithubNotice["kind"], NoticeSwitch>> 
 /** The open island's sections What's new can point at, as `cortex_core::prefs::ISLAND_TABS`; "notices" is Home. */
 export type IslandTab = "notices" | "agents" | "prs" | "atlantis";
 /** Settings' parts: each one a place to open Settings at (`SETTINGS_PLACES`). Its cards hold them (`CARDS`, src/settings/parts.ts). */
-export const SETTINGS_PAGES = ["overview", "notices", "island", "look", "general", "skills", "about", "tasks", "agents", "reviewer", "github", "cleanup", "suggestion"] as const;
+export const SETTINGS_PAGES = ["overview", "notices", "island", "look", "general", "skills", "about", "tasks", "agents", "reviewer", "github", "cleanup", "music", "suggestion"] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const ISLAND_TABS: readonly IslandTab[] = ["notices", "agents", "prs", "atlantis"];
 /** What an agent has installed (#227), by name and what for: only shown. */
@@ -725,6 +730,46 @@ export interface Cleaned {
   trash: boolean | null;
 }
 export const CLEANUP_EVENT = "cortex://cleanup";
+
+export const MUSIC_EVENT = "cortex://music";
+export interface MusicTrack {
+  id: string;
+  name: string;
+  artist: string;
+  album: string;
+  /** 0 when Spotify did not say. */
+  ms: number;
+}
+/** As `cortex_core::music::Repeat`. */
+export const REPEATS = ["off", "list", "one"] as const;
+export type MusicRepeat = (typeof REPEATS)[number];
+/** As `MusicView` in src-tauri's music.rs (#314). */
+export interface MusicView {
+  installed: boolean;
+  running: boolean;
+  /** Whether the Mac lets Ferlo ask things of Spotify. */
+  access: "allowed" | "ask" | "asking" | "denied";
+  /** The last thing asked of it had no answer. */
+  silent: boolean;
+  opening: boolean;
+  /** As of `at`. */
+  now: { playing: boolean; track: MusicTrack | null; position: number; at: number };
+  /** `null` until it was asked. */
+  volume: number | null;
+  shuffle: boolean | null;
+  repeat: MusicRepeat;
+  cover: string | null;
+  played: MusicTrack[];
+  bytes: number | null;
+}
+export type MusicAsk =
+  | { do: "play" | "pause" | "next" | "previous" }
+  | { do: "seek"; ms: number }
+  | { do: "volume"; level: number }
+  | { do: "repeat"; mode: MusicRepeat }
+  | { do: "shuffle"; on: boolean }
+  | { do: "track"; id: string };
+export type MusicChoice = "shown" | "bars" | "window" | "closes";
 /** The folders you chose for Cleanup (#311), each from your home ("~/code"). */
 export interface CleanupFolders {
   look: string[];
@@ -863,6 +908,13 @@ export const api = {
   cleanupFolderPick: (list: CleanupList) => invoke<CleanupFolders | null>("cleanup_folder_pick", { list }),
   /** Out of "never", the system asks first: `null` on a no. */
   cleanupFolderDrop: (list: CleanupList, folder: string) => invoke<CleanupFolders | null>("cleanup_folder_drop", { list, folder }),
+  musicView: () => invoke<MusicView>("music_view"),
+  /** Its section opened: how everything is, and its memory. */
+  musicLook: () => invoke<void>("music_look"),
+  musicDo: (ask: MusicAsk) => invoke<void>("music_do", { ask }),
+  /** "allow": the Mac asks you, or its settings open when you said no before. */
+  musicApp: (what: "open" | "quit" | "allow") => invoke<void>("music_app", { what }),
+  musicSet: (what: MusicChoice, on: boolean) => invoke<void>("music_set", { what, on }),
   jiraView: () => invoke<JiraItem[]>("jira_view"),
   /** `today`: where you are, as YYYY-MM-DD. `insteadOf`: the question you rewrote. */
   jiraAsk: (text: string, model: string, today: string, insteadOf: number | null) => invoke<void>("jira_ask", { text, model, today, insteadOf }),

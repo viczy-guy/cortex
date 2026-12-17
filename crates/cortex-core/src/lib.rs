@@ -4,6 +4,9 @@
 //! [`event::HookEvent`] values and plain timestamps, which keeps it fully
 //! unit-testable.
 
+// The preferences are one object of more than sixty keys, to `json!`.
+#![recursion_limit = "256"]
+
 pub mod analysis;
 pub mod approval;
 pub mod atlantis;
@@ -21,6 +24,7 @@ pub mod github;
 pub mod hooks;
 pub mod jira;
 pub mod look;
+pub mod music;
 pub mod notices;
 pub mod people;
 pub mod photos;

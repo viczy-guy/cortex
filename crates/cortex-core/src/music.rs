@@ -1,0 +1,373 @@
+//! The music (#314): the Spotify already on the Mac, shown and controlled.
+//! Spotify says by itself when a song starts, pauses or ends; what is asked
+//! of it is AppleScript, worded here and only here. Time is an argument.
+
+use serde::{Deserialize, Serialize};
+
+pub const APP: &str = "com.spotify.client";
+/// Ten minutes paused, and it may be closed, when you chose so.
+pub const IDLE_MS: u64 = 10 * 60 * 1000;
+const MAX_TEXT: usize = 200;
+/// What played lately.
+const MAX_PLAYED: usize = 10;
+/// "Only this song" goes back to its start this long before its end: later,
+/// Spotify may have gone on to the next one.
+const BEFORE_END_MS: u64 = 900;
+/// The longest blend of one song into the next Spotify offers, and a little.
+const BLEND_MS: u64 = 13_000;
+/// A song you skipped yourself is not brought back.
+const SKIPPED_MS: u64 = 4_000;
+/// Between what a script answers: in no song's name.
+const BETWEEN: char = '\u{1f}';
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Track {
+    pub id: String,
+    pub name: String,
+    pub artist: String,
+    pub album: String,
+    /// Its length; 0 when Spotify did not say.
+    pub ms: u64,
+}
+
+impl Track {
+    /// `None` without a name: an ad, or nothing. Texts are cut, never refused.
+    pub fn new(id: &str, name: &str, artist: &str, album: &str, ms: u64) -> Option<Self> {
+        let cut = |text: &str| -> String {
+            let text = text.chars().filter(|c| !c.is_control());
+            text.take(MAX_TEXT).collect::<String>().trim().to_owned()
+        };
+        let name = cut(name);
+        (!name.is_empty() && !id.starts_with("spotify:ad:")).then(|| Self {
+            id: cut(id),
+            name,
+            artist: cut(artist),
+            album: cut(album),
+            ms,
+        })
+    }
+}
+
+/// One of Spotify's own addresses for a song or an episode: what may go in a script.
+fn is_playable(id: &str) -> bool {
+    let of = |kind: &str| id.strip_prefix("spotify:")?.strip_prefix(kind);
+    of("track:")
+        .or_else(|| of("episode:"))
+        .is_some_and(|id| id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    #[default]
+    Off,
+    /// The playlist or the album, Spotify's own.
+    List,
+    /// Only this song: Spotify lets nobody else ask for it, so Ferlo takes
+    /// the song back to its start.
+    One,
+}
+
+/// What plays, as of `at`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Playing {
+    pub playing: bool,
+    pub track: Option<Track>,
+    pub position: u64,
+    pub at: u64,
+}
+
+impl Playing {
+    /// What Spotify told by itself: its state's word, the song, and where it is, in seconds.
+    pub fn told(state: &str, track: Option<Track>, seconds: f64, at: u64) -> Self {
+        let playing = state == "Playing" && track.is_some();
+        let track = track.filter(|_| state != "Stopped");
+        let seconds = if seconds.is_finite() { seconds } else { 0.0 };
+        Self {
+            playing,
+            position: (seconds.clamp(0.0, 86_400.0) * 1000.0) as u64,
+            track,
+            at,
+        }
+    }
+
+    pub fn position_at(&self, now: u64) -> u64 {
+        let gone = if self.playing {
+            now.saturating_sub(self.at)
+        } else {
+            0
+        };
+        let end = self.track.as_ref().map_or(0, |track| track.ms);
+        let at = self.position.saturating_add(gone);
+        if end > 0 {
+            at.min(end)
+        } else {
+            at
+        }
+    }
+
+    fn is_song(&self, other: &Self) -> bool {
+        self.track.as_ref().map(|t| &t.id) == other.track.as_ref().map(|t| &t.id)
+    }
+}
+
+/// What you ask of it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Ask {
+    Play,
+    Pause,
+    Next,
+    Previous,
+    Seek {
+        ms: u64,
+    },
+    Volume {
+        level: u8,
+    },
+    Repeat {
+        mode: Repeat,
+    },
+    Shuffle {
+        on: bool,
+    },
+    /// One of those that played, again.
+    Track {
+        id: String,
+    },
+    /// Ferlo's own, for "only this song": back to its start, if it is ending.
+    #[serde(skip)]
+    Again,
+}
+
+impl Ask {
+    /// The line that asks for it; `None` for one that is not to be asked.
+    fn line(&self) -> Option<String> {
+        Some(match self {
+            Self::Play => "play".into(),
+            Self::Pause => "pause".into(),
+            Self::Next => "next track".into(),
+            Self::Previous => "previous track".into(),
+            Self::Seek { ms } => format!("set player position to {}", ms / 1000),
+            Self::Volume { level } => format!("set sound volume to {}", (*level).min(100)),
+            Self::Repeat { mode: Repeat::One } => String::new(),
+            Self::Repeat { mode } => format!("set repeating to {}", *mode == Repeat::List),
+            Self::Shuffle { on } => format!("set shuffling to {on}"),
+            Self::Track { id } if is_playable(id) => format!("play track \"{id}\""),
+            Self::Track { .. } => return None,
+            Self::Again => "if (duration of current track) - ((player position) * 1000) < 3000 then set player position to 0".into(),
+        })
+    }
+
+    /// It changes which song plays: what comes next is your doing.
+    fn skips(&self) -> bool {
+        matches!(self, Self::Next | Self::Previous | Self::Track { .. })
+    }
+}
+
+/// Asks `what`, then how everything is; only how it is, without `what`. A
+/// closed Spotify answers nothing, and no script opens it; one that does not
+/// answer is waited for `seconds`. [`read`] reads it.
+pub fn script(what: Option<&Ask>, seconds: u64) -> Option<String> {
+    let (line, wait) = match what {
+        // What it was asked shows a moment later.
+        Some(ask) => (ask.line()?, "delay 0.2"),
+        None => (String::new(), ""),
+    };
+    // Numbers as whole ones: the others are written with your region's comma.
+    Some(format!(
+        "if application id \"{APP}\" is not running then return \"\"
+try
+with timeout of {seconds} seconds
+tell application id \"{APP}\"
+{line}
+{wait}
+set d to character id 31
+set said to (player state as text) & d & (sound volume as integer) & d & repeating & d & shuffling
+try
+set said to said & d & (((player position) * 1000) as integer)
+set one to current track
+set said to said & d & (duration of one as integer) & d & (id of one) & d & (name of one) & d & (artist of one) & d & (album of one)
+set said to said & d & (artwork url of one)
+end try
+return said
+end tell
+end timeout
+on error number failed
+return \"error\" & failed
+end try"
+    ))
+}
+
+/// What came back from a script.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    Answer(Answer),
+    /// It is not open, or not yet.
+    Closed,
+    /// The Mac does not let Ferlo ask things of it.
+    Refused,
+    /// It did not answer, or not in words known here.
+    Nothing,
+}
+
+/// How everything is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub playing: Playing,
+    pub volume: u8,
+    pub repeating: bool,
+    pub shuffling: bool,
+    pub cover: Option<String>,
+}
+
+pub fn read(text: &str, at: u64) -> Said {
+    match text.trim() {
+        "" | "error-600" => Said::Closed,
+        "error-1743" => Said::Refused,
+        _ => answer(text, at).map_or(Said::Nothing, Said::Answer),
+    }
+}
+
+fn answer(text: &str, at: u64) -> Option<Answer> {
+    let parts: Vec<&str> = text.trim_end_matches('\n').split(BETWEEN).collect();
+    let part = |i: usize| parts.get(i).copied().unwrap_or_default();
+    let number = |i: usize| part(i).trim().parse::<u64>().unwrap_or(0);
+    let state = match part(0) {
+        "playing" => "Playing",
+        "paused" => "Paused",
+        "stopped" => "Stopped",
+        _ => return None,
+    };
+    let track = Track::new(part(6), part(7), part(8), part(9), number(5));
+    Some(Answer {
+        playing: Playing::told(state, track, number(4) as f64 / 1000.0, at),
+        volume: part(1).trim().parse::<u8>().ok()?.min(100),
+        repeating: part(2) == "true",
+        shuffling: part(3) == "true",
+        cover: cover(part(10)),
+    })
+}
+
+/// The album's cover, on Spotify's own pictures server, whichever of its
+/// names was told; the middle size of the ones it keeps, enough for the island.
+fn cover(url: &str) -> Option<String> {
+    let (host, id) = url.trim().strip_prefix("https://")?.split_once("/image/")?;
+    let its = host == "i.scdn.co" || host.ends_with(".spotifycdn.com");
+    let hex = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit());
+    let (size, rest) = match id.strip_prefix("ab67616d0000b273") {
+        Some(rest) => ("ab67616d00001e02", rest),
+        None => ("", id),
+    };
+    (its && hex).then(|| format!("https://i.scdn.co/image/{size}{rest}"))
+}
+
+/// What plays, what played, and what Ferlo itself has to do about it.
+#[derive(Debug, Default)]
+pub struct Player {
+    now: Playing,
+    /// Only this song.
+    one: bool,
+    paused_at: Option<u64>,
+    skipped_at: Option<u64>,
+    played: Vec<Track>,
+}
+
+/// What is due by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Due {
+    /// The song is ending, and it is the one to repeat.
+    Again,
+    /// Paused for ten minutes.
+    Close,
+}
+
+impl Player {
+    pub fn now(&self) -> &Playing {
+        &self.now
+    }
+
+    pub fn repeats_one(&self) -> bool {
+        self.one
+    }
+
+    /// The last ones, the newest first, without the one on now.
+    pub fn played(&self) -> &[Track] {
+        let on = self.now.track.as_ref();
+        match self.played.first() {
+            Some(first) if on.is_some_and(|on| on.id == first.id) => &self.played[1..],
+            _ => &self.played,
+        }
+    }
+
+    /// What was due is done, or could not be: it is not due again by itself.
+    pub fn settled(&mut self, due: Due, worked: bool) {
+        match due {
+            Due::Again if !worked => self.one = false,
+            Due::Again => {}
+            Due::Close => self.paused_at = None,
+        }
+    }
+
+    /// You asked for something.
+    pub fn asked(&mut self, ask: &Ask, now: u64) {
+        if ask.skips() {
+            self.skipped_at = Some(now);
+        }
+        if let Ask::Repeat { mode } = ask {
+            self.one = *mode == Repeat::One;
+        }
+    }
+
+    /// What plays now. `true` when the song to repeat ended before Ferlo took
+    /// it back (one song blending into the next): the one before is to play.
+    pub fn hear(&mut self, next: Playing, now: u64) -> bool {
+        let before = std::mem::replace(&mut self.now, next);
+        if self.now.playing || self.now.track.is_none() {
+            self.paused_at = None;
+        } else if before.playing || self.paused_at.is_none() {
+            self.paused_at = Some(now);
+        }
+        if let Some(track) = self.now.track.as_ref().filter(|_| self.now.playing) {
+            if self.played.first().is_none_or(|last| last.id != track.id) {
+                self.played.retain(|one| one.id != track.id);
+                self.played.insert(0, track.clone());
+                self.played.truncate(MAX_PLAYED);
+            }
+        }
+        let yours = self
+            .skipped_at
+            .is_some_and(|at| now.saturating_sub(at) < SKIPPED_MS);
+        let ended = before.track.as_ref().is_some_and(|track| {
+            before.playing && track.ms > 0 && before.position_at(now) + BLEND_MS >= track.ms
+        });
+        self.one && ended && !yours && self.now.playing && !self.now.is_song(&before)
+    }
+
+    /// How long until something is due, `close`: you chose to close it when paused.
+    pub fn wait(&self, now: u64, close: bool) -> Option<u64> {
+        let again = self.now.track.as_ref().filter(|track| {
+            self.one && self.now.playing && track.ms > BEFORE_END_MS + self.now.position
+        });
+        let again =
+            again.map(|track| (track.ms - BEFORE_END_MS).saturating_sub(self.now.position_at(now)));
+        let idle = self.paused_at.filter(|_| close);
+        let idle = idle.map(|at| at.saturating_add(IDLE_MS).saturating_sub(now));
+        [again, idle].into_iter().flatten().min()
+    }
+
+    /// What is due now.
+    pub fn due(&self, now: u64, close: bool) -> Option<Due> {
+        if self.wait(now, close)? > 0 {
+            return None;
+        }
+        Some(if self.now.playing {
+            Due::Again
+        } else {
+            Due::Close
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

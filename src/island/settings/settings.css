@@ -16,6 +16,7 @@
 .main--settings [data-card="reviewer"] { --hue: var(--teal-300); }
 .main--settings [data-card="github"] { --hue: var(--tone-blue); }
 .main--settings [data-card="cleanup"] { --hue: var(--pink-400); }
+.main--settings [data-card="music"] { --hue: var(--music); }
 .main--settings [data-card="suggestion"] { --hue: var(--amber-400); }
 
 /* How things are. */

@@ -51,6 +51,7 @@ body {
 .nav-item[data-page="reviewer"] { --tint: var(--tile-reviewer); }
 .nav-item[data-page="github"] { --tint: var(--tile-github); }
 .nav-item[data-page="cleanup"] { --tint: var(--tile-cleanup); }
+.nav-item[data-page="music"] { --tint: var(--tile-music); }
 .nav-item[data-page="suggestion"] { --tint: var(--tile-suggestion); }
 
 /* ---- The page ----------------------------------------------------------- */

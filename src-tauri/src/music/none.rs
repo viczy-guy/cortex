@@ -1,0 +1,26 @@
+//! No Spotify to show outside a Mac, yet: the section is not there.
+
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use super::Msg;
+
+pub fn listen(_: Sender<Msg>) {}
+pub fn installed() -> bool {
+    false
+}
+pub fn running() -> bool {
+    false
+}
+pub fn bytes() -> Option<u64> {
+    None
+}
+pub fn tell(_: &str, _: Duration) -> Option<String> {
+    None
+}
+pub fn open(_: bool) -> bool {
+    false
+}
+pub fn quit() -> bool {
+    false
+}

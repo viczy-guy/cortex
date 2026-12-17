@@ -31,7 +31,15 @@ follows [Semantic Versioning](https://semver.org).
   it first shows you exactly what would go, on one card with No, Edit and
   Allow; until then nothing is changed. It deletes nothing. Copy any message,
   and rewrite one of yours to ask again in its place. Its face is beside the
-  Terminal in Agents, too (#309).
+  Terminal in Agents, too (#309). While it works, its face is on the closed
+  island, reading, with what it does now; when it is done it comes out with a
+  balloon of its own and a sound no other notice has (#313).
+- **Music:** the Spotify on your Mac, on the island. What plays is at the
+  sidebar's foot, with pause and next; Music has the cover, the place in the
+  song, the volume, shuffle, what played lately, and repeat: off, the list, or
+  only this song. Three bars move on the closed island while it plays. Pressing
+  play opens Spotify with no window, and it can close by itself after ten
+  minutes paused, to give its memory back. The Mac asks you once (#314).
 - **Cleanup:** what takes your disk and your memory, in the sidebar. Build
   folders, `node_modules` of idle projects and caches go to the Trash once
   you confirm the list; what cannot be undone (Docker's unused images,
@@ -43,7 +51,7 @@ follows [Semantic Versioning](https://semver.org).
 - **Settings inside the island:** every setting in its own section, with how
   things are on top and a search that leads to the very setting. They are the
   same pages as before, now by subject: Personalization, General, Tasks and
-  agenda, Agents, Reviewer, GitHub, Cleanup and Suggestions; "Open in a
+  agenda, Agents, Reviewer, GitHub, Cleanup, Music and Suggestions; "Open in a
   window" is still there. What leaves you less protected (disconnecting
   Claude Code, quitting) is asked by the system itself, in its own window.
   Cleanup's has two new lists: the folders where it looks for projects, and

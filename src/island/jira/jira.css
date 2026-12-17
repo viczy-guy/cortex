@@ -9,7 +9,68 @@
 .jira-eyes { fill: var(--white); }
 .jira-face--thinks .jira-light { animation: jira-light 1.1s ease-in-out infinite; }
 @keyframes jira-light { 50% { opacity: 0.25; } }
-@media (prefers-reduced-motion: reduce) { .jira-face--thinks .jira-light { animation: none; } }
+/* It reads: its eyes go along the line and back. */
+.jira-face--thinks .jira-eyes { animation: jira-reads 2.2s ease-in-out infinite; }
+@keyframes jira-reads { 0%, 100% { transform: translateX(-2px); } 55% { transform: translateX(2px); } 70% { transform: translateX(-2px); } }
+.jira-arc { fill: none; stroke: var(--white); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.jira-face--glad .jira-light { fill: var(--tone-green); }
+.jira-face--sad .jira-light { fill: var(--tone-red); }
+
+/* Outside its section (#313): its face and what it does on the closed island... */
+.btn.bot-sign { display: inline-flex; flex: none; align-items: center; gap: 7px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: var(--text-md) var(--font); }
+.bot-sign--says { max-width: 300px; }
+.bot-sign > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notch > .bot-sign:not(.bot-sign--says) { margin-left: 2px; }
+.bot-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--tone-blue) 12%, transparent); }
+.btn.bot-row-go { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.bot-row-go > span { display: flex; flex-direction: column; min-width: 0; font-size: var(--text-sm); }
+.bot-row-go small { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+
+/* ...and, once it ends, its balloon: its face out of the island, what it says in a bubble of its own. */
+.bot-balloon { display: flex; align-items: flex-start; gap: 14px; padding: 6px 2px 2px; --bot: var(--tone-blue); }
+.bot-balloon--sad { --bot: var(--tone-red); }
+.bot-balloon > .jira-face { margin-top: 4px; }
+.bot-bubble {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--bot) 45%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bot) 14%, var(--notch));
+}
+/* Its tail, toward the face. */
+.bot-bubble::before {
+  position: absolute;
+  top: 20px;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  border: inherit;
+  border-width: 0 0 1px 1px;
+  background: inherit;
+  content: "";
+  rotate: 45deg;
+}
+.bot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bot-head > b { font-size: var(--text-md); }
+.bot-ask { overflow: hidden; color: var(--text-dim); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.bot-said { display: -webkit-box; margin: 0; overflow: hidden; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.bot-bubble .btn.jira-tool { align-self: center; opacity: 1; }
+.bot-bubble > .actions { margin-top: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .bot-balloon--new > .jira-face { animation: bot-up 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+  .bot-balloon--new.bot-balloon--sad > .jira-face { animation: bot-up 0.4s ease-out both, shake 0.35s 0.4s 3; }
+  .bot-balloon--new > .bot-bubble { animation: bot-says 0.35s 0.25s cubic-bezier(0.3, 1.4, 0.5, 1) both; transform-origin: 0 26px; }
+}
+@keyframes bot-up { from { opacity: 0; transform: translateY(26px) scale(0.6) rotate(-14deg); } 60% { transform: translateY(-4px) scale(1.06) rotate(5deg); } }
+@keyframes bot-says { from { opacity: 0; transform: scale(0.7); } }
+@media (prefers-reduced-motion: reduce) { .jira-face--thinks :is(.jira-light, .jira-eyes) { animation: none; } }
+/* Nobody looking (#51): still. */
+.island--away :is(.jira-light, .jira-eyes) { animation: none; }
 
 /* The conversation fills what its section has; where you ask stays under it. */
 .main--jira { padding-bottom: 0; }

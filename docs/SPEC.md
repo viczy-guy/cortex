@@ -48,11 +48,12 @@ are doing.
 - **Closed, peek, card, open** (#305). *Closed*, a pill that says what waits
   for you, one thing at a time (at most five, a new one every 2.6 s, with
   dots), and how many there are; "all good" with none. It stays closed while
-  sessions run. *Peek*, the pointer over it: the first two things, how many
+  sessions run. Three green bars while Spotify plays (#314). *Peek*, the pointer over it: the first two things, how many
   more, how much is new, and **See all**; it closes 0.35 s after the pointer
   leaves. *Card*, an agent stopped on a permission or a question: the pill
   grows into that card, and goes back once the last one is answered; or, with
-  no card, a reminder (#307, see [Tasks](#tasks-307)).
+  no card, a reminder (#307, see [Tasks](#tasks-307)) or, for a moment, what
+  a bot just answered (#313, see [JiraBot](#jirabot-309)).
   *Open*, a click on the pill: the island is 660 × 600 points, with a sidebar,
   until a click outside or Esc. It opens on Home, or on the section picked in
   the last ten minutes. **0% CPU** while nothing changes: the turns stop with
@@ -74,8 +75,8 @@ are doing.
   size is kept, and a double click on the grip puts it back as it came.
 - **The sidebar** (#305): Home; Work: Tasks and Agents always, PRs while GitHub is on
   with an account shown, and Atlantis from the first time the island has a
-  plan's card to show since Ferlo started; Tools: the Terminal and Cleanup; Settings at its
-  foot. Always in that order. Each counts what it holds; Home's number
+  plan's card to show since Ferlo started; Tools: the Terminal and Cleanup; at its
+  foot, what Spotify plays (#314, see [Music](#music-314)) and Settings. Always in that order. Each counts what it holds; Home's number
   is what waits for you, in the color of the most urgent. The line beside it
   drags it from 46 to 280 points (178 as it comes; a double click or Home and
   End, ← and → by the keyboard): under 110 it shrinks to its icons, and
@@ -139,8 +140,8 @@ are doing.
   It has volume (#254): flat layers (a darker copy behind for the
   thickness, the body, the face) slide by different amounts toward the
   mouse, the face the most, and with the mouse near it floats a point.
-  A click on the island (not on a button) makes it happy (a squash, a
-  heart); three within 1.5 s dizzy (blue, spiral eyes, stars); six within
+  A click on the island (not on a button), or on the mascot of the open
+  one (#313), makes it happy (a squash, a heart); three within 1.5 s dizzy (blue, spiral eyes, stars); six within
   4 s angry (red, the anger mark, steam), then it sulks for 3 s (a "…",
   clicks ignored); asleep, a click startles it (a "!"). Blue and red show
   only there, always with their symbol. When the color rises it turns its
@@ -882,7 +883,7 @@ invalid question among them. Anything else is left to the terminal.
   a call is told 10 minutes before (Settings: on time, 10 or 30), any other
   thing on time.
 - **The list:** late, today, tomorrow, next days, no date, done (the last 50
-  are kept). A click opens a task in place: its name, its description, its
+  are kept). A click opens a task in place, and the same click, its arrow or Esc closes it (#313): its name, its description, its
   steps, what it is tied to (pull requests in sight, Atlantis plans,
   conversations at work, kept with their title), its urgency, when to tell, the day, the repeat.
   Done on one that repeats turns it to its next day. Done, deleted or put off
@@ -934,8 +935,19 @@ Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
   leaves and it goes last. No pencil while it answers.
 - **What you see:** each thing it read as a line ("Read PROJ-12"), then the
   answer. A link opens only on a site your account opened; any other is
-  plain text. An answer that came with the island closed is a line on the
-  pill and on Home until you see it.
+  plain text.
+- **Away from its section** (#313) it is never a notice like the others.
+  *At work*, its face is on the closed island, its eyes going over what it
+  reads, with what it does now when nothing waits for you; the pointer over
+  it, a line with **Stop**; in the sidebar, the green dot. *Once it ends*, its
+  face comes out of the island with a balloon: the start of the answer, or
+  why it could not, with **See the answer**, copy and, when nothing was
+  changed, **Try again**. The balloon goes after 12 seconds (not under the
+  pointer), or with **–**; what is left is a line on the pill and on Home
+  until you see the answer. Its sound is its own, two beeps and a note going
+  up (down, when it failed), under the same volume, quiet hours and "which
+  notices ring" as the rest; Settings has it to listen to. With nobody
+  looking, no balloon and no sound: the line.
 - **A change** (comment, move, edit, create a card) is never made when it
   asks. At the end of its answer one card shows them all, at most 5: which
   card, the comment whole, each field as it was and as it would be. No,
@@ -1027,6 +1039,41 @@ is over; a click opens Cleanup on that part, × puts it away.
 While one is on, Ferlo looks once a minute (at the programs, every five), and
 never while nobody is at the computer.
 
+## Music (#314)
+
+The Spotify app already on the Mac, shown and controlled (macOS;
+`src/island/music/`, `src-tauri/src/music.rs`, rules in
+`cortex-core/src/music.rs`). Spotify is what plays: Ferlo has no account,
+key or sound of its own in it.
+
+- **Where:** at the sidebar's foot, the cover, the song, pause and next, and
+  a click opens Music; on the closed island, three bars while it plays, still
+  with nobody looking; in the peek, a line with the same controls, until ten
+  minutes after a pause. Settings hides all of it, or only the bars.
+- **Music:** the cover, the song, the artist and the album; where the song is
+  and the volume, both dragged; previous, play and pause, next; shuffle; the
+  last ten songs since Ferlo opened (a click plays one again, out of the list
+  playing now); how much memory Spotify takes and **Close now**.
+- **Repeat:** off, the list (the playlist or album, Spotify's own), or this
+  song. Spotify lets no other app ask for the last one, so Ferlo takes the
+  song back to its start 0.9 s before its end; when Spotify blends one song
+  into the next, it goes back to the one before. A song you skip is skipped.
+  It holds while Ferlo is open.
+- **How it knows:** Spotify tells the Mac's other apps when a song starts,
+  pauses or changes; nothing is polled. The cover, the volume, shuffle and
+  repeat are asked of it, by AppleScript worded in Rust, as is each control.
+- **Permission:** the Mac asks, once, whether Ferlo may control Spotify, and
+  only after a click of yours; before it, only what Spotify tells by itself
+  shows. Ferlo keeps the version it was allowed in (`music_allowed`), for
+  another one may be asked about again. Refused, Music says where to change it.
+- **Closed:** play opens it, with no window unless you choose so, and it goes
+  on with what it had. After ten minutes paused it can be closed by itself
+  (off), as its own menu does, never by force.
+- **What leaves the computer:** only the cover's download, from Spotify's
+  pictures server (`i.scdn.co`), up to 200 KB, kept in memory.
+- **Not there:** the playlist's other songs. The Spotify app does not tell
+  them; only an account's sign-in would.
+
 ## Hook installer
 
 On a new install, the island's First steps offer it (**Review the change ›**),
@@ -1045,7 +1092,7 @@ same pages open in a window of their own with **Open in a window ↗**, from
 the menu bar or by opening Ferlo again. Each subject is a card:
 Personalization (Notices & sounds, Island, Appearance), General (the app,
 Skills and plugins, About), Tasks and agenda, Agents, Reviewer, GitHub,
-Cleanup and Suggestions. A card of several parts has a way to each on top.
+Cleanup, Music and Suggestions. A card of several parts has a way to each on top.
 Every change is saved at once and says **Saved**; a change that fails says
 why under its row.
 
