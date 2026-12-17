@@ -38,13 +38,20 @@ pub fn find(home: &Path, places: &Places) -> Vec<(Kind, PathBuf)> {
     }
     for folder in look {
         let folder = home.join(folder);
-        if !in_vault(home, &folder) {
-            projects(home, places, &folder, 1, &mut found);
+        // Become a link since it was picked, it is not the one you picked.
+        if !unlinked(home, &folder) || in_vault(home, &folder) {
+            continue;
+        }
+        if let Some(now) = real(home, &folder) {
+            projects(home, places, &home.join(now), 1, &mut found);
         }
     }
-    let caches = std::fs::read_dir(home.join(APP_CACHES));
+    let caches = places
+        .enters(Path::new(APP_CACHES))
+        .then(|| std::fs::read_dir(home.join(APP_CACHES)).ok());
     found.extend(
         caches
+            .flatten()
             .into_iter()
             .flatten()
             .flatten()
@@ -58,6 +65,13 @@ pub fn find(home: &Path, places: &Places) -> Vec<(Kind, PathBuf)> {
 pub fn takes(home: &Path, places: &Places, path: &Path) -> bool {
     path.strip_prefix(home)
         .is_ok_and(|inside| places.takes(inside))
+}
+
+/// `path` as it is under your home, by its real name: a link to elsewhere is elsewhere.
+pub fn real(home: &Path, path: &Path) -> Option<String> {
+    let path = path.canonicalize().ok()?;
+    let inside = path.strip_prefix(home.canonicalize().ok()?).ok()?;
+    inside.to_str().map(str::to_owned)
 }
 
 /// Whether `folder` is an Obsidian vault, or in one: never looked into.
@@ -112,8 +126,8 @@ fn projects(
     }
 }
 
-/// Whether `path` is, now, a folder of `kind` in your home, reached without a link.
-pub fn still(home: &Path, kind: Kind, path: &Path) -> bool {
+/// Whether `path` is a folder in your home, reached without a link.
+fn unlinked(home: &Path, path: &Path) -> bool {
     let Ok(inside) = path.strip_prefix(home) else {
         return false;
     };
@@ -126,6 +140,17 @@ pub fn still(home: &Path, kind: Kind, path: &Path) -> bool {
         if !std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.is_dir()) {
             return false;
         }
+    }
+    true
+}
+
+/// Whether `path` is, now, a folder of `kind` in your home, reached without a link.
+pub fn still(home: &Path, kind: Kind, path: &Path) -> bool {
+    let Ok(inside) = path.strip_prefix(home) else {
+        return false;
+    };
+    if !unlinked(home, path) {
+        return false;
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let file = |at: &Path| std::fs::symlink_metadata(at).is_ok_and(|meta| meta.is_file());
@@ -242,9 +267,11 @@ fn modified_ms(meta: &Metadata) -> Option<u64> {
 }
 
 /// When a project was last worked on: its own files and what git wrote,
-/// never what was installed or built in it. `known` keeps each repository's.
+/// never what was installed or built in it, nor what you said never to enter.
+/// `known` keeps each repository's.
 pub fn worked_on(
     home: &Path,
+    places: &Places,
     project: &Path,
     now_ms: u64,
     known: &mut HashMap<PathBuf, Option<u64>>,
@@ -257,12 +284,13 @@ pub fn worked_on(
         .unwrap_or(project);
     *known
         .entry(root.to_path_buf())
-        .or_insert_with(|| last_change(root, now_ms))
+        .or_insert_with(|| last_change(home, places, root, now_ms))
 }
 
 /// Its last use: of a `node_modules`, its project's too.
 pub fn used(
     home: &Path,
+    places: &Places,
     kind: Kind,
     path: &Path,
     measured: Measured,
@@ -272,12 +300,12 @@ pub fn used(
     match (kind, path.parent()) {
         (Kind::Node, Some(project)) => measured
             .newest_ms
-            .and_then(|at| Some(at.max(worked_on(home, project, now_ms, known)?))),
+            .and_then(|at| Some(at.max(worked_on(home, places, project, now_ms, known)?))),
         _ => measured.newest_ms,
     }
 }
 
-fn last_change(root: &Path, now_ms: u64) -> Option<u64> {
+fn last_change(home: &Path, places: &Places, root: &Path, now_ms: u64) -> Option<u64> {
     let mut newest = [".git/HEAD", ".git/index", ".git/logs/HEAD"]
         .iter()
         .filter_map(|at| std::fs::symlink_metadata(root.join(at)).ok())
@@ -300,7 +328,11 @@ fn last_change(root: &Path, now_ms: u64) -> Option<u64> {
                 continue;
             };
             if meta.is_dir() {
-                open.push(entry.path());
+                let path = entry.path();
+                let inside = path.strip_prefix(home);
+                if inside.is_ok_and(|inside| places.enters(inside)) {
+                    open.push(path);
+                }
             } else {
                 newest = newest.max(modified_ms(&meta));
             }
@@ -327,6 +359,7 @@ pub enum Outcome {
 /// `runs` says whether a running program is in it.
 pub fn clean(
     home: &Path,
+    places: &Places,
     kind: Kind,
     path: &Path,
     now_ms: u64,
@@ -337,10 +370,11 @@ pub fn clean(
     if gone() {
         return Outcome::Gone;
     }
-    if !still(home, kind, path) {
+    if !takes(home, places, path) || !still(home, kind, path) {
         return Outcome::Failed;
     }
-    let used = used(home, kind, path, measure(path), now_ms, &mut HashMap::new());
+    let known = &mut HashMap::new();
+    let used = used(home, places, kind, path, measure(path), now_ms, known);
     // A project worked on since it was shown is not idle any more.
     let back = kind == Kind::Node && !listed(kind, 1, used, now_ms);
     if back || busy(used, now_ms) || runs(path) {
@@ -357,12 +391,17 @@ pub fn clean(
     }
 }
 
-/// What has been in `folder` (Downloads) since before `before_ms`: how many, and their size.
-pub fn older(folder: &Path, before_ms: u64) -> std::io::Result<(usize, u64)> {
+/// What has been in `folder` (Downloads) since before `before_ms`: how many,
+/// and their size; `allowed` says which may be looked at.
+pub fn older(
+    folder: &Path,
+    before_ms: u64,
+    allowed: impl Fn(&Path) -> bool,
+) -> std::io::Result<(usize, u64)> {
     let mut all = (0, 0);
     for entry in std::fs::read_dir(folder)?.flatten() {
         let Ok(meta) = entry.metadata() else { continue };
-        if entry.file_name().to_string_lossy().starts_with('.') {
+        if entry.file_name().to_string_lossy().starts_with('.') || !allowed(&entry.path()) {
             continue;
         }
         // One unpacked keeps its first date: it counts from when it came.

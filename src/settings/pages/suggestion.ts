@@ -22,6 +22,8 @@ function sender(): string | null {
   return (accounts.find((a) => a.active && a.state === "ok") ?? accounts.find((a) => a.state === "ok"))?.login ?? null;
 }
 
+/** What is being written, for when the page is built again (the island, in another language); not what is on its way. */
+let written: { kind: SuggestionKind; text: string } = { kind: "idea", text: "" };
 let focus: () => void = () => undefined;
 /** The menu bar's "Send a suggestion…" (#250): the box, the cursor in it. */
 export const focusSuggestion = (): void => focus();
@@ -46,7 +48,7 @@ export function suggestionPart(page: HTMLElement): void {
 }
 
 function suggestionSection(): HTMLElement {
-  let kind: SuggestionKind = "idea";
+  let kind = written.kind;
   /** "Ferlo 0.12.0 · macOS 26.2", from Rust: what goes with it. */
   let about = "";
   let sending = false;
@@ -56,11 +58,13 @@ function suggestionSection(): HTMLElement {
 
   const kinds = segmented(t("suggest.kind"), KINDS.map((k) => [k, t(`suggest.kind.${k}`)] as const), (k) => {
     kind = k;
+    written.kind = k;
   });
   kinds.set(kind);
   const top = el("div", "sug-top");
   top.append(el("span", "sug-label", t("suggest.kind")), kinds.el);
   const field = textArea(t("suggest.field"), MAX, t("suggest.placeholder"));
+  field.input.value = written.text;
   const as = el("span");
   const line = el("div", "sug-foot");
   line.append(as, field.count);
@@ -95,6 +99,7 @@ function suggestionSection(): HTMLElement {
   const foot = sectionFoot("");
 
   const draw = (): void => {
+    written = { kind, text: sending ? "" : field.input.value };
     const login = sender();
     const empty = field.input.value.trim() === "";
     as.textContent = login ? [t("suggest.as", login), about].filter(Boolean).join(" · ") : about ? t("suggest.with", about) : "";
@@ -155,7 +160,8 @@ function suggestionSection(): HTMLElement {
     about = text;
     draw();
   }, () => undefined);
-  draw();
+  // The count and the buttons: a value set from here fires no input.
+  field.input.dispatchEvent(new Event("input"));
 
   const node = section(t("suggest.title"));
   node.append(form, done, error, foot);

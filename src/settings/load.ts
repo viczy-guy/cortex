@@ -13,7 +13,7 @@ import {
 } from "../shared/ipc";
 import { drawAbout, versionFailed } from "./pages/about";
 import { drawAgents, drawAgentsFound, hooksEvent, loadHooksStatus, retryHooks, rulesFailed, showRules } from "./pages/agents";
-import { drawGeneral } from "./pages/general";
+import { drawGeneral, refreshStartup } from "./pages/general";
 import { drawGithub, githubEvent } from "./pages/github";
 import { drawIsland, refreshScreens } from "./pages/island";
 import { drawLook } from "./pages/look";
@@ -46,6 +46,7 @@ function showRequests(view: RequestsView): void {
  */
 export function cameForward(): void {
   void refreshScreens();
+  void refreshStartup();
   retryHooks();
 }
 

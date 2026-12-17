@@ -697,6 +697,8 @@ export interface CleanupView {
   left: CleanupLeft[];
   apps: { pid: number; name: string; bytes: number }[];
   folders: CleanupFolder[];
+  /** Why none is listed: the folders you chose could not be read. */
+  unread: string | null;
   docker: number | null;
   trash: number | null;
   downloads: { count: number; bytes: number } | null;

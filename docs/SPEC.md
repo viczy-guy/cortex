@@ -998,9 +998,9 @@ Not looked into: Documents, Desktop and Downloads (on a Mac), Library (but
 for the folders above), hidden folders, an Obsidian vault, and deeper than 8 folders.
 In Settings (#311) you pick, in the system's own window, the folders where it looks for
 projects (then only there, Documents included) and the ones it never enters: nothing in
-them is listed or moved, the known caches included, nor a folder that holds one; it is
-looked at again when you confirm. Only folders in your home, by their real name, in a
-private file of Ferlo's (`cleanup.json`); a file that cannot be read lists nothing. On
+them is listed, measured or moved, the known caches included, nor a folder that holds
+one; it is asked again for each folder right before it goes, by the name it has then. Only folders in your home, by their real name, in a
+private file of Ferlo's (`cleanup.json`); a file that cannot be read lists no folder, and Cleanup says why. On
 Windows and Linux there are no programs, memory or emptying the Trash.
 
 ## Hook installer

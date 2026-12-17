@@ -114,6 +114,15 @@ impl Places {
         folders.len() < before
     }
 
+    /// With the name each folder never entered has by now (`real`), besides the
+    /// one it was picked by: renamed in another case or spelling of its
+    /// accents, or become a link, it is still the one you meant.
+    pub fn as_now(mut self, real: impl Fn(&str) -> Option<String>) -> Self {
+        let now: Vec<_> = self.never.iter().filter_map(|one| real(one)).collect();
+        self.never.extend(now);
+        self
+    }
+
     /// Whether the folder `inside` your home may be looked into.
     pub fn enters(&self, inside: &Path) -> bool {
         !self.never.iter().any(|never| inside.starts_with(never))
@@ -155,6 +164,16 @@ mod tests {
         );
         assert!(places.enters(Path::new("work/app/target")));
         assert!(!places.takes(Path::new("work/app/target")), "it holds one");
+    }
+
+    #[test]
+    fn a_folder_never_entered_is_so_by_the_name_it_has_now_too() {
+        let places = places(&[], &["Work/Client", "gone"])
+            .as_now(|one| (one == "Work/Client").then(|| "Work/client".to_owned()));
+        for folder in ["Work/Client/app", "Work/client/app", "gone/app"] {
+            assert!(!places.takes(Path::new(folder)), "{folder}");
+        }
+        assert!(places.takes(Path::new("Work/other")));
     }
 
     #[test]

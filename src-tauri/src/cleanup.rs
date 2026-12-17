@@ -11,6 +11,7 @@ pub(crate) mod folders;
 mod mac;
 
 use cortex_core::cleanup::memory::Memory;
+use cortex_core::cleanup::places::Places;
 use cortex_core::cleanup::programs::App;
 use cortex_core::cleanup::{self as core, Disk, Folder, MAX_CLEANED, OLD_DOWNLOAD_MS};
 use cortex_core::transcripts::Agent;
@@ -97,6 +98,8 @@ pub struct View {
     left: Vec<LeftRunning>,
     apps: Vec<App>,
     folders: Vec<Folder>,
+    /// Why no folder is listed: the ones you chose could not be read.
+    unread: Option<String>,
     /// What Docker's unused images take.
     docker: Option<u64>,
     /// What the Trash takes, when the system lets Ferlo see it.
@@ -216,21 +219,28 @@ fn look_at_folders(app: &AppHandle) {
         (!inner.view.measured, inner.places)
     };
     // Not readable: what you said never to enter is not known, so nothing is listed.
-    let found = folders::read().map(|places| disk::find(&home, &places));
+    let (places, unread) = match folders::guard(&home) {
+        Ok(places) => (places, None),
+        Err(why) => (Default::default(), Some(why)),
+    };
+    let found = match unread {
+        None => disk::find(&home, &places),
+        Some(_) => Vec::new(),
+    };
     let mut folders = Vec::new();
     let mut projects = HashMap::new();
     let mut told = Instant::now();
-    for (kind, path) in found.unwrap_or_default() {
+    for (kind, path) in found {
         let now = crate::state::now_ms();
         // An idle project first: the others' `node_modules` need no measuring.
         if let (core::Kind::Node, Some(project)) = (kind, path.parent()) {
-            let used = disk::worked_on(&home, project, now, &mut projects);
+            let used = disk::worked_on(&home, &places, project, now, &mut projects);
             if !core::listed(kind, 1, used, now) {
                 continue;
             }
         }
         let measured = disk::measure(&path);
-        let used = disk::used(&home, kind, &path, measured, now, &mut projects);
+        let used = disk::used(&home, &places, kind, &path, measured, now, &mut projects);
         // A path that is not text could not be asked for.
         let Some(text) = path
             .to_str()
@@ -250,29 +260,36 @@ fn look_at_folders(app: &AppHandle) {
         });
         if first && told.elapsed() >= TELL {
             told = Instant::now();
-            change(app, |view| view.folders.clone_from(&folders));
+            folders::holding(&home, |places| {
+                folders.retain(|folder| allowed(&home, &places, folder));
+                change(app, |view| view.folders.clone_from(&folders));
+            });
         }
     }
     folders.sort_by_key(|folder| std::cmp::Reverse(folder.bytes));
     let docker = docker();
     let images = docker.as_ref().and_then(docker_unused);
     // What was cleaned while measuring, or is not to be looked into any more.
-    let places = folders::read().ok();
-    folders.retain(|folder| {
-        let path = Path::new(&folder.path);
-        let allowed = |places| disk::takes(&home, places, path);
-        path.exists() && places.as_ref().is_some_and(allowed)
-    });
-    change(app, |view| {
-        view.folders = folders;
-        view.docker = images;
-        view.measured = true;
+    folders::holding(&home, |places| {
+        folders.retain(|one| Path::new(&one.path).exists() && allowed(&home, &places, one));
+        change(app, |view| {
+            view.folders = folders;
+            view.unread = unread;
+            view.docker = images;
+            view.measured = true;
+        });
     });
     let state = app.state::<CleanupState>();
     let mut inner = state.lock();
     inner.docker = docker;
     // Your folders changed meanwhile: measured again the next time it opens.
     inner.measured_at = (inner.places == asked).then(Instant::now);
+}
+
+/// Whether you let it take `folder`: not when that could not be read.
+fn allowed(home: &Path, places: &Result<Places, String>, folder: &Folder) -> bool {
+    let places = places.as_ref();
+    places.is_ok_and(|places| disk::takes(home, places, Path::new(&folder.path)))
 }
 
 /// What the disk has free, and the Trash holds.
@@ -323,9 +340,8 @@ pub async fn cleanup_clean(
         let _done = Cleaning(app.clone());
         let home = crate::hooks::home()?;
         // As you chose them by now: none of what you said never to enter goes.
-        let places = folders::read()?;
-        let allowed = |folder: &Folder| disk::takes(&home, &places, Path::new(&folder.path));
-        if !chosen.iter().all(allowed) {
+        let places = Ok(folders::guard(&home)?);
+        if !chosen.iter().all(|one| allowed(&home, &places, one)) {
             return Err(UNKNOWN.to_owned());
         }
         Ok(clean_now(&app, &home, chosen, docker, trash))
@@ -370,7 +386,13 @@ fn clean_now(
         let path = PathBuf::from(&folder.path);
         let now = crate::state::now_ms();
         let trash = crate::transcripts::tidy::move_to_trash;
-        match disk::clean(home, folder.kind, &path, now, runs, trash) {
+        // Read for each: the ones before may have taken minutes, and you may
+        // have said "never" to this one meanwhile.
+        let outcome = folders::holding(home, |places| match places {
+            Ok(places) => disk::clean(home, &places, folder.kind, &path, now, runs, trash),
+            Err(_) => Outcome::Failed,
+        });
+        match outcome {
             Outcome::Moved => {
                 cleaned.count += 1;
                 cleaned.bytes += folder.bytes;
@@ -529,9 +551,16 @@ pub async fn cleanup_show(app: AppHandle, what: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn cleanup_downloads(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let folder = crate::hooks::home()?.join("Downloads");
+        let home = crate::hooks::home()?;
+        let places = folders::guard(&home)?;
+        let folder = home.join("Downloads");
         let before = crate::state::now_ms().saturating_sub(OLD_DOWNLOAD_MS);
-        let (count, bytes) = disk::older(&folder, before).map_err(|e| e.to_string())?;
+        let allowed = |path: &Path| disk::takes(&home, &places, path);
+        let (count, bytes) = if places.enters(Path::new("Downloads")) {
+            disk::older(&folder, before, allowed).map_err(|e| e.to_string())?
+        } else {
+            (0, 0)
+        };
         change(&app, |view| {
             view.downloads = Some(Downloads { count, bytes });
         });

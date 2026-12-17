@@ -5,7 +5,7 @@
  */
 
 import { button, el } from "../../shared/dom";
-import { language, t } from "../../shared/i18n";
+import { fromRust, language, t } from "../../shared/i18n";
 import { api, type Cleaned, type CleanupFolder, type CleanupView } from "../../shared/ipc";
 import { waited } from "../github/reviews";
 import { focusOnDraw, keepFocus } from "../history/history";
@@ -14,7 +14,7 @@ import { chosen, type Chosen, DOCKER, forGood, isNothing, isPicked, marks, size,
 type Kind = CleanupFolder["kind"];
 const DEV: readonly Kind[] = ["xcode", "rust", "node", "downloaded"];
 
-let view: CleanupView = { turn: 0, mac: false, measuring: false, measured: false, disk: null, memory: null, left: [], apps: [], folders: [], docker: null, trash: null, downloads: null };
+let view: CleanupView = { turn: 0, mac: false, measuring: false, measured: false, disk: null, memory: null, left: [], apps: [], folders: [], unread: null, docker: null, trash: null, downloads: null };
 const picks = new Map<string, boolean>();
 const unfolded = new Set<Kind>();
 /** What you are asked about: first what goes, then, again, what is gone for good. */
@@ -62,13 +62,14 @@ export function cleanupItems(redraw: () => void): HTMLElement[] {
   const of = (kind: Kind): CleanupFolder[] => view.folders.filter((folder) => folder.kind === kind);
   const dev = [...DEV.flatMap((kind) => group(kind, of(kind), redraw)), ...(view.docker === null ? [] : [gone(DOCKER, view.docker, redraw)])];
   const system = [...group("apps", of("apps"), redraw), ...(view.mac ? [gone(TRASH, view.trash, redraw)] : []), downloads(redraw)];
-  const waits = el("p", "clean-none", t(view.measured ? "cleanup.clean" : "cleanup.measuring"));
+  const waits = view.unread ? el("p", "clean-none clean-unread", fromRust(view.unread)) : el("p", "clean-none", t(view.measured ? "cleanup.clean" : "cleanup.measuring"));
   return [
     head(),
     ...bars(),
     ...(view.mac ? [title(t("cleanup.left", view.left.length)), ...(view.left.length > 0 ? view.left.map((one) => leftRow(one, redraw)) : [el("p", "clean-none", t(view.memory || view.measured ? "cleanup.leftNone" : "cleanup.measuring"))])] : []),
     title(t("cleanup.dev")),
-    ...(dev.length > 0 ? dev : [waits]),
+    ...(view.unread ? [waits] : []),
+    ...(dev.length > 0 || view.unread ? dev : [waits]),
     title(t("cleanup.system")),
     ...system,
     ...(view.apps.length > 0 ? [title(t("cleanup.apps")), ...view.apps.map((one) => appRow(one, redraw)), el("p", "clean-hint", t("cleanup.ram"))] : []),

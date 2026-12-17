@@ -74,7 +74,7 @@ function build(): Built {
   const failed = el("p", "set-failed");
   failed.setAttribute("role", "alert");
   const inWindow = button("btn-neutral set-window", t("set.window"), () => {
-    api.openSettings(shown ? partsOf(shown)[0] : undefined).then(() => { failed.textContent = ""; }, () => { failed.textContent = t("set.notOpen"); });
+    api.openSettings().then(() => { failed.textContent = ""; }, () => { failed.textContent = t("set.notOpen"); });
   });
   head.append(words, inWindow);
   const status = el("div", "set-status");

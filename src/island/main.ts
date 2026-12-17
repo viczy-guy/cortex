@@ -318,7 +318,10 @@ setSettingsHooks({
   aside: () => {
     foldNow();
     render();
-    return () => openOn("settings");
+    // Opened on something else meanwhile (a card that came), it stays there.
+    return () => {
+      if (!pinned) openOn("settings");
+    };
   },
 });
 

@@ -52,6 +52,7 @@ export async function loadExtensions(ask = false): Promise<void> {
 
 /** The page's bar (who, and the search), once; the lists under it are drawn again. */
 export function skillsPart(page: HTMLElement): void {
+  query = "";
   const picks = segmented<Who>(t("ext.who"), [["claude-code", "Claude Code"], ["codex", "Codex"]], (id) => {
     who = id;
     draw();

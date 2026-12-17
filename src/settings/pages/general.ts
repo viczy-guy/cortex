@@ -103,6 +103,18 @@ export function generalPart(page: HTMLElement): void {
   draw();
 }
 
+/** Nothing tells when it changes in the other place Settings is in, or in the system's own: read when shown. */
+export async function refreshStartup(): Promise<void> {
+  if (startupBusy || !S.startup) return;
+  const before = S.startup;
+  const now = await api.autostartStatus().catch(() => before);
+  // Changed here meanwhile: that is newer.
+  if (startupBusy || S.startup !== before) return;
+  S.startup = now;
+  draw();
+  changed();
+}
+
 async function setStartup(enabled: boolean, error: HTMLElement): Promise<void> {
   if (startupBusy) return;
   startupBusy = true;

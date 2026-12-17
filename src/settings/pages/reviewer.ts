@@ -35,6 +35,9 @@ interface Controls {
 let controls: Controls | null = null;
 let current: Reviewer | null = null;
 let typing: number | undefined;
+/** Leaving the window saves what is being written; built again (another language), only the fields in sight. */
+let leave: () => void = () => undefined;
+window.addEventListener("pagehide", () => leave());
 /** The last save: an older one's reply arrives late and is not shown. */
 let saving = 0;
 /** Saves go one after the other: Rust runs them on any thread, and an older one applied last would undo a newer click. */
@@ -151,10 +154,12 @@ function reviewerSection(): HTMLElement {
     typing = window.setTimeout(saveInstruction, 600);
   });
   instruction.addEventListener("blur", saveInstruction);
-  window.addEventListener("pagehide", () => {
+  // Built again: what was being written in the fields before these goes first.
+  leave();
+  leave = () => {
     saveInstruction();
     commitName();
-  });
+  };
   const instructionTitle = el("div", "row-title", t("reviewer.instruction"));
   const instructionLine = stackRow(instructionTitle, field.root);
   explained(instructionLine, instructionTitle, t("reviewer.instructionHelp"));

@@ -105,6 +105,63 @@ fn it_looks_only_where_you_said_and_takes_nothing_from_where_you_said_never() {
     assert_eq!(home.found_in(&places), [web]);
 }
 
+/// The places as Cleanup reads them: with the names the folders have now.
+fn now_named(home: &Home, places: &Places) -> Places {
+    let name = |one: &str| real(&home.0, &home.0.join(one));
+    places.clone().as_now(name)
+}
+
+#[test]
+fn a_folder_never_entered_is_so_when_renamed_in_another_case() {
+    let home = Home::new("case");
+    home.node("Work/Client");
+    // Only where both names are the same folder.
+    if !home.0.join("work/client").exists() {
+        return;
+    }
+    let mut places = Places::default();
+    places.add(List::Never, "Work/Client").unwrap();
+    fs::rename(home.0.join("Work/Client"), home.0.join("Work/client")).unwrap();
+    assert!(home.found_in(&now_named(&home, &places)).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_to_look_into_become_a_link_is_not_followed() {
+    let home = Home::new("look-link");
+    home.node("private/site");
+    let mut places = Places::default();
+    places.add(List::Look, "code").unwrap();
+    std::os::unix::fs::symlink(home.0.join("private"), home.0.join("code")).unwrap();
+    assert!(home.found_in(&places).is_empty());
+    let went = RefCell::new(Vec::new());
+    let path = home.0.join("private/site/node_modules");
+    places.add(List::Never, "private").unwrap();
+    let later = now() + 400 * DAY_MS;
+    let trash = to_trash(&went);
+    let outcome = clean(&home.0, &places, Kind::Node, &path, later, |_| false, trash);
+    assert_eq!(outcome, Outcome::Failed);
+    assert!(went.borrow().is_empty() && path.exists());
+}
+
+#[test]
+fn a_project_s_last_use_is_read_without_entering_what_you_said_never_to() {
+    let home = Home::new("used");
+    home.file("repo/.git/HEAD");
+    home.file("repo/private/notes.txt");
+    let project = home.node("repo/app").parent().unwrap().to_owned();
+    let later = fs::File::open(home.0.join("repo/private/notes.txt")).unwrap();
+    later
+        .set_modified(UNIX_EPOCH + std::time::Duration::from_millis(now() + DAY_MS))
+        .unwrap();
+    let used =
+        |places: &Places| worked_on(&home.0, places, &project, now(), &mut HashMap::new()).unwrap();
+    assert!(used(&Places::default()) > now());
+    let mut places = Places::default();
+    places.add(List::Never, "repo/private").unwrap();
+    assert!(used(&places) <= now());
+}
+
 #[test]
 fn a_folder_in_a_vault_is_not_looked_into_even_when_you_point_at_it() {
     let home = Home::new("vault");
@@ -162,6 +219,7 @@ fn a_link_is_never_followed_nor_moved() {
     symlink(precious, &target).unwrap();
     let outcome = clean(
         &home.0,
+        &Places::default(),
         Kind::Rust,
         &target,
         later,
@@ -175,6 +233,7 @@ fn a_link_is_never_followed_nor_moved() {
     let through = home.0.join("way/app/target");
     let outcome = clean(
         &home.0,
+        &Places::default(),
         Kind::Rust,
         &through,
         later,
@@ -191,7 +250,17 @@ fn what_is_in_use_stays_and_the_rest_goes() {
     let target = home.rust("code/app");
     let went = RefCell::new(Vec::new());
     let kind = Kind::Rust;
-    let outcome = |now, runs| clean(&home.0, kind, &target, now, |_| runs, to_trash(&went));
+    let outcome = |now, runs| {
+        clean(
+            &home.0,
+            &Places::default(),
+            kind,
+            &target,
+            now,
+            |_| runs,
+            to_trash(&went),
+        )
+    };
     assert_eq!(outcome(now(), false), Outcome::Busy, "just built");
     assert_eq!(outcome(now() + DAY_MS, true), Outcome::Busy, "it runs");
     assert!(target.is_dir());
@@ -206,7 +275,15 @@ fn a_trash_that_says_yes_and_leaves_it_there_is_a_failure() {
     let home = Home::new("stays");
     let target = home.rust("code/app");
     let later = now() + DAY_MS;
-    let outcome = clean(&home.0, Kind::Rust, &target, later, |_| false, |_| Ok(()));
+    let outcome = clean(
+        &home.0,
+        &Places::default(),
+        Kind::Rust,
+        &target,
+        later,
+        |_| false,
+        |_| Ok(()),
+    );
     assert_eq!(outcome, Outcome::Failed);
 }
 
@@ -225,7 +302,15 @@ fn nothing_outside_the_home_or_of_another_kind_is_moved() {
         (Kind::Xcode, home.0.as_path()),
         (Kind::Rust, &home.0.join("notes/../notes")),
     ] {
-        let outcome = clean(&home.0, kind, path, later, |_| false, to_trash(&went));
+        let outcome = clean(
+            &home.0,
+            &Places::default(),
+            kind,
+            path,
+            later,
+            |_| false,
+            to_trash(&went),
+        );
         assert_eq!(outcome, Outcome::Failed, "{}", path.display());
     }
     assert!(went.borrow().is_empty());
@@ -239,14 +324,17 @@ fn a_project_is_in_use_while_any_of_its_repository_is() {
     home.file("code/mono/packages/new/index.js");
     let known = &mut HashMap::new();
     let project = home.0.join("code/mono/packages/old");
-    let used = worked_on(&home.0, &project, now(), known).unwrap();
+    let used = worked_on(&home.0, &Places::default(), &project, now(), known).unwrap();
     assert!(now() - used < 60_000);
     assert!(known.contains_key(&home.0.join("code/mono")));
     // What was installed is not work.
     let alone = home.0.join("code/alone");
     fs::create_dir_all(alone.join("node_modules/a")).unwrap();
     fs::write(alone.join("node_modules/a/i.js"), "x").unwrap();
-    assert_eq!(worked_on(&home.0, &alone, now(), known), None);
+    assert_eq!(
+        worked_on(&home.0, &Places::default(), &alone, now(), known),
+        None
+    );
 }
 
 #[test]
@@ -263,6 +351,7 @@ fn modules_just_installed_in_an_idle_project_are_in_use() {
     let outcome = |now| {
         clean(
             &home.0,
+            &Places::default(),
             Kind::Node,
             &modules,
             now,
@@ -299,9 +388,9 @@ fn old_downloads_are_counted_not_touched() {
     home.file("Downloads/b/c.bin");
     home.file("Downloads/.hidden");
     let folder = home.0.join("Downloads");
-    assert_eq!(older(&folder, now() - DAY_MS).unwrap(), (0, 0));
-    let (count, size) = older(&folder, now() + DAY_MS).unwrap();
+    assert_eq!(older(&folder, now() - DAY_MS, |_| true).unwrap(), (0, 0));
+    let (count, size) = older(&folder, now() + DAY_MS, |_| true).unwrap();
     assert_eq!(count, 2);
     assert!(size >= 18_000);
-    assert!(older(&home.0.join("none"), now()).is_err());
+    assert!(older(&home.0.join("none"), now(), |_| true).is_err());
 }

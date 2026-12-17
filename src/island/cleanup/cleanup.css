@@ -69,6 +69,8 @@
 .clean-none, .clean-hint { margin: 0; padding: 2px; color: var(--text-dim); font-size: var(--text-sm); }
 .clean-hint { color: var(--text-faint); font-size: var(--text-xs); line-height: 1.45; }
 
+.clean-unread { color: var(--tone-red); line-height: 1.45; }
+
 .clean-foot { position: sticky; z-index: 2; bottom: 0; padding: 6px 0 2px; background: var(--notch); }
 .clean-marked { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 12px; font-size: 12.5px; }
 .clean-say { min-width: 0; color: var(--text-dim); }

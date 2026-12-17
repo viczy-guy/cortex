@@ -117,6 +117,7 @@ const FROM_RUST_PATTERNS: [RegExp, string][] = [
   [/^Preferences could not be read; nothing saved\.$/, "Não foi possível ler as preferências; nada foi salvo."],
   [/^cannot save rules: /, "não foi possível salvar as regras: "],
   [/^cannot read (.+?): /, "não foi possível ler $1: "],
+  [/it was changed outside Ferlo\. Delete it from Ferlo's data folder and choose your folders again; until then no folder is listed\.$/, "ele foi mudado fora do Ferlo. Apague-o da pasta de dados do Ferlo e escolha as suas pastas de novo; até lá, nenhuma pasta é listada."],
   [/^cannot write (.+?): /, "não foi possível gravar $1: "],
   [/^cannot follow the link (.+?): /, "não foi possível seguir o link $1: "],
   [/^relay not found at (.+?): /, "relay não encontrado em $1: "],
