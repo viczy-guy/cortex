@@ -66,11 +66,16 @@ export function musicOpened(): void {
 }
 
 /** Asks it; refused by the Mac before, its section says how to let it. */
+/** A song was just asked for: Spotify takes the window's focus for a moment. */
+let pickedAt = 0;
+export const musicPicked = (): boolean => Date.now() - pickedAt < 4000;
+
 function ask(what: MusicAsk, go?: () => void): void {
   // The Mac is asking you, or it is on its way: pressed again, it would do it twice.
   if (view.access === "asking" || view.opening) return;
   if (view.access === "denied" && go) return go();
   failed = null;
+  if (what.do === "track") pickedAt = Date.now();
   void api.musicDo(what).catch((reason: unknown) => void (failed = fromRust(String(reason))));
 }
 

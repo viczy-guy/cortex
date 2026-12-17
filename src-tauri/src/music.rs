@@ -26,6 +26,8 @@ const MAX_COVER_BYTES: usize = 200 * 1024;
 /// How long Spotify has to answer; the first time, you have to answer the Mac.
 const ANSWER_SECS: u64 = 10;
 const FIRST_ANSWER_SECS: u64 = 120;
+/// Asked for a song, Spotify comes to the front a moment after it answers.
+const HELD_FOR: Duration = Duration::from_secs(3);
 /// How long it has to open and play.
 const OPENING_TRIES: u32 = 30;
 const OPENING_EVERY: Duration = Duration::from_millis(700);
@@ -261,7 +263,15 @@ impl Deck {
         if let Ask::Volume { level } = ask {
             self.asked_volume = Some((*level).min(100));
         }
+        let song = matches!(ask, Ask::Track { .. });
+        if song {
+            // Until it answers: the Mac may have to ask you first.
+            spotify::hold(Duration::from_secs(FIRST_ANSWER_SECS));
+        }
         let said = self.ask(Some(ask));
+        if song {
+            spotify::hold_only(HELD_FOR);
+        }
         if matches!(ask, Ask::Repeat { .. }) && !matches!(said, Said::Answer(_)) {
             self.player.settled(Due::Again, false);
         }

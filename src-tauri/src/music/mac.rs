@@ -4,15 +4,17 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use cortex_core::music::{site::is_key, Playing, Track, APP};
 use tauri_nspanel::objc2::rc::{autoreleasepool, Retained};
 use tauri_nspanel::objc2::runtime::{AnyObject, NSObject};
 use tauri_nspanel::objc2::{define_class, msg_send, sel, AnyThread, DefinedClass};
 use tauri_nspanel::objc2_app_kit::{
-    NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
-    NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification,
+    NSApplicationActivationOptions, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
+    NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidLaunchApplicationNotification,
+    NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceDidUnhideApplicationNotification,
 };
 use tauri_nspanel::objc2_foundation::{
     NSDistributedNotificationCenter, NSNotification, NSNotificationSuspensionBehavior, NSNumber,
@@ -53,16 +55,83 @@ define_class!(
 
         #[unsafe(method(moved:))]
         fn moved(&self, notice: &NSNotification) {
-            // SAFETY: a constant of AppKit's.
-            let app = value(notice, unsafe { NSWorkspaceApplicationKey });
-            let app = app.and_then(|app| app.downcast::<NSRunningApplication>().ok());
-            let id = app.and_then(|app| app.bundleIdentifier());
-            if id.is_some_and(|id| id.to_string() == app_id()) {
+            if of_spotify(notice).is_some() {
                 let _ = self.ivars().send(Msg::Look);
+            }
+        }
+
+        #[unsafe(method(front:))]
+        fn front(&self, notice: &NSNotification) {
+            if let Some(app) = of_spotify(notice) {
+                send_back(&app);
             }
         }
     }
 );
+
+/// The app a notice is about, when it is Spotify.
+fn of_spotify(notice: &NSNotification) -> Option<Retained<NSRunningApplication>> {
+    // SAFETY: a constant of AppKit's.
+    let app = value(notice, unsafe { NSWorkspaceApplicationKey })?;
+    let app = app.downcast::<NSRunningApplication>().ok()?;
+    let id = app.bundleIdentifier()?;
+    (id.to_string() == app_id()).then_some(app)
+}
+
+/// How things were before a song was asked for: Spotify comes to the front
+/// with each one, with no way to ask it not to.
+struct Before {
+    hidden: bool,
+    /// The app you were in.
+    front: i32,
+    until: Instant,
+}
+
+static BEFORE: Mutex<Option<Before>> = Mutex::new(None);
+
+fn before() -> MutexGuard<'static, Option<Before>> {
+    BEFORE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// From now and for `long`, Spotify stays where it is; but in it, you stay in it.
+pub fn hold(long: Duration) {
+    let now = autoreleasepool(|_| {
+        // Just opened, it may be hidden and the one in front.
+        let it = open_one().filter(|it| it.isHidden() || !it.isActive())?;
+        let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        Some(Before {
+            hidden: it.isHidden(),
+            front: front.processIdentifier(),
+            until: Instant::now() + long,
+        })
+    });
+    *before() = now;
+}
+
+/// What is held goes on for `long` from now.
+pub fn hold_only(long: Duration) {
+    if let Some(before) = before().as_mut() {
+        before.until = Instant::now() + long;
+    }
+}
+
+fn send_back(app: &NSRunningApplication) {
+    let before = before();
+    let Some(before) = before.as_ref().filter(|b| Instant::now() < b.until) else {
+        return;
+    };
+    if before.hidden {
+        app.hide();
+    }
+    if before.front == app.processIdentifier() {
+        return;
+    }
+    let front = NSRunningApplication::runningApplicationWithProcessIdentifier(before.front);
+    if let Some(front) = front {
+        // At once: the Mac does not even change to the space Spotify is in.
+        front.activateWithOptions(NSApplicationActivationOptions::empty());
+    }
+}
 
 fn value(notice: &NSNotification, key: &NSString) -> Option<Retained<AnyObject>> {
     notice.userInfo()?.objectForKey(key)
@@ -120,6 +189,14 @@ pub fn listen(to: Sender<Msg>) {
                 .notificationCenter()
                 .addObserver_selector_name_object(&ear, sel!(moved:), Some(name), None);
         }
+        for name in [
+            NSWorkspaceDidActivateApplicationNotification,
+            NSWorkspaceDidUnhideApplicationNotification,
+        ] {
+            NSWorkspace::sharedWorkspace()
+                .notificationCenter()
+                .addObserver_selector_name_object(&ear, sel!(front:), Some(name), None);
+        }
     }
     std::mem::forget(ear);
 }
@@ -156,6 +233,7 @@ pub fn tell(script: &str, wait: Duration) -> Option<String> {
 
 /// `window`: in front, as a click in the Dock; else with nothing shown.
 pub fn open(window: bool) -> bool {
+    *before() = None;
     let args: &[&str] = if window {
         &["-b", app_id()]
     } else {
@@ -166,6 +244,7 @@ pub fn open(window: bool) -> bool {
 
 /// One of its own addresses, in its window.
 pub fn show(uri: &str) {
+    *before() = None;
     crate::cleanup::output(Path::new("/usr/bin/open"), &["-b", app_id(), uri], WAIT);
 }
 

@@ -88,7 +88,7 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
-import { musicBars, musicDrawn, musicFoot, musicItems, musicKey, musicOpened, musicRow, musicSays, musicThere, setMusic, setMusicPrefs, setMusicSite } from "./music/music";
+import { musicBars, musicDrawn, musicFoot, musicItems, musicKey, musicOpened, musicPicked, musicRow, musicSays, musicThere, setMusic, setMusicPrefs, setMusicSite } from "./music/music";
 import { cleanupEscape, cleanupItems, cleanupOpened, cleanupSays, cleanupTab, cleanupWarned, setCleanup, setCleanupPrefs, warnedLine } from "./cleanup/cleanup";
 import { foldJira, type JiraActions, jiraAsking, jiraBusy, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraPuck, jiraSays, jiraTelling, jiraTold, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
 import { botBalloon, botDoing, botRow, botSign } from "./jira/live";
@@ -2845,9 +2845,10 @@ async function start(): Promise<void> {
   await listen<Gaze>(GAZE_EVENT, ({ payload }) => onGaze(payload));
   await listen(OUTSIDE_CLICK_EVENT, foldAway);
   // Windows / Linux: the island only learns of an outside click if it had focus.
-  // The system's palette, picking a color in Settings, takes it too: not a click elsewhere.
+  // The system's palette, picking a color in Settings, takes it too, and so does Spotify,
+  // asked for a song, before it is sent back: not a click elsewhere.
   window.addEventListener("blur", () => {
-    if (!settingsPicking()) foldAway();
+    if (!settingsPicking() && !musicPicked()) foldAway();
   });
   // Esc puts the fan away (#86), and folds an island a click kept open (#255); the box has its own.
   document.addEventListener("keydown", (event) => {
