@@ -50,6 +50,12 @@ impl Drop for Home {
 fn now() -> u64 {
     crate::state::now_ms()
 }
+/// Open to write: Windows changes the date of no file open only to read.
+fn written_at(file: &Path, ms: u64) {
+    let file = fs::File::options().write(true).open(file).unwrap();
+    let when = UNIX_EPOCH + std::time::Duration::from_millis(ms);
+    file.set_modified(when).unwrap();
+}
 /// A trash of its own, beside the home; what went to it is noted.
 fn to_trash(went: &RefCell<Vec<PathBuf>>) -> impl Fn(&Path) -> Result<(), String> + '_ {
     |path| {
@@ -150,10 +156,7 @@ fn a_project_s_last_use_is_read_without_entering_what_you_said_never_to() {
     home.file("repo/.git/HEAD");
     home.file("repo/private/notes.txt");
     let project = home.node("repo/app").parent().unwrap().to_owned();
-    let later = fs::File::open(home.0.join("repo/private/notes.txt")).unwrap();
-    later
-        .set_modified(UNIX_EPOCH + std::time::Duration::from_millis(now() + DAY_MS))
-        .unwrap();
+    written_at(&home.0.join("repo/private/notes.txt"), now() + DAY_MS);
     let used =
         |places: &Places| worked_on(&home.0, places, &project, now(), &mut HashMap::new()).unwrap();
     assert!(used(&Places::default()) > now());
@@ -341,12 +344,8 @@ fn a_project_is_in_use_while_any_of_its_repository_is() {
 fn modules_just_installed_in_an_idle_project_are_in_use() {
     let home = Home::new("installed");
     let modules = home.node("code/old");
-    let at = |path: &Path, ms: u64| {
-        let when = UNIX_EPOCH + std::time::Duration::from_millis(ms);
-        fs::File::open(path).unwrap().set_modified(when).unwrap();
-    };
     let project = modules.parent().unwrap();
-    at(&project.join("package.json"), now() - 90 * DAY_MS);
+    written_at(&project.join("package.json"), now() - 90 * DAY_MS);
     let went = RefCell::new(Vec::new());
     let outcome = |now| {
         clean(
