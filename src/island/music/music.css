@@ -42,7 +42,25 @@
 @media (prefers-reduced-motion: reduce) { .music-bars > i { animation: none; } }
 
 /* Its section. */
-.music-card { display: flex; align-items: center; gap: 18px; padding: 16px; border-radius: 16px; background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+/* Above the list: the cover that flies to it comes from there. */
+.music-card { position: relative; z-index: 1; display: flex; align-items: center; gap: 18px; padding: 16px; border-radius: 16px; background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+.music-card > .music-side { position: relative; }
+.music-art { --side: 132px; position: relative; flex: none; width: var(--side); height: var(--side); }
+.music-art > .music-cover { position: absolute; inset: 0; transform-origin: 0 0; }
+.music-art > .music-cover > .side-icon { background: none; }
+
+/* The light of the cover's colors, one slowly round the other. */
+.music-glow { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.music-glow > i {
+  position: absolute;
+  inset: -40%;
+  background:
+    radial-gradient(closest-side at 30% 50%, color-mix(in srgb, var(--one) 34%, transparent), transparent),
+    radial-gradient(closest-side at 72% 45%, color-mix(in srgb, var(--two) 26%, transparent), transparent);
+  animation: music-glow 9s ease-in-out infinite alternate;
+  animation-delay: var(--beat, 0ms);
+}
+@keyframes music-glow { from { transform: translate(-3%, 3%); } to { transform: translate(7%, -5%) rotate(8deg); } }
 .music-side { display: flex; flex: 1; flex-direction: column; gap: 11px; min-width: 0; }
 .music-side > .music-words { flex: none; }
 .music-side > .music-words > b { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
@@ -81,13 +99,66 @@
 .music-one > i { flex: none; min-width: 22px; color: var(--text-faint); font-size: var(--text-xs); font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
 .music-one[aria-current] { background: color-mix(in srgb, var(--music) 12%, transparent); }
 .music-one[aria-current] > :is(i, b) { color: var(--music); }
-/* The whole list has a scroll of its own: what comes after it stays near. */
-.music-songs { position: relative; max-height: 296px; padding: 5px; overflow-y: auto; border-radius: 14px; background: var(--surface-raised); box-shadow: var(--shadow-raised); overscroll-behavior: contain; }
-.music-songs > .btn.music-one { flex: none; }
 .music-list-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.main-title > .music-list-name + .btn { flex: none; text-transform: none; letter-spacing: 0; }
+.roll-head > .btn { flex: none; text-transform: none; letter-spacing: 0; }
+.roll-head { min-height: 26px; }
+.roll-head > .roll-back { margin-inline: auto; }
+.roll-head > .roll-back[hidden] { display: none; }
 .btn.music-more { align-self: center; }
 .music-one > :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-one > b { flex: 0 1 auto; font-size: 12.5px; font-weight: 600; }
 .music-one > small { flex: 1; min-width: 60px; color: var(--text-dim); font-size: var(--text-xs); font-weight: 400; }
 .music-one > span { flex: none; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+
+/* What played, the song on now and what comes next (#315): one list that rolls. */
+.roll {
+  --tint: var(--music);
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  height: 296px;
+  padding: 24px 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  mask: linear-gradient(transparent, var(--ink-950) 30px, var(--ink-950) calc(100% - 44px), transparent);
+}
+.roll::-webkit-scrollbar { display: none; }
+.btn.roll-one { display: flex; flex: none; align-items: center; gap: 12px; width: 100%; padding: 5px 10px; border: 0; border-radius: 12px; background: none; color: var(--text); text-align: left; transition: background 0.2s; }
+.btn.roll-one:hover { background: var(--fill-faint); filter: none; }
+.btn.roll-one:focus-visible { outline-offset: -2px; }
+.roll-one > * { transition: opacity 0.25s, translate 0.25s cubic-bezier(0.22, 1.25, 0.36, 1); }
+.roll-one:is(:hover, :focus-visible):enabled > :is(.roll-art, .music-words) { translate: 4px 0; }
+.roll-one--past > * { opacity: 0.5; }
+.roll-one--past:is(:hover, :focus-visible) > * { opacity: 1; }
+.btn.roll-one:disabled { opacity: 0.45; }
+.roll-art { position: relative; display: grid; flex: none; place-items: center; width: 38px; height: 38px; overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--music) 14%, transparent); }
+.roll-art > img { width: 100%; height: 100%; object-fit: cover; }
+.roll-side { flex: none; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+
+/* Over the cover: a play sign under the pointer, the bars on the song on. */
+.roll-play, .roll-bars { position: absolute; inset: 0; background: color-mix(in srgb, var(--ink-950) 52%, transparent); }
+.roll-play { display: grid; place-items: center; opacity: 0; transition: opacity 0.18s; }
+.roll-play::before { width: 11px; height: 12px; margin-left: 2px; background: var(--white); clip-path: polygon(0 0, 100% 50%, 0 100%); content: ""; }
+.roll-one:is(:hover, :focus-visible):enabled .roll-play { opacity: 1; }
+.roll-one[aria-current] .roll-play { display: none; }
+.roll-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; padding: 16px 0; }
+.roll-bars > i { width: 4px; height: 100%; border-radius: 2px; background: var(--white); transform: scaleY(0.4); transform-origin: bottom; animation: music-bar 0.8s ease-in-out infinite alternate; animation-delay: var(--beat, 0ms); }
+.roll-bars > :nth-child(2) { transform: scaleY(0.95); animation-duration: 0.55s; }
+.roll-bars > :nth-child(3) { transform: scaleY(0.65); animation-duration: 1s; }
+
+.btn.roll-one[aria-current] { padding-block: 9px; background: linear-gradient(90deg, color-mix(in srgb, var(--tint) 26%, transparent), transparent 85%); }
+.roll-one[aria-current] > .roll-art { width: 52px; height: 52px; border-radius: 10px; }
+.roll-one[aria-current] > .music-words > b { font-size: 14.5px; }
+.roll-one[aria-current] > .roll-side { color: var(--text-2); }
+.roll-one--asked > .roll-art { animation: roll-asked 0.7s ease-in-out infinite alternate; }
+@keyframes roll-asked { to { opacity: 0.45; } }
+
+.roll--still .roll-bars > i { animation: none; transform: scaleY(0.25); }
+.island--away :is(.roll-bars > i, .roll-one--asked > .roll-art, .music-glow > i) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .roll-bars > i, .roll-one--asked > .roll-art, .music-glow > i { animation: none; }
+  .roll-one > *, .roll-play { transition: none; }
+}

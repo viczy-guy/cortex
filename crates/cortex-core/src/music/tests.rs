@@ -299,3 +299,84 @@ fn spotify_closes_after_ten_minutes_paused_only_when_you_chose_so() {
     player.hear(Playing::default(), 21 * MIN);
     assert_eq!(player.wait(40 * MIN, true), None);
 }
+
+#[test]
+fn going_on_to_a_song_stops_at_it_and_never_asks_for_more_than_the_site_told() {
+    let skip = |to: &str, by| script(Some(&skip(to, by, 1)), 10);
+    let to = song(7, 1).id;
+    let line = skip(&to, 3).unwrap();
+    assert!(line.contains("repeat 3 times\n"));
+    assert!(line.contains("set copies to 1\n"));
+    assert!(line.contains(&format!("(id of current track is \"{to}\")")));
+    assert!(skip(&to, 200).unwrap().contains("repeat 20 times\n"));
+    assert!(skip(&to, 0).unwrap().contains("repeat 1 times\n"));
+    assert_eq!(skip("\" & (do shell script \"x\") & \"", 1), None);
+    // From the page, as it writes it.
+    let told: Ask = serde_json::from_str(r#"{"do":"skip","to":"x","by":2}"#).unwrap();
+    assert_eq!(told, super::tests::skip("x", 2, 0));
+}
+
+fn skip(to: &str, by: u8, past: u8) -> Ask {
+    let to = to.to_owned();
+    Ask::Skip { to, by, past }
+}
+
+#[test]
+fn a_skip_is_counted_from_what_comes_next_by_now() {
+    let next = |now: u8, of: &[u8]| site::Next {
+        now: Some(song(now, 1)),
+        songs: of.iter().map(|n| song(*n, 1)).collect(),
+    };
+    let to = song(4, 1).id;
+    let count = |next: &site::Next, past| skip(&to, 3, past).counted(next);
+    // One of yours went in before it.
+    assert_eq!(count(&next(1, &[9, 2, 3, 4]), 0), Some(skip(&to, 4, 0)));
+    // The second of two.
+    let twice = next(1, &[4, 2, 3, 4]);
+    assert_eq!(count(&twice, 1), Some(skip(&to, 4, 1)));
+    assert_eq!(count(&twice, 0), Some(skip(&to, 1, 0)));
+    // It came on by itself meanwhile; or the site does not say.
+    assert_eq!(count(&next(4, &[5]), 0), None);
+    assert_eq!(count(&next(1, &[]), 0), Some(skip(&to, 3, 0)));
+}
+
+#[test]
+fn a_long_skip_is_not_undone_by_only_this_song() {
+    let mut player = Player::default();
+    player.asked(&Ask::Repeat { mode: Repeat::One }, 0);
+    player.hear(on(1, 3 * MIN - 5_000, 0), 0);
+    let far = skip("x", 20, 0);
+    player.asked(&far, 1_000);
+    player.done(&far, 9_000);
+    assert!(!player.hear(on(2, 0, 9_000), 9_000));
+}
+
+#[test]
+fn the_songs_skipped_on_the_way_are_not_shown_after_the_one_asked_for() {
+    let mut player = Player::default();
+    player.done(&skip("x", 3, 0), 10_000);
+    player.hear(on(9, 0, 10_000), 10_000);
+    assert!(player.is_past(&on(7, 0, 9_000)));
+    assert!(!player.is_past(&on(9, 0, 9_800)));
+    assert!(!player.is_past(&on(10, 0, 12_000)));
+}
+
+#[test]
+fn a_song_keeps_the_cover_spotify_tells_only_when_asked() {
+    let covered = |n: u8, cover: Option<&str>| Playing {
+        track: Some(Track {
+            cover: cover.map(Into::into),
+            ..song(n, 3 * MIN)
+        }),
+        ..on(n, 0, 0)
+    };
+    let mut player = Player::default();
+    player.hear(covered(1, None), 0);
+    player.hear(covered(1, Some("one")), 1);
+    player.hear(covered(1, None), 2);
+    let now = player.now().track.clone().unwrap();
+    assert_eq!(now.cover.as_deref(), Some("one"));
+    player.hear(covered(2, None), 3);
+    assert_eq!(player.now().track.clone().unwrap().cover, None);
+    assert_eq!(player.played()[0].cover.as_deref(), Some("one"));
+}

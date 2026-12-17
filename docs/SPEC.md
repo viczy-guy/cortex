@@ -1052,9 +1052,10 @@ own in it, and needs no account but for the whole playlist.
   with nobody looking; in the peek, a line with the same controls, until ten
   minutes after a pause. Settings hides all of it, or only the bars.
 - **Music:** the cover, the song, the artist and the album; where the song is
-  and the volume, both dragged; previous, play and pause, next; shuffle; the
-  last ten songs since Ferlo opened (a click plays one again, out of the list
-  playing now); how much memory Spotify takes and **Close now**.
+  and the volume, both dragged; previous, play and pause, next; what comes
+  next; repeat and shuffle; how much memory Spotify takes and **Close now**.
+  Before you signed in (see *Coming next*), the last ten songs since Ferlo
+  opened instead (a click plays one again, out of the list playing now).
 - **Repeat:** off, the list (the playlist or album, Spotify's own), or this
   song. Spotify lets no other app ask for the last one, so Ferlo takes the
   song back to its start 0.9 s before its end; when Spotify blends one song
@@ -1073,31 +1074,47 @@ own in it, and needs no account but for the whole playlist.
 - **Closed:** play opens it, with no window unless you choose so, and it goes
   on with what it had. After ten minutes paused it can be closed by itself
   (off), as its own menu does, never by force, once it says it is still paused.
-- **The whole playlist** (#315, ADR 0009): under the controls, the songs of the
-  playlist, the album or the songs you liked that plays, the one on now
-  marked and brought in sight; a click plays another, and the list goes on
-  from it. Five hundred at a time, the rest with **Show more**. A file of
-  yours in it shows, and cannot be picked. Only Spotify's site tells the
-  list: you sign in once (Settings → Music), in three steps, with an app of
-  your own there. Before that, Music has one line that leads to it.
+- **Coming next** (#315, ADR 0009; `cortex-core/src/music/roll.rs`): under the
+  controls, one list that rolls, each song with its small cover: up, what
+  played; the song on now, larger and in its cover's color; down, what comes
+  next.
+  - *From a playlist, an album or the songs you liked:* the songs before it
+    there, the next twenty as Spotify's site tells them (those you put in the
+    queue too), then the rest of the list. Five hundred at a time, the rest
+    with **Show more**. A click plays one, and the list goes on from it.
+  - *Shuffled, or a song on its own, a radio, an artist's page, somebody
+    else's playlist or one of Spotify's:* what played since Ferlo opened, and
+    the next twenty. A click on one of them goes on to it as so many presses
+    of next, so what comes after it stays; on one that played, it plays alone.
+  - The site tells twenty songs at most, and starts over to fill them: what
+    comes twice is dropped. A file of yours shows, and cannot be picked.
+  - Another song: the list slides to it and its cover flies to the player,
+    which takes its light. Gone far from it, the list stays where it is, with
+    **Back to this song**. Nothing moves with the island closed, nor with less
+    motion asked for in the Mac.
+  - Only Spotify's site tells all this: you sign in once (Settings → Music),
+    in three steps, with an app of your own there. Before that, Music has one
+    line that leads to it. Signed in before Ferlo asked for what comes next,
+    you have the list alone and a line to sign in once more; giving up on it
+    keeps what you had.
 - **A click stays on the island:** Spotify comes to the front with every song
   it is asked for by name (its own bug). When it comes, up to three seconds
   after such a click, Ferlo sends it back, hidden or behind, with the app you
   were in in front; with Spotify itself in front, nothing changes. Only **Open
   Spotify ↗** and **See in Spotify ↗** show it.
-- **When it asks the site:** when Music opens, and when the song changes with
-  Music in sight; the same list is looked at again after two minutes, and
-  read again only if it changed. Asked to wait, it waits as long as told.
+- **When it asks the site:** when Music opens, and when the song, shuffle or
+  repeat changes with Music in sight; the same list is looked at again after
+  two minutes, and read again only if it changed. Asked to wait, it waits as long as told.
 - **Refused by the site** (the account you signed in with is not your app's,
   or not Premium): Music says so, with the site's own words under it and the
   way to another account. Its sign-in page always shows which account it is.
 - **Signed out:** by you, or when the site no longer takes the key (six
   months, the access taken back there, or your app deleted): the key leaves
   the Keychain, and Music says so. A locked Keychain signs nobody out; one
-  that does not let go of the key keeps you signed in, and Settings says it. No list: a song on its own, a radio or an artist's page; a
-  playlist made by Spotify, which tells its songs to nobody.
-- **What leaves the computer:** the cover's download, from Spotify's
-  pictures server (`i.scdn.co`), up to 200 KB, kept in memory; and, signed
+  that does not let go of the key keeps you signed in, and Settings says it.
+- **What leaves the computer:** the covers' download, from Spotify's
+  pictures server (`i.scdn.co`), up to 200 KB the player's and 40 KB each of
+  the songs in sight, kept in memory; and, signed
   in, those questions to `api.spotify.com` and `accounts.spotify.com`. The
   list is kept in memory only.
 

@@ -40,10 +40,11 @@ follows [Semantic Versioning](https://semver.org).
   only this song. Three bars move on the closed island while it plays. Pressing
   play opens Spotify with no window, and it can close by itself after ten
   minutes paused, to give its memory back. The Mac asks you once (#314).
-  Signed in to Spotify once, in Settings, the whole playlist is there too,
-  and a click plays any of its songs. It asks for Premium and a free app of
-  your own on Spotify's site; Ferlo can only read your lists, and the key
-  stays in the Mac's Keychain (#315).
+  Signed in to Spotify once, in Settings, there is what comes next too: a list
+  that rolls, with each song's cover, from what played to the end of the
+  playlist, and a click goes to any of them. It asks for Premium and a free
+  app of your own on Spotify's site; Ferlo can only read what plays, what
+  comes next and your lists, and the key stays in the Mac's Keychain (#315).
 - **Cleanup:** what takes your disk and your memory, in the sidebar. Build
   folders, `node_modules` of idle projects and caches go to the Trash once
   you confirm the list; what cannot be undone (Docker's unused images,

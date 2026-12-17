@@ -134,6 +134,7 @@ const COMMANDS: &[&str] = &[
     "music_enter",
     "music_leave",
     "music_list",
+    "music_covers",
     "analysis_view",
     "analysis_again",
     "analysis_turn",

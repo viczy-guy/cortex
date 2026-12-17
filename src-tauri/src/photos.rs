@@ -56,13 +56,14 @@ fn curl() -> Option<PathBuf> {
     found
 }
 
-/// One picture, no bigger than `max` bytes, or none.
+/// One picture, no bigger than `max` bytes, or none; from that address only,
+/// wherever it may send.
 pub fn picture(url: &str, max: usize) -> Option<String> {
-    download(&curl()?, url, max)
+    download(&curl()?, url, max, "0")
 }
 
 /// One photo, over HTTPS only, small and quick, or none.
-fn download(curl: &Path, url: &str, bytes: usize) -> Option<String> {
+fn download(curl: &Path, url: &str, bytes: usize, moves: &str) -> Option<String> {
     let max = bytes.to_string();
     let args = [
         // First, or curl reads the user's own settings (~/.curlrc).
@@ -75,7 +76,7 @@ fn download(curl: &Path, url: &str, bytes: usize) -> Option<String> {
         "--proto-redir",
         "=https",
         "--max-redirs",
-        "3",
+        moves,
         "--connect-timeout",
         "5",
         "--max-time",
@@ -129,7 +130,7 @@ fn fetch(faces: &[Face], now_ms: u64) -> Option<BTreeMap<String, String>> {
         .into_iter()
         .map(|face| {
             let curl = curl.as_deref();
-            let photo = curl.and_then(|curl| download(curl, &face.url, MAX_PHOTO_BYTES));
+            let photo = curl.and_then(|curl| download(curl, &face.url, MAX_PHOTO_BYTES, "3"));
             (face.key, photo)
         })
         .collect();

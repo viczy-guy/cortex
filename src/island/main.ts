@@ -1761,7 +1761,7 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   historyDrawn();
   shellDrawn(view === "terminal");
   if (view === "jira") jiraDrawn(root.querySelector(".main"));
-  musicDrawn(!away && view === "music" ? root : null);
+  musicDrawn(view === "music" ? root : null, away);
   void fitWindowToContent(before, drawnMode !== "open");
 }
 
@@ -2228,7 +2228,7 @@ function sectionItems(section: Exclude<Section, "settings">, accounts: ReturnTyp
     case "cleanup":
       return [...stoppedLine(), ...reminderStrip(), ...cleanupItems(render)];
     case "music":
-      return [...stoppedLine(), ...reminderStrip(), ...musicItems(() => void settingsAt("music"))];
+      return [...stoppedLine(), ...reminderStrip(), ...musicItems(() => void settingsAt("music"), render)];
     default:
       return homeItems(accounts, reviews, waiting);
   }

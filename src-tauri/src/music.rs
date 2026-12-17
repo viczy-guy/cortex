@@ -13,7 +13,9 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use cortex_core::music::{read, script, Answer, Ask, Due, Player, Playing, Repeat, Said, Track};
+use cortex_core::music::{
+    read, script, small, Answer, Ask, Due, Player, Playing, Repeat, Said, Track,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -23,6 +25,11 @@ use crate::state::now_ms;
 const EVENT: &str = "cortex://music";
 /// An album's cover, at the middle size.
 const MAX_COVER_BYTES: usize = 200 * 1024;
+/// The small ones, of the songs in sight: asked for this many at a time, and
+/// downloaded this many at once.
+const MAX_SMALL_BYTES: usize = 40 * 1024;
+const MAX_SMALL: usize = 24;
+const AT_ONCE: usize = 6;
 /// How long Spotify has to answer; the first time, you have to answer the Mac.
 const ANSWER_SECS: u64 = 10;
 const FIRST_ANSWER_SECS: u64 = 120;
@@ -64,6 +71,10 @@ pub struct MusicView {
     /// Where the cover shown, or on its way, is from.
     #[serde(skip)]
     cover_url: Option<String>,
+    /// The song it was looked for, and the one it is of, once it came or there is none.
+    #[serde(skip)]
+    cover_for: Option<String>,
+    cover_of: Option<String>,
     played: Vec<Track>,
     /// The memory it takes; measured when Music opens.
     bytes: Option<u64>,
@@ -212,6 +223,8 @@ impl Deck {
     fn hear(&mut self, msg: Msg) {
         let shown = prefs::load().music != Some(false);
         match msg {
+            // The songs it skipped on its way to the one you asked for.
+            Msg::Told(playing) if self.player.is_past(&playing) => {}
             Msg::Told(playing) if shown => {
                 self.slipped |= self.player.hear(playing, now_ms());
                 self.bring_back();
@@ -308,7 +321,7 @@ impl Deck {
         let Some(script) = script(ask, secs) else {
             return Said::Nothing;
         };
-        let wait = Duration::from_secs(secs + 5);
+        let wait = Duration::from_secs(secs + 5 + ask.map_or(0, Ask::takes));
         let said = spotify::tell(&script, wait).map_or(Said::Nothing, |t| read(&t, now_ms()));
         let access = match said {
             Said::Answer(_) => Access::Allowed,
@@ -326,6 +339,9 @@ impl Deck {
             view.silent = said == Said::Nothing && ask.is_some();
         }
         if let Said::Answer(answer) = &said {
+            if let Some(ask) = ask {
+                self.player.done(ask, now_ms());
+            }
             self.take(answer.clone());
         }
         said
@@ -417,12 +433,20 @@ impl Deck {
         {
             let state = self.app.state::<MusicState>();
             let mut view = state.view();
+            view.cover_for.clone_from(&self.cover_of);
             // The next song of the same album.
             if view.cover_url == url {
+                if url.is_none() || view.cover.is_some() {
+                    view.cover_of.clone_from(&self.cover_of);
+                }
                 return;
             }
             view.cover = None;
+            view.cover_of = None;
             view.cover_url.clone_from(&url);
+            if url.is_none() {
+                view.cover_of.clone_from(&self.cover_of);
+            }
         }
         let Some(url) = url else {
             return;
@@ -437,10 +461,41 @@ impl Deck {
                         view.cover_url = None;
                     }
                     view.cover = cover;
+                    view.cover_of.clone_from(&view.cover_for);
                 }
             });
         });
     }
+}
+
+/// What played lately, the newest first.
+fn played(app: &AppHandle) -> Vec<Track> {
+    app.state::<MusicState>().view().played.clone()
+}
+
+/// The covers of songs in sight, from Spotify's pictures server only, in the
+/// order asked; none for one that did not come.
+#[tauri::command]
+pub async fn music_covers(urls: Vec<String>) -> Result<Vec<Option<String>>, String> {
+    if urls.len() > MAX_SMALL {
+        return Err("Too many covers at once.".into());
+    }
+    let all = move || {
+        let mut covers = vec![None; urls.len()];
+        for (urls, covers) in urls.chunks(AT_ONCE).zip(covers.chunks_mut(AT_ONCE)) {
+            std::thread::scope(|scope| {
+                for (url, cover) in urls.iter().zip(covers) {
+                    scope.spawn(move || {
+                        *cover = small(url)
+                            .and_then(|url| crate::photos::picture(&url, MAX_SMALL_BYTES));
+                    });
+                }
+            });
+        }
+        covers
+    };
+    let done = tauri::async_runtime::spawn_blocking(all).await;
+    done.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -462,6 +517,15 @@ pub async fn music_look(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn music_do(app: AppHandle, ask: Ask) {
+    if matches!(ask, Ask::Skip { .. }) {
+        // Counted again first, which asks the site.
+        std::thread::spawn(move || {
+            if let Some(ask) = site::counted(&app, ask) {
+                app.state::<MusicState>().say(Msg::Ask(ask));
+            }
+        });
+        return;
+    }
     app.state::<MusicState>().say(Msg::Ask(ask));
 }
 

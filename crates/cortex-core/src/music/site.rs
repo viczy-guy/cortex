@@ -12,9 +12,10 @@ pub const API: &str = "https://api.spotify.com/v1";
 /// Where you are sent back to, on this computer: what is registered with
 /// your app. Busy, another port will do: the site looks only at the rest.
 pub const PORT: u16 = 8888;
-/// What plays, your playlists and the songs you liked; nothing that changes them.
+/// What plays and what comes next, your playlists and the songs you liked;
+/// nothing that changes them.
 const MAY: &str =
-    "user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read";
+    "user-read-currently-playing user-read-playback-state playlist-read-private playlist-read-collaborative user-library-read";
 const MAX_KEY: usize = 2048;
 /// Songs read at a time; the rest, once you ask for more.
 pub const STEP: usize = 500;
@@ -122,6 +123,8 @@ pub struct Keys {
     pub access: String,
     pub kept: Option<String>,
     pub secs: u64,
+    /// All of what is asked for today: who signed in before has less.
+    pub all: bool,
 }
 
 pub fn keys(text: &str) -> Option<Keys> {
@@ -131,6 +134,11 @@ pub fn keys(text: &str) -> Option<Keys> {
         access: key("access_token")?,
         kept: key("refresh_token"),
         secs: v["expires_in"].as_u64().unwrap_or(3600).min(86_400),
+        // Not told: what was asked for.
+        all: v["scope"].as_str().is_none_or(|given| {
+            MAY.split(' ')
+                .all(|one| given.split(' ').any(|given| given == one))
+        }),
     })
 }
 
@@ -213,7 +221,8 @@ impl From {
     pub fn songs(&self, at: usize) -> String {
         match self {
             Self::Playlist(id) => {
-                let song = "(uri,name,duration_ms,artists(name),show(name),album(name))";
+                let song =
+                    "(uri,name,duration_ms,artists(name),show(name),album(name,images),images)";
                 format!("/playlists/{id}/items?limit=100&offset={at}&additional_types=track,episode&fields=total,items(item{song},track{song})")
             }
             Self::Album(id) => format!("/albums/{id}/tracks?limit=50&offset={at}"),
@@ -222,17 +231,95 @@ impl From {
     }
 }
 
-/// What plays now is of this list. `None` when nothing plays, or not from one of these.
-pub fn playing_from(text: &str) -> Option<From> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    From::read(v["context"]["uri"].as_str()?)
+/// How it plays now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct How {
+    /// `None` when nothing plays, or not from one of these.
+    pub from: Option<From>,
+    pub shuffled: bool,
+    /// The list starts again at its end.
+    pub repeats: bool,
 }
 
-/// A list's name, and its version, which a playlist tells.
-pub fn about(text: &str) -> (Option<String>, Option<String>) {
+pub fn how(text: &str) -> How {
+    let v: Value = serde_json::from_str(text).unwrap_or_default();
+    How {
+        from: v["context"]["uri"].as_str().and_then(From::read),
+        shuffled: v["shuffle_state"] == true,
+        repeats: v["repeat_state"] == "context",
+    }
+}
+
+/// The song on now, as [`how`]'s answer tells it.
+pub fn on(text: &str) -> Option<Track> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    song(&v["item"])
+}
+
+/// What a list says of itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    pub name: Option<String>,
+    /// Its version, which a playlist tells.
+    pub version: Option<String>,
+    /// An album's: its songs come with none.
+    pub cover: Option<String>,
+}
+
+pub fn about(text: &str) -> About {
     let v: Value = serde_json::from_str(text).unwrap_or_default();
     let word = |key: &str| Some(super::cut(v[key].as_str()?)).filter(|word| !word.is_empty());
-    (word("name"), word("snapshot_id"))
+    About {
+        name: word("name"),
+        version: word("snapshot_id"),
+        cover: picture(&v),
+    }
+}
+
+/// The smallest of its pictures: the widest comes first.
+fn picture(of: &Value) -> Option<String> {
+    super::small(of["images"].as_array()?.last()?["url"].as_str()?)
+}
+
+/// A song, or a podcast's episode.
+fn song(one: &Value) -> Option<Track> {
+    let words = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    let by = one["artists"].as_array().map(|all| {
+        let all = all.iter().map(|by| words(&by["name"]));
+        all.collect::<Vec<_>>().join(", ")
+    });
+    let uri = words(&one["uri"]);
+    let mut track = Track::new(
+        // A file of yours shows, and cannot be asked for.
+        if is_playable(&uri) { &uri } else { "" },
+        &words(&one["name"]),
+        &by.unwrap_or_else(|| words(&one["show"]["name"])),
+        &words(&one["album"]["name"]),
+        one["duration_ms"].as_u64().unwrap_or(0),
+    )?;
+    track.cover = picture(&one["album"]).or_else(|| picture(one));
+    Some(track)
+}
+
+/// What plays and what comes next, as far as the site tells: twenty songs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Next {
+    pub now: Option<Track>,
+    pub songs: Vec<Track>,
+}
+
+pub fn next(text: &str) -> Next {
+    let v: Value = serde_json::from_str(text).unwrap_or_default();
+    let all = v["queue"].as_array().into_iter().flatten();
+    let now = song(&v["currently_playing"]);
+    let songs = super::roll::once(all.filter_map(song).collect(), now.as_ref());
+    Next { now, songs }
+}
+
+/// The refusal is of what may be read, not of your account: a key may come
+/// with no word of what it opens.
+pub fn lacks(said: Option<&str>) -> bool {
+    said.is_some_and(|said| said.to_lowercase().contains("scope"))
 }
 
 /// Some songs of a list, and how many it has.
@@ -247,30 +334,13 @@ pub struct Page {
 pub fn page(text: &str) -> Option<Page> {
     let v: Value = serde_json::from_str(text).ok()?;
     let items = v["items"].as_array()?;
-    let words = |v: &Value| v.as_str().unwrap_or_default().to_owned();
-    let song = |one: &Value| {
+    let inside = |one: &Value| {
         // In a playlist or among the ones you liked, inside; in an album, as it is.
-        let one = ["item", "track"]
-            .into_iter()
-            .map(|key| &one[key])
-            .find(|inside| inside.is_object())
-            .unwrap_or(one);
-        let by = one["artists"].as_array().map(|all| {
-            let all = all.iter().map(|by| words(&by["name"]));
-            all.collect::<Vec<_>>().join(", ")
-        });
-        let uri = words(&one["uri"]);
-        Track::new(
-            // A file of yours shows, and cannot be asked for.
-            if is_playable(&uri) { &uri } else { "" },
-            &words(&one["name"]),
-            &by.unwrap_or_else(|| words(&one["show"]["name"])),
-            &words(&one["album"]["name"]),
-            one["duration_ms"].as_u64().unwrap_or(0),
-        )
+        let mut all = ["item", "track"].into_iter().map(|key| &one[key]);
+        song(all.find(|inside| inside.is_object()).unwrap_or(one))
     };
     Some(Page {
-        songs: items.iter().filter_map(song).collect(),
+        songs: items.iter().filter_map(inside).collect(),
         came: items.len(),
         total: v["total"].as_u64().unwrap_or(0) as usize,
     })
@@ -296,16 +366,21 @@ pub struct List {
     pub total: usize,
     /// Read so far, those with nothing to show too.
     pub read: usize,
+    /// Told apart from them, in what is shown.
+    #[serde(skip)]
     pub songs: Vec<Track>,
+    #[serde(skip)]
+    pub cover: Option<String>,
 }
 
 impl List {
-    pub fn new(from: &From, (name, version): (Option<String>, Option<String>)) -> Self {
+    pub fn new(from: &From, about: About) -> Self {
         Self {
             uri: from.uri(),
             kind: from.kind(),
-            name,
-            version,
+            name: about.name,
+            version: about.version,
+            cover: about.cover,
             total: 0,
             read: 0,
             songs: Vec::new(),
@@ -329,7 +404,10 @@ impl List {
     pub fn add(&mut self, page: Page) -> bool {
         self.total = page.total;
         self.read += page.came;
-        self.songs.extend(page.songs);
+        self.songs.extend(page.songs.into_iter().map(|song| Track {
+            cover: song.cover.or_else(|| self.cover.clone()),
+            ..song
+        }));
         page.came > 0 && self.read < self.total
     }
 }
@@ -402,6 +480,7 @@ mod tests {
         assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A8888%2Fcallback"));
         assert!(url.contains("code_challenge_method=S256&code_challenge=ch"));
         assert!(url.contains("playlist-read-private%20"));
+        assert!(url.contains("user-read-playback-state%20"));
         assert!(!url.contains("modify"));
     }
 
@@ -460,6 +539,58 @@ mod tests {
     }
 
     #[test]
+    fn who_signed_in_before_more_was_asked_for_is_known_by_the_keys() {
+        let given = |scope: &str| {
+            let text = format!(r#"{{"access_token":"BQ","scope":"{scope}"}}"#);
+            super::keys(&text).unwrap().all
+        };
+        assert!(given(MAY));
+        assert!(given(&format!("{MAY} another")));
+        assert!(!given(&MAY.replace("user-read-playback-state ", "")));
+        assert!(super::keys(r#"{"access_token":"BQ"}"#).unwrap().all);
+    }
+
+    #[test]
+    fn a_refusal_of_what_may_be_read_is_not_of_the_account() {
+        assert!(lacks(Some("Insufficient client scope")));
+        assert!(!lacks(Some(
+            "User not registered in the Developer Dashboard"
+        )));
+        assert!(!lacks(None));
+    }
+
+    #[test]
+    fn what_comes_next_has_its_covers_in_the_smallest_size() {
+        let wide = "https://i.scdn.co/image/ab67616d0000b2730011223344556677";
+        let least = "https://i.scdn.co/image/ab67616d000048510011223344556677";
+        let song = |name: &str, images: &str| {
+            format!(
+                r#"{{"uri":"spotify:track:{ID}","name":"{name}","artists":[],"album":{{"images":[{images}]}}}}"#
+            )
+        };
+        let one = song("One", &format!(r#"{{"url":"{wide}","width":640}}"#));
+        let two = song("Two", r#"{"url":"https://elsewhere.example/image/00"}"#);
+        let text = format!(r#"{{"currently_playing":{one},"queue":[{two},null]}}"#);
+        let next = next(&text);
+        assert_eq!(next.now.unwrap().cover.as_deref(), Some(least));
+        assert_eq!(next.songs.len(), 1);
+        assert_eq!(next.songs[0].cover, None, "only from Spotify's server");
+        assert_eq!(super::next("no"), Next::default());
+    }
+
+    #[test]
+    fn an_albums_songs_have_its_cover() {
+        let of = about(
+            r#"{"name":"Turno","images":[{"url":"https://i.scdn.co/image/ab67616d0000b27300"}]}"#,
+        );
+        let mut list = List::new(&From::Album(ID.into()), of);
+        let text = r#"{"total":1,"items":[{"uri":"","name":"One","artists":[]}]}"#;
+        list.add(page(text).unwrap());
+        let cover = list.songs[0].cover.as_deref();
+        assert_eq!(cover, Some("https://i.scdn.co/image/ab67616d0000485100"));
+    }
+
+    #[test]
     fn letters_are_the_ones_an_address_takes() {
         assert_eq!(letters(&[0xfb, 0xff, 0xfe]), "-__-");
         assert_eq!(letters(&[0]), "AA");
@@ -500,11 +631,13 @@ mod tests {
 
     #[test]
     fn what_plays_says_its_list_or_none() {
-        let at = |context: &str| playing_from(&format!(r#"{{"context":{context}}}"#));
+        let at = |context: &str| how(&format!(r#"{{"context":{context}}}"#)).from;
         let list = at(&format!(r#"{{"uri":"spotify:album:{ID}"}}"#));
         assert_eq!(list, Some(From::Album(ID.into())));
         assert_eq!(at("null"), None);
-        assert_eq!(playing_from(""), None);
+        assert_eq!(how(""), How::default());
+        let how = how(r#"{"shuffle_state":true,"repeat_state":"context","context":null}"#);
+        assert!(how.shuffled && how.repeats && how.from.is_none());
     }
 
     #[test]
@@ -535,7 +668,7 @@ mod tests {
         assert_eq!(page.came, 2);
         assert_eq!(page.songs.len(), 1);
         assert_eq!(page.songs[0].id, "");
-        let mut list = List::new(&From::Album(ID.into()), (None, None));
+        let mut list = List::new(&From::Album(ID.into()), About::default());
         assert!(!list.add(page));
         assert_eq!((list.read, list.total, list.songs.len()), (2, 2, 1));
     }
@@ -561,7 +694,7 @@ mod tests {
         assert!(!old.is_still(&list(r#"{"name":"Focus","snapshot_id":"AAB="}"#)));
         let untold = list("{}");
         assert!(!untold.is_still(&untold));
-        let album = List::new(&From::Album(ID.into()), (None, None));
+        let album = List::new(&From::Album(ID.into()), About::default());
         assert!(album.is_still(&album));
     }
 
@@ -575,7 +708,7 @@ mod tests {
             came: names.len(),
             total,
         };
-        let mut list = List::new(&From::Playlist(ID.into()), (None, None));
+        let mut list = List::new(&From::Playlist(ID.into()), About::default());
         list.add(page(&["a", "b", "c"], 3));
         assert!(list.begins(&page(&["a", "b"], 3)));
         assert!(!list.begins(&page(&["a", "b"], 4)));
@@ -589,7 +722,7 @@ mod tests {
             came,
             total,
         };
-        let mut list = List::new(&From::Playlist(ID.into()), (None, None));
+        let mut list = List::new(&From::Playlist(ID.into()), About::default());
         assert!(list.add(page(100, 150)));
         assert!(!list.add(page(50, 150)));
         // It says there is more, and brings none.

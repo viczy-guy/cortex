@@ -358,6 +358,7 @@ pub fn run() {
             music::music_view,
             music::music_look,
             music::music_do,
+            music::music_covers,
             music::music_app,
             music::music_set,
             music::site::music_site,

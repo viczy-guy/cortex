@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod roll;
 pub mod site;
 
 pub const APP: &str = "com.spotify.client";
@@ -19,6 +20,10 @@ const BEFORE_END_MS: u64 = 900;
 const BLEND_MS: u64 = 13_000;
 /// A song you skipped yourself is not brought back.
 const SKIPPED_MS: u64 = 4_000;
+/// As many songs as the site says come next.
+const MAX_SKIP: u8 = 20;
+/// What Spotify told this long before a skip ended is of a song on the way.
+const TOLD_BEFORE_MS: u64 = 250;
 /// Between what a script answers: in no song's name.
 const BETWEEN: char = '\u{1f}';
 
@@ -30,6 +35,8 @@ pub struct Track {
     pub album: String,
     /// Its length; 0 when Spotify did not say.
     pub ms: u64,
+    /// Where its album's cover is, the smallest one.
+    pub cover: Option<String>,
 }
 
 impl Track {
@@ -42,6 +49,7 @@ impl Track {
             artist: cut(artist),
             album: cut(album),
             ms,
+            cover: None,
         })
     }
 }
@@ -140,6 +148,14 @@ pub enum Ask {
         #[serde(default)]
         list: Option<String>,
     },
+    /// On to a song `by` places ahead, as so many presses of next: what comes
+    /// after it stays as it was. `past`: the times the same song comes before it.
+    Skip {
+        to: String,
+        by: u8,
+        #[serde(default)]
+        past: u8,
+    },
     /// Ferlo's own, for "only this song": back to its start, if it is ending.
     #[serde(skip)]
     Again,
@@ -164,13 +180,61 @@ impl Ask {
                 let list = site::From::read(list)?.uri();
                 format!("play track \"{id}\" in context \"{list}\"")
             }
+            Self::Skip { to, .. } if !is_playable(to) => return None,
+            // One at a time: the next is asked for once this one is there.
+            Self::Skip { to, by, past } => format!(
+                "set copies to {past}
+repeat {} times
+set was to id of current track
+next track
+repeat 12 times
+delay 0.05
+try
+if id of current track is not was then exit repeat
+end try
+end repeat
+set went to false
+try
+set went to (id of current track is \"{to}\")
+end try
+if went and copies is 0 then exit repeat
+if went then set copies to copies - 1
+end repeat",
+                (*by).clamp(1, MAX_SKIP)
+            ),
             Self::Again => "if (duration of current track) - ((player position) * 1000) < 3000 then set player position to 0".into(),
         })
     }
 
+    /// A skip counted again from what comes next by now: you may have queued a
+    /// song since it was shown. `None`: that song is on already.
+    pub fn counted(self, next: &site::Next) -> Option<Self> {
+        let Self::Skip { to, by, past } = self else {
+            return Some(self);
+        };
+        let mut its = (1..).zip(&next.songs).filter(|(_, one)| one.id == to);
+        let by = match its.nth(past.into()) {
+            Some((at, _)) => at,
+            None if past == 0 && next.now.as_ref().is_some_and(|now| now.id == to) => return None,
+            None => by,
+        };
+        Some(Self::Skip { to, by, past })
+    }
+
+    /// How long it takes beyond the others, in seconds.
+    pub fn takes(&self) -> u64 {
+        match self {
+            Self::Skip { by, .. } => (*by).min(MAX_SKIP).into(),
+            _ => 0,
+        }
+    }
+
     /// It changes which song plays: what comes next is your doing.
     fn skips(&self) -> bool {
-        matches!(self, Self::Next | Self::Previous | Self::Track { .. })
+        matches!(
+            self,
+            Self::Next | Self::Previous | Self::Track { .. } | Self::Skip { .. }
+        )
     }
 }
 
@@ -248,7 +312,10 @@ fn answer(text: &str, at: u64) -> Option<Answer> {
         "stopped" => "Stopped",
         _ => return None,
     };
-    let track = Track::new(part(6), part(7), part(8), part(9), number(5));
+    let mut track = Track::new(part(6), part(7), part(8), part(9), number(5));
+    if let Some(track) = &mut track {
+        track.cover = small(part(10));
+    }
     Some(Answer {
         playing: Playing::told(state, track, number(4) as f64 / 1000.0, at),
         volume: part(1).trim().parse::<u8>().ok()?.min(100),
@@ -258,14 +325,27 @@ fn answer(text: &str, at: u64) -> Option<Answer> {
     })
 }
 
+/// The sizes it keeps of an album's cover: 640, 300 and 64 points wide.
+const COVERS: [&str; 3] = ["ab67616d0000b273", "ab67616d00001e02", "ab67616d00004851"];
+
 /// The album's cover, on Spotify's own pictures server, whichever of its
-/// names was told; the middle size of the ones it keeps, enough for the island.
+/// names was told; the middle size, enough for the island.
 fn cover(url: &str) -> Option<String> {
+    sized(url, COVERS[1])
+}
+
+/// The smallest one, for a song in a list.
+pub fn small(url: &str) -> Option<String> {
+    sized(url, COVERS[2])
+}
+
+fn sized(url: &str, size: &str) -> Option<String> {
     let (host, id) = url.trim().strip_prefix("https://")?.split_once("/image/")?;
     let its = host == "i.scdn.co" || host.ends_with(".spotifycdn.com");
     let hex = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit());
-    let (size, rest) = match id.strip_prefix("ab67616d0000b273") {
-        Some(rest) => ("ab67616d00001e02", rest),
+    // Another picture, a podcast's, has no other size known here.
+    let (size, rest) = match COVERS.iter().find_map(|one| id.strip_prefix(one)) {
+        Some(rest) => (size, rest),
         None => ("", id),
     };
     (its && hex).then(|| format!("https://i.scdn.co/image/{size}{rest}"))
@@ -279,6 +359,8 @@ pub struct Player {
     one: bool,
     paused_at: Option<u64>,
     skipped_at: Option<u64>,
+    /// When the last skip ended.
+    went_at: u64,
     played: Vec<Track>,
 }
 
@@ -329,10 +411,29 @@ impl Player {
         }
     }
 
+    /// It did what you asked, at `now`: a skip takes a while.
+    pub fn done(&mut self, ask: &Ask, now: u64) {
+        if matches!(ask, Ask::Skip { .. }) {
+            self.went_at = now;
+            self.skipped_at = Some(now);
+        }
+    }
+
+    /// Told before the last skip ended, and heard after it: the songs on the way.
+    pub fn is_past(&self, told: &Playing) -> bool {
+        told.at + TOLD_BEFORE_MS < self.went_at
+    }
+
     /// What plays now. `true` when the song to repeat ended before Ferlo took
     /// it back (one song blending into the next): the one before is to play.
     pub fn hear(&mut self, next: Playing, now: u64) -> bool {
         let before = std::mem::replace(&mut self.now, next);
+        // What Spotify tells by itself has no cover.
+        if self.now.is_song(&before) {
+            if let (Some(now), Some(was)) = (&mut self.now.track, &before.track) {
+                now.cover = now.cover.take().or_else(|| was.cover.clone());
+            }
+        }
         if self.now.playing || self.now.track.is_none() {
             self.paused_at = None;
         } else if before.playing || self.paused_at.is_none() {
@@ -345,6 +446,8 @@ impl Player {
                 self.played.retain(|one| one.id != track.id);
                 self.played.insert(0, track.clone());
                 self.played.truncate(MAX_PLAYED + 1);
+            } else if track.cover.is_some() {
+                self.played[0].cover.clone_from(&track.cover);
             }
         }
         let yours = self
