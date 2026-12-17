@@ -289,7 +289,9 @@ let hadKeys: HTMLElement | null = null;
 let inSight = "";
 
 function songs(list: MusicList): HTMLElement {
-  const keysAt = built?.list.uri === list.uri ? built.rows.findIndex((row) => row === document.activeElement) : -1;
+  const old = built?.list.uri === list.uri ? built : null;
+  const keysAt = old?.rows.findIndex((row) => row === document.activeElement) ?? -1;
+  const keysOn = old?.list.songs[keysAt]?.id;
   if (built?.list !== list) {
     const node = el("div", "music-list music-songs");
     const rows = list.songs.map((track, i) => {
@@ -315,7 +317,8 @@ function songs(list: MusicList): HTMLElement {
   }
   const { node, rows } = built;
   if (node.isConnected) scrolled = node.scrollTop;
-  hadKeys = rows[keysAt] ?? null;
+  // On the song they were on, wherever it went.
+  hadKeys = (keysOn && (list.songs[keysAt]?.id === keysOn ? rows[keysAt] : rows[list.songs.findIndex((one) => one.id === keysOn)])) || null;
   const on = songOn(list);
   // A file of yours cannot take the keys: then, the first that can.
   const stop = rows[on] && !rows[on].disabled ? on : rows.findIndex((row) => !row.disabled);

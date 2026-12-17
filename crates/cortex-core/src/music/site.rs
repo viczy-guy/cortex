@@ -226,13 +226,11 @@ pub fn playing_from(text: &str) -> Option<From> {
     From::read(v["context"]["uri"].as_str()?)
 }
 
-/// A list's name, and what changes when it does: an album's never does.
+/// A list's name, and its version, which a playlist tells.
 pub fn about(text: &str) -> (Option<String>, Option<String>) {
     let v: Value = serde_json::from_str(text).unwrap_or_default();
     let word = |key: &str| Some(super::cut(v[key].as_str()?)).filter(|word| !word.is_empty());
-    let name = word("name");
-    let version = word("snapshot_id").or_else(|| name.clone());
-    (name, version)
+    (word("name"), word("snapshot_id"))
 }
 
 /// Some songs of a list, and how many it has.
@@ -313,8 +311,10 @@ impl List {
     }
 
     /// The same list, of the same version: what was read of it still holds.
+    /// An album has no other.
     pub fn is_still(&self, now: &Self) -> bool {
-        self.version.is_some() && self.version == now.version && self.uri == now.uri
+        let same = self.version.is_some() && self.version == now.version;
+        self.uri == now.uri && (same || self.kind == Kind::Album)
     }
 
     /// For one that tells no version: its first songs and how many it has are
@@ -530,7 +530,8 @@ mod tests {
         assert!(!old.is_still(&list(r#"{"name":"Focus","snapshot_id":"AAB="}"#)));
         let untold = list("{}");
         assert!(!untold.is_still(&untold));
-        assert_eq!(about(r#"{"name":"Night"}"#).1.as_deref(), Some("Night"));
+        let album = List::new(&From::Album(ID.into()), (None, None));
+        assert!(album.is_still(&album));
     }
 
     #[test]

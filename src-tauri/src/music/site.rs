@@ -274,7 +274,10 @@ impl Reader {
         let mut at_once = false;
         if let Some(old) = before {
             if same {
-                list = old;
+                list = List {
+                    name: list.name.or(old.name),
+                    ..old
+                };
                 goes_on = more && list.read < list.total;
             }
             at_once = !same;
@@ -303,12 +306,12 @@ impl Reader {
 
 fn read(app: &AppHandle, more: bool) {
     let state = app.state::<SiteState>();
-    let mut reader = locked(&state.reader);
+    // Taken before its turn comes: what waited through a sign-out is dropped.
     let turn = state.turn.load(Ordering::Acquire);
-    if locked(&state.view).link != Link::On {
+    let mut reader = locked(&state.reader);
+    if locked(&state.view).link != Link::On || !show(app, turn, |view| view.loading = true) {
         return;
     }
-    show(app, turn, |view| view.loading = true);
     let problem = reader.read(app, turn, more).err();
     let over = problem == Some(Problem::Over);
     let current = show(app, turn, |view| {
@@ -334,7 +337,9 @@ fn forget(reader: &mut Reader) -> Result<(), String> {
             "The Mac’s Keychain did not let go of the key: you are still signed in.".into(),
         );
     }
-    prefs::update(|prefs| prefs.music_signed = None).map(|_| ())
+    // Not kept: without its key, the next reading finds it out.
+    let _ = prefs::update(|prefs| prefs.music_signed = None);
+    Ok(())
 }
 
 /// What the browser brought back, answered with a page that says where to go.
@@ -469,16 +474,6 @@ fn let_in(app: &AppHandle, turn: u64, client: &str) -> Result<bool, String> {
 fn leave(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<SiteState>();
     let turn = state.turn.fetch_add(1, Ordering::AcqRel) + 1;
-    let off = |view: &mut SiteView| {
-        *view = SiteView {
-            client: view.client.take(),
-            ..SiteView::default()
-        };
-    };
-    let entering = locked(&state.view).link == Link::Entering;
-    if entering {
-        show(app, turn, off);
-    }
     let mut reader = locked(&state.reader);
     // Signing in again by now: the key there is of that one.
     if state.turn.load(Ordering::Acquire) != turn {
@@ -486,8 +481,18 @@ fn leave(app: &AppHandle) -> Result<(), String> {
     }
     let forgot = forget(&mut reader);
     show(app, turn, |view| match forgot {
-        Ok(()) => off(view),
-        Err(_) => view.loading = false,
+        Ok(()) => {
+            *view = SiteView {
+                client: view.client.take(),
+                ..SiteView::default()
+            };
+        }
+        Err(_) => {
+            view.loading = false;
+            if view.link == Link::Entering {
+                view.link = Link::Off;
+            }
+        }
     });
     forgot
 }

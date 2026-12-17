@@ -209,14 +209,13 @@ fn keychain() -> Option<String> {
 
 /// The system's own program for the Keychain, as `gh` asks it. It may wait
 /// for you: a locked Keychain asks for your password.
-fn security(args: &[&str], input: Option<&str>) -> Option<String> {
+fn security(args: &[&str], input: Option<&str>) -> Option<(bool, String)> {
     let keychain = keychain().filter(|_| input.is_none());
     let mut args = args.to_vec();
     args.extend(keychain.as_deref());
     let program = Path::new("/usr/bin/security");
     let input = input.map(str::as_bytes);
-    let (ok, text) = crate::cleanup::output_of(program, &args, input, Duration::from_secs(60))?;
-    ok.then_some(text)
+    crate::cleanup::output_of(program, &args, input, Duration::from_secs(60))
 }
 
 pub fn keep(key: &str) -> bool {
@@ -232,21 +231,24 @@ pub fn keep(key: &str) -> bool {
 }
 
 pub fn kept() -> Option<String> {
-    let text = security(
+    let (ok, text) = security(
         &["find-generic-password", "-s", KEPT, "-a", WHOSE, "-w"],
         None,
     )?;
-    Some(text.trim().to_owned()).filter(|key| is_key(key))
+    Some(text.trim().to_owned()).filter(|key| ok && is_key(key))
 }
 
-/// Whether it is there, even in a locked Keychain, which hands over nothing.
+/// Whether it is there, even in a locked Keychain, which hands over nothing;
+/// and when the Mac does not say.
 pub fn is_kept() -> bool {
-    security(&["find-generic-password", "-s", KEPT, "-a", WHOSE], None).is_some()
+    let there = security(&["find-generic-password", "-s", KEPT, "-a", WHOSE], None);
+    there.is_none_or(|(ok, _)| ok)
 }
 
 /// `false`: it is still there.
 pub fn forget() -> bool {
-    security(&["delete-generic-password", "-s", KEPT, "-a", WHOSE], None).is_some() || !is_kept()
+    security(&["delete-generic-password", "-s", KEPT, "-a", WHOSE], None);
+    !is_kept()
 }
 
 #[cfg(test)]
