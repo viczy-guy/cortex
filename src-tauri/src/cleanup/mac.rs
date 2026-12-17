@@ -31,10 +31,13 @@ pub fn runs_from(folder: &Path) -> bool {
     let pids: Vec<u32> = programs.iter().filter(loose).map(|p| p.pid).collect();
     let at = folders(&pids);
     let from_there = |p: &Program| {
-        let whole = at.get(&p.pid).map(|at| Path::new(at).join(&p.path));
-        whole
-            .and_then(|whole| whole.canonicalize().ok())
-            .is_some_and(|whole| whole.starts_with(folder))
+        // Where it was is not known: it may be in there.
+        at.get(&p.pid).is_none_or(|at| {
+            let whole = Path::new(at).join(&p.path);
+            // Its file replaced or gone since: by its name.
+            let real = whole.canonicalize().unwrap_or(whole);
+            real.starts_with(folder)
+        })
     };
     programs.is_empty()
         || programs.iter().any(|p| {
@@ -143,7 +146,7 @@ pub fn empty_trash() -> bool {
         "-e",
         "if (count of items of trash) > 0 then empty trash",
         "-e",
-        "repeat 60 times",
+        "repeat 240 times",
         "-e",
         "if (count of items of trash) = 0 then return",
         "-e",

@@ -282,7 +282,7 @@ fn name<'a>(args: &'a str, path: &'a str) -> String {
                     .clone()
                     .take(MAX_SPACES)
                     .take_while(|w| filed(w) && !w.starts_with(['-', '/']));
-                if let Some(at) = rest.position(|w| sure(&w)) {
+                if let Some(at) = rest.position(|w| w.contains('/') && sure(&w)) {
                     script = words.nth(at).unwrap_or(script);
                 }
             }

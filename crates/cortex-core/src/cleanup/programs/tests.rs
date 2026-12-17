@@ -187,6 +187,7 @@ fn a_name_never_shows_what_may_be_a_secret() {
             "vite",
         ),
         ("node /a/server aGVs/bG8gd29y", "node", "server"),
+        ("node /a/server hunter.js", "node", "server"),
         ("bash /a/watch.sh", "/bin/bash", "watch"),
         ("sh -c hunter", "/bin/sh", "sh"),
         ("node run'x' dev", "node", "node"),
