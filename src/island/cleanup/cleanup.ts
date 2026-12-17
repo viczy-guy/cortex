@@ -14,7 +14,7 @@ import { chosen, type Chosen, DOCKER, forGood, isNothing, isPicked, marks, size,
 type Kind = CleanupFolder["kind"];
 const DEV: readonly Kind[] = ["xcode", "rust", "node", "downloaded"];
 
-let view: CleanupView = { mac: false, measuring: false, measured: false, disk: null, memory: null, left: [], apps: [], folders: [], docker: null, trash: null, downloads: null };
+let view: CleanupView = { turn: 0, mac: false, measuring: false, measured: false, disk: null, memory: null, left: [], apps: [], folders: [], docker: null, trash: null, downloads: null };
 const picks = new Map<string, boolean>();
 const unfolded = new Set<Kind>();
 /** What you are asked about: first what goes, then, again, what is gone for good. */
@@ -27,6 +27,7 @@ const ending = new Map<number, "asked" | "stayed">();
 let looking: "asked" | "refused" | null = null;
 
 export function setCleanup(now: CleanupView): void {
+  if (now.turn < view.turn) return;
   view = now;
   const there = new Set([...now.left, ...now.apps].map((one) => one.pid));
   for (const [pid, state] of ending) if (state === "stayed" && !there.has(pid)) ending.delete(pid);
@@ -65,7 +66,7 @@ export function cleanupItems(redraw: () => void): HTMLElement[] {
   return [
     head(),
     ...bars(),
-    ...(view.mac ? [title(t("cleanup.left", view.left.length)), ...(view.left.length > 0 ? view.left.map((one) => leftRow(one, redraw)) : [el("p", "clean-none", t(view.memory ? "cleanup.leftNone" : "cleanup.measuring"))])] : []),
+    ...(view.mac ? [title(t("cleanup.left", view.left.length)), ...(view.left.length > 0 ? view.left.map((one) => leftRow(one, redraw)) : [el("p", "clean-none", t(view.memory || view.measured ? "cleanup.leftNone" : "cleanup.measuring"))])] : []),
     title(t("cleanup.dev")),
     ...(dev.length > 0 ? dev : [waits]),
     title(t("cleanup.system")),
@@ -319,7 +320,8 @@ function clean(what: Chosen, redraw: () => void): void {
   redraw();
   void api.cleanupClean(what.folders.map((folder) => folder.path), what.docker, what.trash).then((now) => {
     done = now;
-    // Each time by your own hand.
+    // Each time by your own hand: one made again there is another.
+    for (const folder of what.folders) picks.delete(folder.path);
     picks.delete(DOCKER);
     picks.delete(TRASH);
   }, () => { done = "failed"; }).then(() => {
@@ -348,7 +350,8 @@ function doneBox(what: Cleaned | "failed", redraw: () => void): HTMLElement {
   if (moved && view.mac) row.append(keepFocus(button("btn-neutral clean-act", `${t("cleanup.openTrash")} ↗`, () => void api.cleanupShow("trash").catch(() => { /* Nothing to show. */ })), "cleanup trash"));
   row.append(keepFocus(button("btn-neutral clean-act", t("cleanup.ok"), () => {
     done = null;
-    focusOnDraw("cleanup ask");
+    // With nothing left marked, Clean takes no keys.
+    focusOnDraw(isNothing(chosen(view, picks)) ? "cleanup again" : "cleanup ask");
     redraw();
   }), "cleanup ok"));
   node.append(row);

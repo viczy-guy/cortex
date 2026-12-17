@@ -49,7 +49,16 @@ pub struct CleanupState {
 struct Inner {
     view: View,
     measured_at: Option<Instant>,
+    /// The Docker whose images were measured: only that one is cleaned.
+    docker: Option<Docker>,
     cleaning: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Docker {
+    program: PathBuf,
+    /// Asked by its address, whatever its context says later.
+    host: String,
 }
 
 /// Something an agent left running, as the island shows it.
@@ -73,6 +82,8 @@ struct Downloads {
 
 #[derive(Clone, Default, Serialize)]
 pub struct View {
+    /// Grows with each change: an older one may arrive later.
+    turn: u64,
     /// A Mac: it says its programs, its memory and its Trash.
     mac: bool,
     measuring: bool,
@@ -120,6 +131,7 @@ fn change(app: &AppHandle, with: impl FnOnce(&mut View)) {
         let state = app.state::<CleanupState>();
         let mut inner = state.lock();
         with(&mut inner.view);
+        inner.view.turn += 1;
         inner.view.clone()
     };
     let _ = app.emit(EVENT, view);
@@ -201,19 +213,15 @@ fn look_at_folders(app: &AppHandle) {
     let mut told = Instant::now();
     for (kind, path) in disk::find(&home) {
         let now = crate::state::now_ms();
-        let used = |measured: disk::Measured, projects: &mut _| match (kind, path.parent()) {
-            (core::Kind::Node, Some(project)) => disk::worked_on(&home, project, now, projects),
-            _ => measured.newest_ms,
-        };
         // An idle project first: the others' `node_modules` need no measuring.
-        if kind == core::Kind::Node {
-            let used = used(disk::Measured::default(), &mut projects);
+        if let (core::Kind::Node, Some(project)) = (kind, path.parent()) {
+            let used = disk::worked_on(&home, project, now, &mut projects);
             if !core::listed(kind, 1, used, now) {
                 continue;
             }
         }
         let measured = disk::measure(&path);
-        let used = used(measured, &mut projects);
+        let used = disk::used(&home, kind, &path, measured, now, &mut projects);
         // A path that is not text could not be asked for.
         let Some(text) = path
             .to_str()
@@ -237,15 +245,19 @@ fn look_at_folders(app: &AppHandle) {
         }
     }
     folders.sort_by_key(|folder| std::cmp::Reverse(folder.bytes));
-    let docker = docker().and_then(|docker| docker_unused(&docker));
+    let docker = docker();
+    let images = docker.as_ref().and_then(docker_unused);
     // What was cleaned while measuring.
     folders.retain(|folder| Path::new(&folder.path).exists());
     change(app, |view| {
         view.folders = folders;
-        view.docker = docker;
+        view.docker = images;
         view.measured = true;
     });
-    app.state::<CleanupState>().lock().measured_at = Some(Instant::now());
+    let state = app.state::<CleanupState>();
+    let mut inner = state.lock();
+    inner.docker = docker;
+    inner.measured_at = Some(Instant::now());
 }
 
 /// What the disk has free, and the Trash holds.
@@ -329,17 +341,9 @@ fn clean_now(
         }
     }
     #[cfg(target_os = "macos")]
-    let programs = mac::programs();
-    let runs = |_path: &Path| {
-        #[cfg(target_os = "macos")]
-        return _path.to_str().is_none_or(|path| {
-            let inside = format!("{path}/");
-            let mut programs = programs.iter();
-            programs.any(|p| p.path.starts_with(&inside) || p.args.contains(&inside))
-        });
-        #[cfg(not(target_os = "macos"))]
-        false
-    };
+    let runs = mac::runs_from;
+    #[cfg(not(target_os = "macos"))]
+    let runs = |_: &Path| false;
     let mut moved = Vec::new();
     for folder in chosen {
         let path = PathBuf::from(&folder.path);
@@ -357,13 +361,13 @@ fn clean_now(
         }
     }
     if docker_too {
-        let docker = docker();
-        let args = ["image", "prune", "--all", "--force"];
-        let done = docker
-            .as_deref()
-            .and_then(|d| output(d, &args, DOCKER_PRUNE));
+        let docker = app.state::<CleanupState>().lock().docker.clone();
+        let done = docker.as_ref().and_then(|docker| {
+            let args = ["--host", &docker.host, "image", "prune", "--all", "--force"];
+            output(&docker.program, &args, DOCKER_PRUNE)
+        });
         cleaned.docker = Some(done.is_some_and(|(ok, _)| ok));
-        let left = docker.and_then(|docker| docker_unused(&docker));
+        let left = docker.as_ref().and_then(docker_unused);
         change(app, |view| view.docker = left);
     }
     change(app, |view| {
@@ -374,10 +378,10 @@ fn clean_now(
 }
 
 /// Your Docker, when it runs on this computer.
-fn docker() -> Option<PathBuf> {
+fn docker() -> Option<Docker> {
     let name = format!("docker{}", std::env::consts::EXE_SUFFIX);
     let path = crate::requests::agent_path();
-    let docker = std::env::split_paths(&path)
+    let program = std::env::split_paths(&path)
         .map(|folder| folder.join(&name))
         .find(|at| at.is_file())?;
     let args = [
@@ -386,13 +390,21 @@ fn docker() -> Option<PathBuf> {
         "--format",
         "{{.Endpoints.docker.Host}}",
     ];
-    let (ok, host) = output(&docker, &args, DOCKER_WAIT)?;
-    (ok && core::docker_here(&host)).then_some(docker)
+    let (ok, host) = output(&program, &args, DOCKER_WAIT)?;
+    let host = host.trim().to_owned();
+    (ok && core::docker_here(&host)).then_some(Docker { program, host })
 }
 
-fn docker_unused(docker: &Path) -> Option<u64> {
-    let args = ["system", "df", "--format", "{{json .}}"];
-    let (ok, text) = output(docker, &args, DOCKER_WAIT)?;
+fn docker_unused(docker: &Docker) -> Option<u64> {
+    let args = [
+        "--host",
+        &docker.host,
+        "system",
+        "df",
+        "--format",
+        "{{json .}}",
+    ];
+    let (ok, text) = output(&docker.program, &args, DOCKER_WAIT)?;
     core::docker_unused(&text).filter(|_| ok)
 }
 
@@ -411,7 +423,11 @@ pub async fn cleanup_stop(app: AppHandle, pid: u32) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
             let now = crate::state::now_ms();
-            let left = cortex_core::cleanup::programs::left(&mac::programs(), std::process::id());
+            let programs = mac::programs();
+            if programs.is_empty() {
+                return Ok(false);
+            }
+            let left = cortex_core::cleanup::programs::left(&programs, std::process::id());
             let same = left.into_iter().find(|one| {
                 let since = now.saturating_sub(one.age_secs * 1_000);
                 one.pid == pid
@@ -452,7 +468,7 @@ pub async fn cleanup_quit(app: AppHandle, pid: u32) -> Result<bool, String> {
                 let bundle = app_of(&p.path).map(Path::new);
                 bundle.and_then(Path::file_stem) == Some(seen.name.as_ref())
             });
-            let quit = !same || mac::quit(pid);
+            let quit = !programs.is_empty() && (!same || mac::quit(pid));
             look_at_programs(&app);
             Ok(quit)
         }
@@ -510,8 +526,16 @@ fn output(program: &Path, args: &[&str], wait: Duration) -> Option<(bool, String
     let mut command = Command::new(program);
     command
         .args(args)
-        // The same words and numbers whatever the language.
-        .env("LC_ALL", "C")
+        // The same words and numbers whatever the language; on a Mac, `ps`
+        // and `lsof` spell out the accents of a path in plain "C".
+        .env(
+            "LC_ALL",
+            if cfg!(target_os = "macos") {
+                "en_US.UTF-8"
+            } else {
+                "C"
+            },
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

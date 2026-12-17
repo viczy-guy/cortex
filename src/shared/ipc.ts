@@ -687,6 +687,8 @@ export interface CleanupLeft {
   bytes: number;
 }
 export interface CleanupView {
+  /** Grows with each change. */
+  turn: number;
   mac: boolean;
   measuring: boolean;
   measured: boolean;

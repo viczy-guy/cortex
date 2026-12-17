@@ -965,12 +965,13 @@ what is marked.
 - **Left by the agents** (macOS): what a command of Claude Code or Codex
   started and left running, known by the mark both put on their commands. Of
   a conversation that is over, after a minute; of one still open, after ten.
-  Never the agents themselves, their MCP servers, an app, Ferlo or what
-  Ferlo started. **Stop** asks it, and what it started, to end; it is never
+  Never the agents themselves, the MCP servers of an open conversation, an
+  app or Ferlo. Of its arguments, only plain words of known tools are shown
+  ("npm run dev"). **Stop** asks it, and what it started, to end; it is never
   forced, and the row says when it stayed.
 - **Development leftovers:** Xcode's DerivedData; `target/` beside a
   `Cargo.toml`, with Cargo's own tag in it; `node_modules` beside a
-  `package.json`, of a repository nobody touched for 60 days; the caches of
+  `package.json`, of a repository where nothing was touched or installed for 60 days; the caches of
   Homebrew, npm and bun. They go to the Trash. Already marked, except a
   `target/` built in the last 7 days.
 - **System:** each app's folder in `~/Library/Caches`, over 50 MB, never
@@ -979,11 +980,12 @@ what is marked.
   click, and shown in the Finder: the Mac asks your permission then.
 - **Gone for good**, in red, never marked for you, and asked twice: Docker's
   unused images (`docker image prune --all`, only of a Docker on this
-  computer) and emptying the Trash (macOS, through the Finder).
+  computer, the one that was measured) and emptying the Trash (macOS, through the Finder).
 - **Apps using the most memory** (macOS): the five first, counted as the
   Activity Monitor does. **Quit** is the app's own: it may ask you to save.
   There is no "free memory" button: it does not help.
-- **In use now** (something in it was written in the last 10 minutes): shown,
+- **In use now** (something in it was written in the last 10 minutes, or not
+  all of it could be read): shown,
   and it cannot be marked. One a program runs from (macOS) stays when you clean.
 
 **Clean** shows the list as it is at that moment, and asks. Each folder is

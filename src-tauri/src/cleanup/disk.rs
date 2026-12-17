@@ -2,7 +2,7 @@
 //! they take, and moving one. No link is ever followed, and what is moved is
 //! looked at again first: it may have changed since it was shown.
 
-use cortex_core::cleanup::{busy, keeps_cache, skipped_at_home, Kind};
+use cortex_core::cleanup::{busy, keeps_cache, listed, skipped_at_home, Kind};
 use std::collections::{HashMap, HashSet};
 use std::fs::Metadata;
 use std::io::ErrorKind;
@@ -13,6 +13,9 @@ use std::time::UNIX_EPOCH;
 const MAX_DEPTH: usize = 8;
 /// A project with more files than this is not walked to its end: taken as in use.
 const MAX_PROJECT_FILES: usize = 20_000;
+
+/// What every `CACHEDIR.TAG` begins with (bford.info/cachedir).
+const CACHE_TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 
 const XCODE: &str = "Library/Developer/Xcode/DerivedData";
 const APP_CACHES: &str = "Library/Caches";
@@ -89,17 +92,26 @@ pub fn still(home: &Path, kind: Kind, path: &Path) -> bool {
         }
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let beside = |file: &str| path.parent() != Some(home) && path.with_file_name(file).is_file();
+    let file = |at: &Path| std::fs::symlink_metadata(at).is_ok_and(|meta| meta.is_file());
+    let beside = |name: &str| path.parent() != Some(home) && file(&path.with_file_name(name));
     match kind {
         Kind::Xcode => inside == Path::new(XCODE),
         Kind::Downloaded => DOWNLOADED.iter().any(|(_, at)| inside == Path::new(at)),
         // The tag Cargo itself puts in what it can build again.
         Kind::Rust => {
-            name == "target" && beside("Cargo.toml") && path.join("CACHEDIR.TAG").is_file()
+            let tag = path.join("CACHEDIR.TAG");
+            name == "target" && beside("Cargo.toml") && file(&tag) && tagged(&tag)
         }
         Kind::Node => name == "node_modules" && beside("package.json"),
         Kind::Apps => inside.parent() == Some(Path::new(APP_CACHES)) && !keeps_cache(&name),
     }
+}
+
+fn tagged(tag: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0; CACHE_TAG.len()];
+    let read = std::fs::File::open(tag).and_then(|mut file| file.read_exact(&mut start));
+    read.is_ok() && start == *CACHE_TAG
 }
 
 /// What it is called: what downloaded it, the app's folder, or its project.
@@ -128,7 +140,7 @@ pub fn place(home: &Path, path: &Path) -> String {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Measured {
     pub bytes: u64,
-    /// The last time something in it was written.
+    /// The last time something in it was written; none when not all of it could be read.
     pub newest_ms: Option<u64>,
 }
 
@@ -141,10 +153,13 @@ pub fn measure(folder: &Path) -> Measured {
     if let Ok(meta) = std::fs::symlink_metadata(folder) {
         all.newest_ms = modified_ms(&meta);
     }
+    let mut whole = true;
     while let Some(folder) = open.pop() {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        for entry in entries(&folder, &mut whole) {
             // Of the entry itself: a link is not followed.
-            let Ok(meta) = entry.metadata() else { continue };
+            let Some(meta) = seen(entry.metadata(), &mut whole) else {
+                continue;
+            };
             all.newest_ms = all.newest_ms.max(modified_ms(&meta));
             if meta.is_dir() {
                 open.push(entry.path());
@@ -153,7 +168,23 @@ pub fn measure(folder: &Path) -> Measured {
             }
         }
     }
+    all.newest_ms = all.newest_ms.filter(|_| whole);
     all
+}
+
+/// What was read; `whole` is false once something there could not be.
+fn seen<T>(read: std::io::Result<T>, whole: &mut bool) -> Option<T> {
+    // Gone meanwhile: nothing was missed.
+    *whole &= !read
+        .as_ref()
+        .is_err_and(|e| e.kind() != ErrorKind::NotFound);
+    read.ok()
+}
+
+fn entries(folder: &Path, whole: &mut bool) -> Vec<std::fs::DirEntry> {
+    let read = seen(std::fs::read_dir(folder), whole);
+    let entries = read.into_iter().flatten();
+    entries.filter_map(|entry| seen(entry, whole)).collect()
 }
 
 #[cfg(unix)]
@@ -193,6 +224,23 @@ pub fn worked_on(
         .or_insert_with(|| last_change(root, now_ms))
 }
 
+/// Its last use: of a `node_modules`, its project's too.
+pub fn used(
+    home: &Path,
+    kind: Kind,
+    path: &Path,
+    measured: Measured,
+    now_ms: u64,
+    known: &mut HashMap<PathBuf, Option<u64>>,
+) -> Option<u64> {
+    match (kind, path.parent()) {
+        (Kind::Node, Some(project)) => measured
+            .newest_ms
+            .and_then(|at| Some(at.max(worked_on(home, project, now_ms, known)?))),
+        _ => measured.newest_ms,
+    }
+}
+
 fn last_change(root: &Path, now_ms: u64) -> Option<u64> {
     let mut newest = [".git/HEAD", ".git/index", ".git/logs/HEAD"]
         .iter()
@@ -200,9 +248,10 @@ fn last_change(root: &Path, now_ms: u64) -> Option<u64> {
         .filter_map(|meta| modified_ms(&meta))
         .max();
     let mut files = 0;
+    let mut whole = true;
     let mut open = vec![root.to_path_buf()];
     while let Some(folder) = open.pop() {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        for entry in entries(&folder, &mut whole) {
             let name = entry.file_name();
             if [".git", "node_modules", "target", ".DS_Store"].contains(&&*name.to_string_lossy()) {
                 continue;
@@ -211,7 +260,9 @@ fn last_change(root: &Path, now_ms: u64) -> Option<u64> {
             if files > MAX_PROJECT_FILES {
                 return Some(now_ms);
             }
-            let Ok(meta) = entry.metadata() else { continue };
+            let Some(meta) = seen(entry.metadata(), &mut whole) else {
+                continue;
+            };
             if meta.is_dir() {
                 open.push(entry.path());
             } else {
@@ -219,7 +270,11 @@ fn last_change(root: &Path, now_ms: u64) -> Option<u64> {
             }
         }
     }
-    newest
+    if whole {
+        newest
+    } else {
+        Some(now_ms)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,11 +304,10 @@ pub fn clean(
     if !still(home, kind, path) {
         return Outcome::Failed;
     }
-    let used = match (kind, path.parent()) {
-        (Kind::Node, Some(project)) => worked_on(home, project, now_ms, &mut HashMap::new()),
-        _ => measure(path).newest_ms,
-    };
-    if busy(used, now_ms) || runs(path) {
+    let used = used(home, kind, path, measure(path), now_ms, &mut HashMap::new());
+    // A project worked on since it was shown is not idle any more.
+    let back = kind == Kind::Node && !listed(kind, 1, used, now_ms);
+    if back || busy(used, now_ms) || runs(path) {
         return Outcome::Busy;
     }
     // Asked again: the measuring above may have taken long.

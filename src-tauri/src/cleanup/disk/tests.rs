@@ -21,7 +21,8 @@ impl Home {
     }
     fn rust(&self, project: &str) -> PathBuf {
         self.file(&format!("{project}/Cargo.toml"));
-        self.file(&format!("{project}/target/CACHEDIR.TAG"));
+        let tag = self.file(&format!("{project}/target/CACHEDIR.TAG"));
+        fs::write(tag, CACHE_TAG).unwrap();
         self.file(&format!("{project}/target/debug/app"));
         self.0.join(project).join("target")
     }
@@ -63,6 +64,8 @@ fn only_what_a_project_can_make_again_is_found() {
     home.file("code/other/target/notes.txt");
     home.file("code/java/Cargo.toml");
     home.file("code/java/target/App.class");
+    home.file("code/tagged/Cargo.toml");
+    home.file("code/tagged/target/CACHEDIR.TAG");
     home.file("code/loose/node_modules/x.js");
     // Where it does not look: a vault, the system's, hidden ones and the home itself.
     home.file("notes/.obsidian/app.json");
@@ -209,6 +212,49 @@ fn a_project_is_in_use_while_any_of_its_repository_is() {
     fs::create_dir_all(alone.join("node_modules/a")).unwrap();
     fs::write(alone.join("node_modules/a/i.js"), "x").unwrap();
     assert_eq!(worked_on(&home.0, &alone, now(), known), None);
+}
+
+#[test]
+fn modules_just_installed_in_an_idle_project_are_in_use() {
+    let home = Home::new("installed");
+    let modules = home.node("code/old");
+    let at = |path: &Path, ms: u64| {
+        let when = UNIX_EPOCH + std::time::Duration::from_millis(ms);
+        fs::File::open(path).unwrap().set_modified(when).unwrap();
+    };
+    let project = modules.parent().unwrap();
+    at(&project.join("package.json"), now() - 90 * DAY_MS);
+    let went = RefCell::new(Vec::new());
+    let outcome = |now| {
+        clean(
+            &home.0,
+            Kind::Node,
+            &modules,
+            now,
+            |_| false,
+            to_trash(&went),
+        )
+    };
+    assert_eq!(outcome(now()), Outcome::Busy);
+    assert_eq!(outcome(now() + DAY_MS), Outcome::Busy, "not idle yet");
+    assert_eq!(outcome(now() + 61 * DAY_MS), Outcome::Moved);
+}
+
+#[cfg(unix)]
+#[test]
+fn what_could_not_all_be_read_is_taken_as_in_use() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new("closed");
+    let target = home.rust("code/app");
+    let inside = target.join("debug");
+    let mode = |mode| fs::set_permissions(&inside, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    // The system's own account reads all.
+    let closed = fs::read_dir(&inside).is_err();
+    let measured = measure(&target).newest_ms;
+    mode(0o755);
+    assert!(!closed || measured.is_none());
+    assert!(measure(&target).newest_ms.is_some());
 }
 
 #[test]

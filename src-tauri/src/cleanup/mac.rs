@@ -20,6 +20,29 @@ fn say(program: &str, args: &[&str]) -> Option<String> {
     ok.then_some(text)
 }
 
+/// Whether a program runs from `folder`, now; yes when it cannot be known.
+pub fn runs_from(folder: &Path) -> bool {
+    let programs = programs();
+    let Some(inside) = folder.to_str().map(|folder| format!("{folder}/")) else {
+        return true;
+    };
+    // Started by a path from where it was ("target/debug/app", as `cargo run` does).
+    let loose = |p: &&Program| !p.path.starts_with('/') && p.path.contains('/');
+    let pids: Vec<u32> = programs.iter().filter(loose).map(|p| p.pid).collect();
+    let at = folders(&pids);
+    let from_there = |p: &Program| {
+        let whole = at.get(&p.pid).map(|at| Path::new(at).join(&p.path));
+        whole
+            .and_then(|whole| whole.canonicalize().ok())
+            .is_some_and(|whole| whole.starts_with(folder))
+    };
+    programs.is_empty()
+        || programs.iter().any(|p| {
+            p.path.starts_with(&inside) || p.args.contains(&inside) || loose(&p) && from_there(p)
+        })
+}
+
+/// None when the Mac did not say.
 pub fn programs() -> Vec<Program> {
     let ps = |args: &[&str]| say("/bin/ps", args).unwrap_or_default();
     // The arguments first: what changed between the two has no mark.
@@ -108,14 +131,29 @@ pub fn trash_bytes(home: &Path) -> Option<u64> {
 
 /// Through the Finder, as its own "Empty Trash": only it may (the Mac asks
 /// you once whether Ferlo can ask it). An empty one, which the Finder would
-/// answer with an error, is done.
+/// answer with an error, is done. It ends only once the Trash is empty: what
+/// goes there next is not to be lost with it.
 pub fn empty_trash() -> bool {
     let wait = EMPTYING.as_secs();
     let script = [
         "-e",
         &format!("with timeout of {wait} seconds"),
         "-e",
-        "tell application \"Finder\" to if (count of items of trash) > 0 then empty trash",
+        "tell application \"Finder\"",
+        "-e",
+        "if (count of items of trash) > 0 then empty trash",
+        "-e",
+        "repeat 60 times",
+        "-e",
+        "if (count of items of trash) = 0 then return",
+        "-e",
+        "delay 0.5",
+        "-e",
+        "end repeat",
+        "-e",
+        "error \"not empty\"",
+        "-e",
+        "end tell",
         "-e",
         "end timeout",
     ];
@@ -163,6 +201,30 @@ mod tests {
         let waited = std::thread::spawn(move || child.wait());
         assert!(end(&found[0].all));
         assert!(!waited.join().unwrap().unwrap().success());
+    }
+
+    #[test]
+    fn a_program_started_by_a_path_from_where_it_was_is_found_accents_and_all() {
+        let root = std::env::temp_dir().canonicalize().unwrap();
+        let root = root.join(format!("ferlo-código-{}", std::process::id()));
+        let target = root.join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), target.join("app")).unwrap();
+        assert!(!runs_from(&target));
+        for program in ["target/app".into(), target.join("app")] {
+            let mut child = Command::new(program)
+                .args(["--ignored", "--exact", "cleanup::mac::tests::only_sleeps"])
+                .current_dir(&root)
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(400));
+            let found = runs_from(&target);
+            child.kill().unwrap();
+            child.wait().unwrap();
+            assert!(found);
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -865,7 +865,7 @@ export const en = {
   "cleanup.stayedBusy": (where: string) => `In use now, so it stayed: ${where}`,
   "cleanup.notMoved": (where: string) => `Could not be moved: ${where}`,
   "cleanup.alreadyGone": "It was not there any more.",
-  "cleanup.failed": "It did not work, and nothing was deleted. Measure again and retry.",
+  "cleanup.failed": "It did not work. Measure again to see how it is now.",
   "cleanup.openTrash": "Open the Trash",
   "cleanup.ok": "OK",
   "jira.asks": "JiraBot wants to change Jira",

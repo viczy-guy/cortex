@@ -130,6 +130,17 @@ fn your_own_programs_are_never_an_agent_s() {
 }
 
 #[test]
+fn what_one_command_started_together_waits_for_its_newest() {
+    let mut all = conversation();
+    all.extend([
+        program(40, 30, 3 * HOUR, "/bin/zsh -c npm"),
+        claude(30, program(41, 40, 3 * HOUR, "npm run dev")),
+        claude(30, program(42, 40, 60, "cargo build")),
+    ]);
+    assert!(names(&all).is_empty());
+}
+
+#[test]
 fn ferlo_an_app_and_what_others_share_are_never_stopped() {
     let app = "/Applications/Editor.app/Contents/MacOS/Editor";
     for args in [app, "tmux new", "/usr/bin/ssh-agent -l"] {
@@ -141,6 +152,9 @@ fn ferlo_an_app_and_what_others_share_are_never_stopped() {
     let ferlo = claude(30, program(41, 1, HOUR, "/code/target/debug/cortex-app"));
     let under = claude(30, program(ME, 41, HOUR, "cortex-app"));
     assert!(names(&[ferlo, under]).is_empty());
+    let top = claude(30, program(41, 1, HOUR, "npm run dev"));
+    let shared = claude(30, program(42, 41, HOUR, "/opt/bin/tmux"));
+    assert!(names(&[top, shared]).is_empty());
 }
 
 #[test]
@@ -160,15 +174,19 @@ fn a_name_never_shows_what_may_be_a_secret() {
             "/opt/homebrew/bin/python3.12",
             "http.server",
         ),
-        (
-            "Python -u /a/manage.py runserver",
-            "/x/Python",
-            "manage runserver",
-        ),
-        ("/a b/My Tool serve", "/a b/My Tool", "My Tool serve"),
+        ("Python -u /a/manage.py runserver", "/x/Python", "manage"),
+        ("/a b/My Tool serve", "/a b/My Tool", "My Tool"),
         ("psql postgres://me:s3cret@db/x", "psql", "psql"),
         ("curl -H Authorization:Bearer", "curl", "curl"),
         ("server s3cr3tT0ken", "server", "server"),
+        ("server hunterhunter", "server", "server"),
+        ("bun run dev", "bun", "bun run dev"),
+        (
+            "node /a/My Big Code/web/node_modules/.bin/vite --port 1",
+            "node",
+            "vite",
+        ),
+        ("node /a/server aGVs/bG8gd29y", "node", "server"),
         ("bash /a/watch.sh", "/bin/bash", "watch"),
         ("sh -c hunter", "/bin/sh", "sh"),
         ("node run'x' dev", "node", "node"),

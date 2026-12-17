@@ -156,18 +156,23 @@ pub fn left(programs: &[Program], me: u32) -> Vec<Left> {
             // A server of an open conversation's tools: it is using it.
             let command = mark.agent == Agent::Codex || mark.by.is_some();
             let enough = if open { AT_WORK_SECS } else { ENDING_SECS };
-            if open && !command || first.age_secs < enough {
+            // Stopped together: the newest of them counts.
+            if open && !command || group.iter().any(|p| p.age_secs < enough) {
                 return None;
             }
             let mut all = Vec::new();
             for top in &group {
-                // An app an agent opened is closed as an app; a shared one stays.
-                if app_of(&top.path).is_some() || SHARED.contains(&file_name(&top.path)) {
+                // An app an agent opened is closed as an app.
+                if app_of(&top.path).is_some() {
                     return None;
                 }
                 under(top.pid, &children, &mut all);
             }
-            (!all.contains(&me)).then(|| Left {
+            let kept = |pid: &u32| {
+                let shared = |p: &&Program| SHARED.contains(&file_name(&p.path));
+                *pid == me || by_pid.get(pid).is_some_and(shared)
+            };
+            (!all.iter().any(kept)).then(|| Left {
                 pid: first.pid,
                 age_secs: first.age_secs,
                 name: name(&first.args, &first.path),
@@ -235,12 +240,17 @@ fn is_shell(path: &str) -> bool {
     matches!(name, "sh" | "bash" | "zsh" | "fish" | "dash")
 }
 
-/// What it is called: the program, or the script its interpreter runs, and
-/// the plain words after it ("npm run dev"). Nothing else of its arguments:
-/// they may hold a secret.
-fn name(args: &str, path: &str) -> String {
+/// What it is called: the program, or the script its interpreter runs, and,
+/// of the ones that run another by its name, the plain words after it ("npm
+/// run dev"). Nothing else of its arguments: they may hold a secret.
+fn name<'a>(args: &'a str, path: &'a str) -> String {
+    const ENDS: [&str; 6] = [".js", ".mjs", ".cjs", ".ts", ".py", ".sh"];
+    const MAX_SPACES: usize = 8;
     const INTERPRETERS: [&str; 8] = [
         "node", "bun", "deno", "python", "ruby", "perl", "java", "php",
+    ];
+    const RUNNERS: [&str; 12] = [
+        "npm", "npx", "pnpm", "yarn", "bun", "deno", "cargo", "go", "make", "just", "uv", "docker",
     ];
     // The path may have spaces: it is what `ps` gave, when the arguments start with it.
     let (program, rest) = match args.strip_prefix(path) {
@@ -260,18 +270,31 @@ fn name(args: &str, path: &str) -> String {
             code |= option.ends_with(['e', 'c', 'p']) || option.starts_with("--eval");
         }
         let module = words.next_if_eq(&"-m").is_some();
-        let script = |w: &&str| !code && (module || w.contains(['/', '.']) || plain(w)) && filed(w);
-        if let Some(script) = words.next_if(script) {
+        // "bun run dev": a word for it, not a script.
+        let word = |w: &str| plain(w) && !RUNNERS.contains(&bare.as_str());
+        let script = |w: &&str| !code && (module || w.contains(['/', '.']) || word(w)) && filed(w);
+        if let Some(mut script) = words.next_if(script) {
+            let short = |w: &'a str| ENDS.iter().find_map(|end| w.strip_suffix(end));
+            let sure = |w: &&'a str| w.contains("/.bin/") || short(w).is_some();
+            // A folder with a space in its name: the rest of the path, when it surely is one.
+            if script.starts_with('/') && !sure(&script) {
+                let mut rest = words
+                    .clone()
+                    .take(MAX_SPACES)
+                    .take_while(|w| filed(w) && !w.starts_with(['-', '/']));
+                if let Some(at) = rest.position(|w| sure(&w)) {
+                    script = words.nth(at).unwrap_or(script);
+                }
+            }
             let script = file_name(script);
-            let short = [".js", ".mjs", ".cjs", ".ts", ".py", ".sh"]
-                .iter()
-                .find_map(|end| script.strip_suffix(end));
-            title = short.unwrap_or(script).to_owned();
+            title = short(script).unwrap_or(script).to_owned();
         }
     }
-    for word in words.take_while(|w| !code && plain(w)).take(2) {
-        title.push(' ');
-        title.push_str(word);
+    if RUNNERS.contains(&title.as_str()) && !code {
+        for word in words.take_while(|w| plain(w)).take(2) {
+            title.push(' ');
+            title.push_str(word);
+        }
     }
     if title.trim().is_empty() {
         title = file_name(path).to_owned();

@@ -857,7 +857,7 @@ export const pt: Messages = {
   "cleanup.stayedBusy": (where) => `Em uso agora, então ficou: ${where}`,
   "cleanup.notMoved": (where) => `Não foi possível mover: ${where}`,
   "cleanup.alreadyGone": "Já não estava mais lá.",
-  "cleanup.failed": "Não deu certo, e nada foi apagado. Meça de novo e tente outra vez.",
+  "cleanup.failed": "Não deu certo. Meça de novo para ver como ficou.",
   "cleanup.openTrash": "Abrir a Lixeira",
   "cleanup.ok": "Certo",
   "jira.asks": "O JiraBot quer mudar o Jira",
