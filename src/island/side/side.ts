@@ -14,13 +14,15 @@ import { atlantisIcon, prIcon, type Tone } from "../notch";
 import { SIDE_MAX, SIDE_MIN, SIDE_NORMAL, sideKey, sideWidth } from "./width";
 
 /** "notices" is Home: the name it has in the saved preferences and in What's new. */
-export type Section = IslandTab | "tasks" | "jira" | "terminal";
+export type Section = IslandTab | "tasks" | "jira" | "terminal" | "cleanup";
 
 export interface SideItem {
   id: Section;
   /** How many it holds; in color when they wait for you. */
   count?: number;
   tone?: Tone;
+  /** Said in place of a count: a size. */
+  say?: string;
   /** Something of it runs now: a green dot. */
   live?: boolean;
 }
@@ -50,6 +52,7 @@ const GLYPHS = {
   tasks: "M3.6 2.8h8.8a1.1 1.1 0 0 1 1.1 1.1v8.2a1.1 1.1 0 0 1-1.1 1.1H3.6a1.1 1.1 0 0 1-1.1-1.1V3.9a1.1 1.1 0 0 1 1.1-1.1zM5.2 8.2l2 2 3.6-4",
   jira: "M3.7 4h8.6a1.2 1.2 0 0 1 1.2 1.2v1.5a1.3 1.3 0 0 0 0 2.6v1.5a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2V9.3a1.3 1.3 0 0 0 0-2.6V5.2A1.2 1.2 0 0 1 3.7 4zM9.9 4.2v1.4M9.9 7.3v1.4M9.9 10.4v1.4",
   terminal: "M3.8 3h8.4a1.3 1.3 0 0 1 1.3 1.3v7.4a1.3 1.3 0 0 1-1.3 1.3H3.8a1.3 1.3 0 0 1-1.3-1.3V4.3A1.3 1.3 0 0 1 3.8 3zM5 6.4l1.8 1.7L5 9.8M8.6 10h2.6",
+  cleanup: "M8 2v3M8 11v3M2 8h3M11 8h3M3.8 3.8l2.1 2.1M10.1 10.1l2.1 2.1M12.2 3.8l-2.1 2.1M5.9 10.1l-2.1 2.1",
   settings: "M8 5.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 0 0 0-4.8zM8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1",
 };
 
@@ -129,8 +132,9 @@ function item(one: SideItem, s: Side): HTMLElement {
     dot.title = t("side.live");
     node.append(dot);
   } else if (one.count) node.append(el("span", `badge tone-${one.tone ?? "gray"}`, String(one.count)));
+  else if (one.say) node.append(el("span", "badge tone-gray", one.say));
   // Its icon alone still says its name and its number.
-  node.title = one.count ? `${name} · ${one.count}` : name;
+  node.title = one.count || one.say ? `${name} · ${one.count || one.say}` : name;
   node.setAttribute("aria-label", one.live ? `${name} · ${t("side.live")}` : node.title);
   return node;
 }

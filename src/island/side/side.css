@@ -67,6 +67,7 @@
 .sec-prs { --hue: var(--tone-blue); }
 .sec-atlantis { --hue: var(--tone-atlantis); }
 .sec-terminal { --hue: var(--zinc-300); }
+.sec-cleanup { --hue: var(--pink-400); }
 .sec-settings { --hue: var(--steel-300); }
 
 .side-icon {

@@ -18,6 +18,8 @@ import {
   type Gaze,
   GITHUB_EVENT,
   ANALYSIS_EVENT,
+  CLEANUP_EVENT,
+  type CleanupView,
   type AnalysisView,
   GITHUB_PHOTOS_EVENT,
   type GithubNotice,
@@ -81,6 +83,7 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
+import { cleanupEscape, cleanupItems, cleanupOpened, cleanupSays, setCleanup } from "./cleanup/cleanup";
 import { foldJira, type JiraActions, jiraAsking, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraPuck, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
 import { closeHistory, historyDrawn, historyItems, historyOpen, keepFocus, staleHistory } from "./history/history";
 import { replyEscape } from "./history/reply";
@@ -620,6 +623,7 @@ function openOn(section: Section, keys = true): void {
   if (section === "jira" && keys) jiraOpened();
   // The file is yours too: what you changed in it shows.
   if (section === "tasks" && view !== section) void loadTasks().then(render);
+  if (section === "cleanup" && view !== section) cleanupOpened();
   view = section;
   render();
 }
@@ -1939,7 +1943,7 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   if (atlantisCards().length > 0) atlantisSeen = true;
   if (atlantisSeen) work.push({ id: "atlantis", count: atlantisCards().length });
   // Its section gone (GitHub turned off, say): Home, always there.
-  const section = shown === "notices" || shown === "terminal" || work.some((item) => item.id === shown) ? shown : "notices";
+  const section = shown === "notices" || shown === "terminal" || shown === "cleanup" || work.some((item) => item.id === shown) ? shown : "notices";
   view = section;
   const body = el("div", `main main--${section}${entering ? " main--enter" : ""}`);
   entering = false;
@@ -1956,7 +1960,7 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
       status: statusLine(waiting),
       home: { id: "notices", count: waiting.lines.length, tone: waiting.tone },
       work,
-      tools: [{ id: "terminal", live: shellLive() }],
+      tools: [{ id: "terminal", live: shellLive() }, { id: "cleanup", say: cleanupSays() }],
       shown: section,
       width: sideNow,
       fixed: standing(),
@@ -2130,6 +2134,8 @@ function sectionItems(section: Section, accounts: ReturnType<typeof shownAccount
     }
     case "terminal":
       return [...stoppedLine(), ...reminderStrip(), ...shellItems()];
+    case "cleanup":
+      return [...stoppedLine(), ...reminderStrip(), ...cleanupItems(render)];
     default:
       return homeItems(accounts, reviews, waiting);
   }
@@ -2605,6 +2611,12 @@ async function start(): Promise<void> {
     keepReplies(repliesRead());
     if (!same) render();
   });
+  await listen<CleanupView>(CLEANUP_EVENT, ({ payload }) => {
+    setCleanup(payload);
+    // Elsewhere, only the sidebar's size changes, once it is known.
+    if (view !== null && (view === "cleanup" || !payload.measuring)) render();
+  });
+  void api.cleanupView().then(setCleanup).catch(() => { /* Nothing measured yet, then. */ });
   let jiraChanged = false;
   await listen<JiraItem[]>(JIRA_EVENT, ({ payload }) => {
     jiraChanged = true;
@@ -2747,6 +2759,10 @@ async function start(): Promise<void> {
     }
     // The open task first (#307).
     if (view === "tasks" && closeTask(taskActions)) return;
+    if (view === "cleanup" && cleanupEscape()) {
+      render();
+      return;
+    }
     // Then the box open over the list (#263), what you wrote kept; out of sight (another tab), it closes with the island.
     if (askOpen()) {
       const inSight = root.querySelector(".ask") !== null;

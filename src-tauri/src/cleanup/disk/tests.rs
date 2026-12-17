@@ -1,0 +1,226 @@
+use super::*;
+use std::cell::RefCell;
+use std::fs;
+
+const DAY_MS: u64 = 86_400_000;
+
+/// A home of its own, gone at the end.
+struct Home(PathBuf);
+impl Home {
+    fn new(name: &str) -> Self {
+        let home = std::env::temp_dir().join(format!("ferlo-clean-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).unwrap();
+        Self(home)
+    }
+    fn file(&self, at: &str) -> PathBuf {
+        let path = self.0.join(at);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, vec![7; 9_000]).unwrap();
+        path
+    }
+    fn rust(&self, project: &str) -> PathBuf {
+        self.file(&format!("{project}/Cargo.toml"));
+        self.file(&format!("{project}/target/CACHEDIR.TAG"));
+        self.file(&format!("{project}/target/debug/app"));
+        self.0.join(project).join("target")
+    }
+    fn node(&self, project: &str) -> PathBuf {
+        self.file(&format!("{project}/package.json"));
+        self.file(&format!("{project}/node_modules/left/index.js"));
+        self.0.join(project).join("node_modules")
+    }
+    fn found(&self) -> Vec<PathBuf> {
+        let mut found: Vec<_> = find(&self.0).into_iter().map(|(_, path)| path).collect();
+        found.sort();
+        found
+    }
+}
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn now() -> u64 {
+    crate::state::now_ms()
+}
+/// A trash of its own, beside the home; what went to it is noted.
+fn to_trash(went: &RefCell<Vec<PathBuf>>) -> impl Fn(&Path) -> Result<(), String> + '_ {
+    |path| {
+        went.borrow_mut().push(path.to_owned());
+        fs::remove_dir_all(path).map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn only_what_a_project_can_make_again_is_found() {
+    let home = Home::new("find");
+    let target = home.rust("code/app");
+    let modules = home.node("code/deep/er/web");
+    let worktree = home.node("code/app/.claude/worktrees/a");
+    // No project beside them, or Cargo did not make it.
+    home.file("code/other/target/notes.txt");
+    home.file("code/java/Cargo.toml");
+    home.file("code/java/target/App.class");
+    home.file("code/loose/node_modules/x.js");
+    // Where it does not look: a vault, the system's, hidden ones and the home itself.
+    home.file("notes/.obsidian/app.json");
+    home.node("notes/site");
+    home.node("Library/app");
+    home.node(".hidden/app");
+    home.file("package.json");
+    home.file("node_modules/x.js");
+    if cfg!(target_os = "macos") {
+        home.node("Documents/web");
+    }
+    let mut want = vec![target, modules, worktree];
+    want.sort();
+    assert_eq!(home.found(), want);
+}
+
+#[test]
+fn the_caches_are_the_known_ones_and_the_apps_own() {
+    let home = Home::new("caches");
+    home.file(".npm/_cacache/index/a");
+    home.file(".npm/_npx/server/a");
+    home.file("Library/Developer/Xcode/DerivedData/App/a");
+    home.file("Library/Developer/Xcode/Archives/App/a");
+    home.file("Library/Caches/Homebrew/a");
+    home.file("Library/Caches/com.example.notes/a");
+    home.file("Library/Caches/com.apple.Safari/a");
+    home.file("Library/Caches/JetBrains/history/a");
+    let at = |path: &str| home.0.join(path);
+    let mut want = vec![
+        at(".npm/_cacache"),
+        at("Library/Caches/Homebrew"),
+        at("Library/Caches/com.example.notes"),
+        at("Library/Developer/Xcode/DerivedData"),
+    ];
+    want.sort();
+    assert_eq!(home.found(), want);
+    assert_eq!(name(&home.0, Kind::Downloaded, &at(".npm/_cacache")), "npm");
+    let app = at("Library/Caches/com.example.notes");
+    assert_eq!(name(&home.0, Kind::Apps, &app), "com.example.notes");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_never_followed_nor_moved() {
+    use std::os::unix::fs::symlink;
+    let home = Home::new("links");
+    let target = home.rust("code/app");
+    let away = home.file("precious/photo.jpg");
+    let precious = away.parent().unwrap();
+    symlink(precious, target.join("link")).unwrap();
+    let before = measure(&target).bytes;
+    fs::remove_file(target.join("link")).unwrap();
+    assert!(measure(&target).bytes <= before && before < 3 * 12_288);
+
+    // Shown as a folder, then changed for a link: nothing moves.
+    let went = RefCell::new(Vec::new());
+    let later = now() + DAY_MS;
+    fs::remove_dir_all(&target).unwrap();
+    symlink(precious, &target).unwrap();
+    let outcome = clean(
+        &home.0,
+        Kind::Rust,
+        &target,
+        later,
+        |_| false,
+        to_trash(&went),
+    );
+    assert_eq!(outcome, Outcome::Failed);
+    // The same with a folder on the way to it.
+    let real = home.rust("real/app");
+    symlink(home.0.join("real"), home.0.join("way")).unwrap();
+    let through = home.0.join("way/app/target");
+    let outcome = clean(
+        &home.0,
+        Kind::Rust,
+        &through,
+        later,
+        |_| false,
+        to_trash(&went),
+    );
+    assert_eq!(outcome, Outcome::Failed);
+    assert!(went.borrow().is_empty() && away.is_file() && real.is_dir());
+}
+
+#[test]
+fn what_is_in_use_stays_and_the_rest_goes() {
+    let home = Home::new("clean");
+    let target = home.rust("code/app");
+    let went = RefCell::new(Vec::new());
+    let kind = Kind::Rust;
+    let outcome = |now, runs| clean(&home.0, kind, &target, now, |_| runs, to_trash(&went));
+    assert_eq!(outcome(now(), false), Outcome::Busy, "just built");
+    assert_eq!(outcome(now() + DAY_MS, true), Outcome::Busy, "it runs");
+    assert!(target.is_dir());
+    assert_eq!(outcome(now() + DAY_MS, false), Outcome::Moved);
+    assert_eq!(outcome(now() + DAY_MS, false), Outcome::Gone);
+    assert_eq!(went.borrow().as_slice(), std::slice::from_ref(&target));
+    assert!(target.with_file_name("Cargo.toml").is_file());
+}
+
+#[test]
+fn a_trash_that_says_yes_and_leaves_it_there_is_a_failure() {
+    let home = Home::new("stays");
+    let target = home.rust("code/app");
+    let later = now() + DAY_MS;
+    let outcome = clean(&home.0, Kind::Rust, &target, later, |_| false, |_| Ok(()));
+    assert_eq!(outcome, Outcome::Failed);
+}
+
+#[test]
+fn nothing_outside_the_home_or_of_another_kind_is_moved() {
+    let home = Home::new("outside");
+    let other = Home::new("outside-other");
+    let target = other.rust("app");
+    let notes = home.file("notes/a.md");
+    let later = now() + DAY_MS;
+    let went = RefCell::new(Vec::new());
+    for (kind, path) in [
+        (Kind::Rust, target.as_path()),
+        (Kind::Rust, notes.parent().unwrap()),
+        (Kind::Apps, notes.parent().unwrap()),
+        (Kind::Xcode, home.0.as_path()),
+        (Kind::Rust, &home.0.join("notes/../notes")),
+    ] {
+        let outcome = clean(&home.0, kind, path, later, |_| false, to_trash(&went));
+        assert_eq!(outcome, Outcome::Failed, "{}", path.display());
+    }
+    assert!(went.borrow().is_empty());
+}
+
+#[test]
+fn a_project_is_in_use_while_any_of_its_repository_is() {
+    let home = Home::new("worked");
+    home.file("code/mono/.git/HEAD");
+    home.node("code/mono/packages/old");
+    home.file("code/mono/packages/new/index.js");
+    let known = &mut HashMap::new();
+    let project = home.0.join("code/mono/packages/old");
+    let used = worked_on(&home.0, &project, now(), known).unwrap();
+    assert!(now() - used < 60_000);
+    assert!(known.contains_key(&home.0.join("code/mono")));
+    // What was installed is not work.
+    let alone = home.0.join("code/alone");
+    fs::create_dir_all(alone.join("node_modules/a")).unwrap();
+    fs::write(alone.join("node_modules/a/i.js"), "x").unwrap();
+    assert_eq!(worked_on(&home.0, &alone, now(), known), None);
+}
+
+#[test]
+fn old_downloads_are_counted_not_touched() {
+    let home = Home::new("downloads");
+    home.file("Downloads/a.zip");
+    home.file("Downloads/b/c.bin");
+    home.file("Downloads/.hidden");
+    let folder = home.0.join("Downloads");
+    assert_eq!(older(&folder, now() - DAY_MS).unwrap(), (0, 0));
+    let (count, size) = older(&folder, now() + DAY_MS).unwrap();
+    assert_eq!(count, 2);
+    assert!(size >= 18_000);
+    assert!(older(&home.0.join("none"), now()).is_err());
+}

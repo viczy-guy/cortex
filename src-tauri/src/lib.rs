@@ -5,6 +5,7 @@ mod analysis;
 mod atlantis;
 mod autostart;
 mod away;
+mod cleanup;
 mod crash;
 mod day;
 mod displays;
@@ -202,6 +203,7 @@ pub fn run() {
         .manage(requests::RequestsState::load())
         .manage(explain::ExplainState::default())
         .manage(jira::JiraState::default())
+        .manage(cleanup::CleanupState::default())
         .manage(analysis::AnalysisState::load())
         .manage(terminal::TerminalState::default())
         .manage(transcripts::TranscriptsState::default())
@@ -319,6 +321,13 @@ pub fn run() {
             requests::requests_reviewer_on,
             requests::requests_dismiss_review,
             explain::explain_plan,
+            cleanup::cleanup_view,
+            cleanup::cleanup_look,
+            cleanup::cleanup_clean,
+            cleanup::cleanup_stop,
+            cleanup::cleanup_quit,
+            cleanup::cleanup_show,
+            cleanup::cleanup_downloads,
             jira::jira_view,
             jira::jira_ask,
             jira::jira_answer,

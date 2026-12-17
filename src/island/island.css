@@ -14,6 +14,7 @@
 @import "./home/home.css";
 @import "./tasks/tasks.css";
 @import "./jira/jira.css";
+@import "./cleanup/cleanup.css";
 @import "./updates/updates.css";
 @import "./atlantis/atlantis.css";
 @import "./github/pulls.css";

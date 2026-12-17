@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "island-capability",
-  "description": "The island: receive state events and call only the commands it uses. It cannot move or resize windows itself (`island_fit` does it, bounded, in Rust), and it cannot quit, uninstall hooks, change rules or GitHub settings. It can turn on the analysis of the pull requests that ask for the user's review, and ask again for one that failed (`analysis_turn`, `analysis_again`): Rust reads them from GitHub and hands them to Claude Code with no tools. It writes to GitHub only on a click: a review, to a pull request Rust read as asking for the account's review, a reply, beside a comment Rust read for the account, or a comment to Atlantis (`atlantis plan`, `atlantis apply`), worded in Rust, on one of the account's open pull requests with the plan it showed, still the latest on GitHub (ADR 0007). It keeps the user's tasks in Ferlo's own file (`tasks_change`) and shows where that file is (`tasks_show_file`). It reads the agents' own conversations on this computer only to list them (`conversations_all`) and to show one's history when it is opened (`conversation_history`), and never writes to them; it can show a conversation's folder (`conversation_folder`), continue a conversation in the terminal (`terminal_open`), hide conversations from Ferlo's list, in Ferlo's own file (`conversations_hide`), and move stopped ones to the system's Trash once confirmed, never deleting them (`conversations_trash`), each found in Rust by the conversation's id.",
+  "description": "The island: receive state events and call only the commands it uses. It cannot move or resize windows itself (`island_fit` does it, bounded, in Rust), and it cannot quit, uninstall hooks, change rules or GitHub settings. It can turn on the analysis of the pull requests that ask for the user's review, and ask again for one that failed (`analysis_turn`, `analysis_again`): Rust reads them from GitHub and hands them to Claude Code with no tools. It writes to GitHub only on a click: a review, to a pull request Rust read as asking for the account's review, a reply, beside a comment Rust read for the account, or a comment to Atlantis (`atlantis plan`, `atlantis apply`), worded in Rust, on one of the account's open pull requests with the plan it showed, still the latest on GitHub (ADR 0007). It keeps the user's tasks in Ferlo's own file (`tasks_change`) and shows where that file is (`tasks_show_file`). It reads the agents' own conversations on this computer only to list them (`conversations_all`) and to show one's history when it is opened (`conversation_history`), and never writes to them; it can show a conversation's folder (`conversation_folder`), continue a conversation in the terminal (`terminal_open`), hide conversations from Ferlo's list, in Ferlo's own file (`conversations_hide`), and move stopped ones to the system's Trash once confirmed, never deleting them (`conversations_trash`), each found in Rust by the conversation's id. It shows what takes the disk and the memory (`cleanup_look`) and, once confirmed, moves folders to the system's Trash (`cleanup_clean`), only ones Rust found and looks at again; what is gone for good (the Trash, Docker's unused images) is asked twice. It can ask a program an agent left running to end (`cleanup_stop`) or an app to quit (`cleanup_quit`), never by force.",
   "windows": ["island"],
   "permissions": [
     "core:default",
@@ -57,6 +57,13 @@
     "allow-requests-reviewer-on",
     "allow-requests-dismiss-review",
     "allow-explain-plan",
+    "allow-cleanup-view",
+    "allow-cleanup-look",
+    "allow-cleanup-clean",
+    "allow-cleanup-stop",
+    "allow-cleanup-quit",
+    "allow-cleanup-show",
+    "allow-cleanup-downloads",
     "allow-jira-view",
     "allow-jira-ask",
     "allow-jira-answer",

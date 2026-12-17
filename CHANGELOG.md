@@ -32,6 +32,12 @@ follows [Semantic Versioning](https://semver.org).
   Allow; until then nothing is changed. It deletes nothing. Copy any message,
   and rewrite one of yours to ask again in its place. Its face is beside the
   Terminal in Agents, too (#309).
+- **Cleanup:** what takes your disk and your memory, in the sidebar. Build
+  folders, `node_modules` of idle projects and caches go to the Trash once
+  you confirm the list; what cannot be undone (Docker's unused images,
+  emptying the Trash) is never marked for you and is asked twice. What an
+  agent left running can be stopped, and the apps using the most memory quit,
+  never by force. Nothing goes by itself (#310).
 - **The analysis of a pull request:** when someone asks for your review,
   Claude Code can read it first and say the risk, why, and what to look at,
   with file and line. Off until you turn it on (PRs offers it once, or

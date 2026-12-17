@@ -81,7 +81,7 @@ extern "system" {
 }
 
 /// In the Recycle Bin, or an error with the item left where it was.
-pub(super) fn move_to_trash(path: &Path) -> Result<(), String> {
+pub(crate) fn move_to_trash(path: &Path) -> Result<(), String> {
     let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     // A thread of its own: IFileOperation wants a single-threaded apartment,
     // which a pool's thread may have set up otherwise.

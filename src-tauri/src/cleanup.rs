@@ -1,0 +1,542 @@
+//! Cleaning (#310): what takes your disk and your memory, looked at when you
+//! open its section, and what you marked and confirmed moved to the Trash.
+//! What may be listed, marked or stopped is cortex-core's (`cleanup.rs`).
+//! The island asks for a folder or a program by what it was shown: one that
+//! is not in what Ferlo itself found is refused. Only the island calls in
+//! here (`capabilities/default.json`).
+
+mod disk;
+#[cfg(target_os = "macos")]
+mod mac;
+
+use cortex_core::cleanup::memory::Memory;
+use cortex_core::cleanup::programs::App;
+use cortex_core::cleanup::{self as core, Disk, Folder, MAX_CLEANED, OLD_DOWNLOAD_MS};
+use cortex_core::transcripts::Agent;
+use disk::Outcome;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{mpsc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
+
+const EVENT: &str = "cortex://cleanup";
+/// The folders are measured again after this, or when you ask.
+const FRESH: Duration = Duration::from_secs(10 * 60);
+/// While measuring, what was found so far is shown this often.
+const TELL: Duration = Duration::from_millis(250);
+/// Docker answers, or its images are not shown; and removing them.
+const DOCKER_WAIT: Duration = Duration::from_secs(15);
+const DOCKER_PRUNE: Duration = Duration::from_secs(10 * 60);
+/// More than this from a program is not read.
+const MAX_OUTPUT: u64 = 16 << 20;
+/// The start of a program is known to within this.
+const SAME_START_MS: u64 = 5_000;
+
+/// Already cleaning: a code, for the island to word.
+const BUSY: &str = "busy";
+const UNKNOWN: &str = "unknown";
+
+#[derive(Default)]
+pub struct CleanupState {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    view: View,
+    measured_at: Option<Instant>,
+    cleaning: bool,
+}
+
+/// Something an agent left running, as the island shows it.
+#[derive(Clone, Serialize)]
+struct LeftRunning {
+    pid: u32,
+    name: String,
+    /// The folder it works in.
+    folder: Option<String>,
+    agent: Agent,
+    open: bool,
+    since_ms: u64,
+    bytes: u64,
+}
+
+#[derive(Clone, Serialize)]
+struct Downloads {
+    count: usize,
+    bytes: u64,
+}
+
+#[derive(Clone, Default, Serialize)]
+pub struct View {
+    /// A Mac: it says its programs, its memory and its Trash.
+    mac: bool,
+    measuring: bool,
+    /// Measured to the end at least once.
+    measured: bool,
+    disk: Option<Disk>,
+    memory: Option<Memory>,
+    left: Vec<LeftRunning>,
+    apps: Vec<App>,
+    folders: Vec<Folder>,
+    /// What Docker's unused images take.
+    docker: Option<u64>,
+    /// What the Trash takes, when the system lets Ferlo see it.
+    trash: Option<u64>,
+    /// The old downloads, once you asked.
+    downloads: Option<Downloads>,
+}
+
+/// What became of what you confirmed.
+#[derive(Default, Serialize)]
+pub struct Cleaned {
+    count: usize,
+    bytes: u64,
+    /// Where each one that stayed is: in use, or not moved.
+    busy: Vec<String>,
+    failed: Vec<String>,
+    /// Asked for, and whether it was done.
+    docker: Option<bool>,
+    trash: Option<bool>,
+}
+
+impl CleanupState {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().expect("cleanup mutex poisoned")
+    }
+}
+
+/// Something is on its way to the Trash: a restart would leave it half done.
+pub(crate) fn at_work(app: &AppHandle) -> bool {
+    app.state::<CleanupState>().lock().cleaning
+}
+
+fn change(app: &AppHandle, with: impl FnOnce(&mut View)) {
+    let view = {
+        let state = app.state::<CleanupState>();
+        let mut inner = state.lock();
+        with(&mut inner.view);
+        inner.view.clone()
+    };
+    let _ = app.emit(EVENT, view);
+}
+
+#[tauri::command]
+pub fn cleanup_view(app: AppHandle) -> View {
+    app.state::<CleanupState>().lock().view.clone()
+}
+
+/// Look again: the programs each time, the folders when they were not
+/// measured lately, or when you ask (`again`).
+#[tauri::command]
+pub fn cleanup_look(app: AppHandle, again: bool) {
+    let folders = {
+        let state = app.state::<CleanupState>();
+        let mut inner = state.lock();
+        if inner.view.measuring {
+            return;
+        }
+        inner.view.measuring = true;
+        again || inner.measured_at.is_none_or(|at| at.elapsed() >= FRESH)
+    };
+    std::thread::spawn(move || {
+        // However it ends, it can be looked at again.
+        let _done = Measuring(app.clone());
+        look_at_programs(&app);
+        if folders {
+            look_at_folders(&app);
+        }
+    });
+}
+
+struct Measuring(AppHandle);
+impl Drop for Measuring {
+    fn drop(&mut self) {
+        change(&self.0, |view| view.measuring = false);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn look_at_programs(app: &AppHandle) {
+    use cortex_core::cleanup::programs::{apps, left};
+    change(app, |view| view.mac = true);
+    let (programs, bytes, memory) = (mac::programs(), mac::memory_by_program(), mac::memory_now());
+    let me = std::process::id();
+    let found = left(&programs, me);
+    let folders = mac::folders(&found.iter().map(|one| one.pid).collect::<Vec<_>>());
+    let now = crate::state::now_ms();
+    let left = found
+        .into_iter()
+        .map(|one| LeftRunning {
+            pid: one.pid,
+            folder: folders.get(&one.pid).cloned(),
+            agent: one.agent,
+            open: one.open,
+            since_ms: now.saturating_sub(one.age_secs * 1_000),
+            bytes: one.all.iter().filter_map(|pid| bytes.get(pid)).sum(),
+            name: one.name,
+        })
+        .collect();
+    change(app, |view| {
+        view.left = left;
+        view.apps = apps(&programs, &bytes, me);
+        view.memory = memory;
+    });
+}
+#[cfg(not(target_os = "macos"))]
+fn look_at_programs(_: &AppHandle) {}
+
+fn look_at_folders(app: &AppHandle) {
+    let Ok(home) = crate::hooks::home() else {
+        return;
+    };
+    look_at_disk(app, &home);
+    let first = !app.state::<CleanupState>().lock().view.measured;
+    let mut folders = Vec::new();
+    let mut projects = HashMap::new();
+    let mut told = Instant::now();
+    for (kind, path) in disk::find(&home) {
+        let now = crate::state::now_ms();
+        let used = |measured: disk::Measured, projects: &mut _| match (kind, path.parent()) {
+            (core::Kind::Node, Some(project)) => disk::worked_on(&home, project, now, projects),
+            _ => measured.newest_ms,
+        };
+        // An idle project first: the others' `node_modules` need no measuring.
+        if kind == core::Kind::Node {
+            let used = used(disk::Measured::default(), &mut projects);
+            if !core::listed(kind, 1, used, now) {
+                continue;
+            }
+        }
+        let measured = disk::measure(&path);
+        let used = used(measured, &mut projects);
+        // A path that is not text could not be asked for.
+        let Some(text) = path
+            .to_str()
+            .filter(|_| core::listed(kind, measured.bytes, used, now))
+        else {
+            continue;
+        };
+        folders.push(Folder {
+            kind,
+            path: text.to_owned(),
+            name: disk::name(&home, kind, &path),
+            place: disk::place(&home, &path),
+            bytes: measured.bytes,
+            used_ms: used,
+            busy: core::busy(used, now),
+            marked: core::marked(kind, used, now),
+        });
+        if first && told.elapsed() >= TELL {
+            told = Instant::now();
+            change(app, |view| view.folders.clone_from(&folders));
+        }
+    }
+    folders.sort_by_key(|folder| std::cmp::Reverse(folder.bytes));
+    let docker = docker().and_then(|docker| docker_unused(&docker));
+    // What was cleaned while measuring.
+    folders.retain(|folder| Path::new(&folder.path).exists());
+    change(app, |view| {
+        view.folders = folders;
+        view.docker = docker;
+        view.measured = true;
+    });
+    app.state::<CleanupState>().lock().measured_at = Some(Instant::now());
+}
+
+/// What the disk has free, and the Trash holds.
+fn look_at_disk(app: &AppHandle, home: &Path) {
+    let disk = home.to_str().filter(|_| cfg!(unix)).and_then(|home| {
+        let (ok, text) = output(Path::new("/bin/df"), &["-Pk", home], DOCKER_WAIT)?;
+        core::disk(&text).filter(|_| ok)
+    });
+    #[cfg(target_os = "macos")]
+    let trash = mac::trash_bytes(home);
+    #[cfg(not(target_os = "macos"))]
+    let trash = None;
+    change(app, |view| {
+        view.disk = disk;
+        view.trash = trash;
+    });
+}
+
+/// Move what you marked to the Trash, each looked at again first. `docker`
+/// and `trash` are gone for good: the island asked you twice. The Trash is
+/// emptied before anything goes to it, so that what goes now can be put back.
+#[tauri::command]
+pub async fn cleanup_clean(
+    app: AppHandle,
+    paths: Vec<String>,
+    docker: bool,
+    trash: bool,
+) -> Result<Cleaned, String> {
+    if paths.len() > MAX_CLEANED {
+        return Err(UNKNOWN.into());
+    }
+    let chosen: Vec<Folder> = {
+        let state = app.state::<CleanupState>();
+        let mut inner = state.lock();
+        if inner.cleaning {
+            return Err(BUSY.into());
+        }
+        let known = |path: &String| {
+            let mut folders = inner.view.folders.iter();
+            folders.find(|folder| folder.path == *path).cloned()
+        };
+        let chosen = paths.iter().map(known).collect::<Option<_>>();
+        let chosen = chosen.ok_or_else(|| UNKNOWN.to_owned())?;
+        inner.cleaning = true;
+        chosen
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _done = Cleaning(app.clone());
+        let home = crate::hooks::home()?;
+        Ok(clean_now(&app, &home, chosen, docker, trash))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+struct Cleaning(AppHandle);
+impl Drop for Cleaning {
+    fn drop(&mut self) {
+        self.0.state::<CleanupState>().lock().cleaning = false;
+    }
+}
+
+fn clean_now(
+    app: &AppHandle,
+    home: &Path,
+    chosen: Vec<Folder>,
+    docker_too: bool,
+    trash_too: bool,
+) -> Cleaned {
+    let mut cleaned = Cleaned::default();
+    if trash_too {
+        #[cfg(target_os = "macos")]
+        let emptied = mac::empty_trash();
+        #[cfg(not(target_os = "macos"))]
+        let emptied = false;
+        cleaned.trash = Some(emptied);
+        // It may still be emptying: nothing goes in to be lost with it.
+        if !emptied {
+            look_at_disk(app, home);
+            return cleaned;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let programs = mac::programs();
+    let runs = |_path: &Path| {
+        #[cfg(target_os = "macos")]
+        return _path.to_str().is_none_or(|path| {
+            let inside = format!("{path}/");
+            let mut programs = programs.iter();
+            programs.any(|p| p.path.starts_with(&inside) || p.args.contains(&inside))
+        });
+        #[cfg(not(target_os = "macos"))]
+        false
+    };
+    let mut moved = Vec::new();
+    for folder in chosen {
+        let path = PathBuf::from(&folder.path);
+        let now = crate::state::now_ms();
+        let trash = crate::transcripts::tidy::move_to_trash;
+        match disk::clean(home, folder.kind, &path, now, runs, trash) {
+            Outcome::Moved => {
+                cleaned.count += 1;
+                cleaned.bytes += folder.bytes;
+                moved.push(folder.path);
+            }
+            Outcome::Gone => moved.push(folder.path),
+            Outcome::Busy => cleaned.busy.push(folder.place),
+            Outcome::Failed => cleaned.failed.push(folder.place),
+        }
+    }
+    if docker_too {
+        let docker = docker();
+        let args = ["image", "prune", "--all", "--force"];
+        let done = docker
+            .as_deref()
+            .and_then(|d| output(d, &args, DOCKER_PRUNE));
+        cleaned.docker = Some(done.is_some_and(|(ok, _)| ok));
+        let left = docker.and_then(|docker| docker_unused(&docker));
+        change(app, |view| view.docker = left);
+    }
+    change(app, |view| {
+        view.folders.retain(|folder| !moved.contains(&folder.path));
+    });
+    look_at_disk(app, home);
+    cleaned
+}
+
+/// Your Docker, when it runs on this computer.
+fn docker() -> Option<PathBuf> {
+    let name = format!("docker{}", std::env::consts::EXE_SUFFIX);
+    let path = crate::requests::agent_path();
+    let docker = std::env::split_paths(&path)
+        .map(|folder| folder.join(&name))
+        .find(|at| at.is_file())?;
+    let args = [
+        "context",
+        "inspect",
+        "--format",
+        "{{.Endpoints.docker.Host}}",
+    ];
+    let (ok, host) = output(&docker, &args, DOCKER_WAIT)?;
+    (ok && core::docker_here(&host)).then_some(docker)
+}
+
+fn docker_unused(docker: &Path) -> Option<u64> {
+    let args = ["system", "df", "--format", "{{json .}}"];
+    let (ok, text) = output(docker, &args, DOCKER_WAIT)?;
+    core::docker_unused(&text).filter(|_| ok)
+}
+
+/// Stop what an agent left running: still the same one, asked to end and
+/// never forced. Whether it did.
+#[tauri::command]
+pub async fn cleanup_stop(app: AppHandle, pid: u32) -> Result<bool, String> {
+    let seen = {
+        let state = app.state::<CleanupState>();
+        let inner = state.lock();
+        let mut left = inner.view.left.iter();
+        left.find(|one| one.pid == pid).cloned()
+    };
+    let seen = seen.ok_or(UNKNOWN)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        {
+            let now = crate::state::now_ms();
+            let left = cortex_core::cleanup::programs::left(&mac::programs(), std::process::id());
+            let same = left.into_iter().find(|one| {
+                let since = now.saturating_sub(one.age_secs * 1_000);
+                one.pid == pid
+                    && one.name == seen.name
+                    && since.abs_diff(seen.since_ms) <= SAME_START_MS
+            });
+            // Not there any more: it ended by itself.
+            let ended = same.is_none_or(|one| mac::end(&one.all));
+            look_at_programs(&app);
+            Ok(ended)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (seen.since_ms, SAME_START_MS);
+            Err(UNKNOWN.to_owned())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Quit an app as its own menu does. Whether it did: it may be asking you to save.
+#[tauri::command]
+pub async fn cleanup_quit(app: AppHandle, pid: u32) -> Result<bool, String> {
+    let seen = {
+        let state = app.state::<CleanupState>();
+        let inner = state.lock();
+        let mut apps = inner.view.apps.iter();
+        apps.find(|one| one.pid == pid).cloned()
+    };
+    let seen = seen.ok_or(UNKNOWN)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        {
+            use cortex_core::cleanup::programs::app_of;
+            let programs = mac::programs();
+            let same = programs.iter().find(|p| p.pid == pid).is_some_and(|p| {
+                let bundle = app_of(&p.path).map(Path::new);
+                bundle.and_then(Path::file_stem) == Some(seen.name.as_ref())
+            });
+            let quit = !same || mac::quit(pid);
+            look_at_programs(&app);
+            Ok(quit)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = seen.name;
+            Err(UNKNOWN.to_owned())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Show it in the Finder: the Trash, your downloads, or a folder that is listed.
+#[tauri::command]
+pub async fn cleanup_show(app: AppHandle, what: String) -> Result<(), String> {
+    let home = crate::hooks::home()?;
+    let open = |path: &Path| crate::github::open_in_browser(&path.to_string_lossy());
+    match what.as_str() {
+        "trash" if cfg!(target_os = "macos") => open(&home.join(".Trash")),
+        "downloads" => open(&home.join("Downloads")),
+        _ => {
+            let state = app.state::<CleanupState>();
+            if !state.lock().view.folders.iter().any(|f| f.path == what) {
+                return Err(UNKNOWN.into());
+            }
+            if cfg!(target_os = "macos") {
+                return crate::transcripts::reveal(&what);
+            }
+            open(Path::new(&what).parent().ok_or(UNKNOWN)?)
+        }
+    }
+}
+
+/// Measure the downloads kept for long: the Mac asks you, once, whether
+/// Ferlo may look there, so it is only on your click.
+#[tauri::command]
+pub async fn cleanup_downloads(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = crate::hooks::home()?.join("Downloads");
+        let before = crate::state::now_ms().saturating_sub(OLD_DOWNLOAD_MS);
+        let (count, bytes) = disk::older(&folder, before).map_err(|e| e.to_string())?;
+        change(&app, |view| {
+            view.downloads = Some(Downloads { count, bytes });
+        });
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// What a program printed and whether it ended well; none when it did not
+/// start, or took longer than `wait`.
+fn output(program: &Path, args: &[&str], wait: Duration) -> Option<(bool, String)> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        // The same words and numbers whatever the language.
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    crate::github::no_console(&mut command);
+    let mut child = command.spawn().ok()?;
+    let pipe = child.stdout.take()?;
+    let (said, heard) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.take(MAX_OUTPUT).read_to_end(&mut bytes);
+        let _ = said.send(bytes);
+    });
+    let start = Instant::now();
+    let bytes = heard.recv_timeout(wait);
+    while bytes.is_ok() && start.elapsed() < wait {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let text = String::from_utf8_lossy(&bytes.ok()?).into_owned();
+                return Some((status.success(), text));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    None
+}

@@ -955,6 +955,48 @@ Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
 - **Never:** delete, edit a comment, write one that only some see, or change
   Confluence. What its card could not show is refused before it gets there.
 
+## Cleanup (#310)
+
+In the sidebar, under the Terminal: what takes the disk and the memory. It
+only looks when you open it (the folders again after 10 minutes, or with
+**Measure again**), and nothing goes by itself. Beside its name, the size of
+what is marked.
+
+- **Left by the agents** (macOS): what a command of Claude Code or Codex
+  started and left running, known by the mark both put on their commands. Of
+  a conversation that is over, after a minute; of one still open, after ten.
+  Never the agents themselves, their MCP servers, an app, Ferlo or what
+  Ferlo started. **Stop** asks it, and what it started, to end; it is never
+  forced, and the row says when it stayed.
+- **Development leftovers:** Xcode's DerivedData; `target/` beside a
+  `Cargo.toml`, with Cargo's own tag in it; `node_modules` beside a
+  `package.json`, of a repository nobody touched for 60 days; the caches of
+  Homebrew, npm and bun. They go to the Trash. Already marked, except a
+  `target/` built in the last 7 days.
+- **System:** each app's folder in `~/Library/Caches`, over 50 MB, never
+  marked for you, and never Apple's, Google's or JetBrains' (they keep more
+  than a cache there). Downloads older than 90 days are only counted, on your
+  click, and shown in the Finder: the Mac asks your permission then.
+- **Gone for good**, in red, never marked for you, and asked twice: Docker's
+  unused images (`docker image prune --all`, only of a Docker on this
+  computer) and emptying the Trash (macOS, through the Finder).
+- **Apps using the most memory** (macOS): the five first, counted as the
+  Activity Monitor does. **Quit** is the app's own: it may ask you to save.
+  There is no "free memory" button: it does not help.
+- **In use now** (something in it was written in the last 10 minutes): shown,
+  and it cannot be marked. One a program runs from (macOS) stays when you clean.
+
+**Clean** shows the list as it is at that moment, and asks. Each folder is
+looked at again before it moves: still the same kind, in your home, reached
+without a link, not in use. What is not, stays, and is named. The Trash is
+emptied first: what goes now can be put back, and if it was not emptied,
+nothing else is done. Moving to the Trash frees no space until it is emptied,
+and Ferlo says so.
+
+Not looked into: Documents, Desktop and Downloads (on a Mac), Library (but
+for the folders above), hidden folders, an Obsidian vault, and deeper than 8 folders. On
+Windows and Linux there are no programs, memory or emptying the Trash.
+
 ## Hook installer
 
 On a new install, the island's First steps offer it (**Review the change ›**),

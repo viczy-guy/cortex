@@ -1,0 +1,177 @@
+//! The running programs and the memory of a Mac, asked to its own tools, and
+//! what is done with them: asked to end or to quit, never forced.
+
+use super::output;
+use cortex_core::cleanup::memory::{by_program, memory, Memory};
+use cortex_core::cleanup::programs::{read, Program};
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// Each of the Mac's own tools answers within this.
+const WAIT: Duration = Duration::from_secs(20);
+/// How long one asked to end, or to quit, is waited for.
+const ENDING: Duration = Duration::from_secs(5);
+/// Emptying a large Trash.
+const EMPTYING: Duration = Duration::from_secs(15 * 60);
+
+fn say(program: &str, args: &[&str]) -> Option<String> {
+    let (ok, text) = output(Path::new(program), args, WAIT)?;
+    ok.then_some(text)
+}
+
+pub fn programs() -> Vec<Program> {
+    let ps = |args: &[&str]| say("/bin/ps", args).unwrap_or_default();
+    // The arguments first: what changed between the two has no mark.
+    let args = ps(&["-xww", "-o", "pid=,command="]);
+    let with_env = ps(&["-xwwE", "-o", "pid=,command="]);
+    read(
+        &ps(&["-xww", "-o", "pid=,ppid=,etime=,comm="]),
+        &args,
+        &with_env,
+    )
+}
+
+pub fn memory_now() -> Option<Memory> {
+    let sizes = ["-n", "hw.memsize", "kern.memorystatus_vm_pressure_level"];
+    memory(
+        &say("/usr/sbin/sysctl", &sizes)?,
+        &say("/usr/bin/vm_stat", &[])?,
+    )
+}
+
+pub fn memory_by_program() -> HashMap<u32, u64> {
+    by_program(&say("/usr/bin/top", &["-l", "1", "-stats", "pid,mem"]).unwrap_or_default())
+}
+
+pub fn folders(pids: &[u32]) -> HashMap<u32, String> {
+    if pids.is_empty() {
+        return HashMap::new();
+    }
+    let pids = joined(pids, ",");
+    let args = ["-a", "-d", "cwd", "-p", &pids, "-Fpn"];
+    // It answers for the ones it can, and says no when one is gone.
+    let text = output(Path::new("/usr/sbin/lsof"), &args, WAIT);
+    cortex_core::cleanup::programs::folders(&text.map(|(_, text)| text).unwrap_or_default())
+}
+
+fn joined(pids: &[u32], with: &str) -> String {
+    let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
+    pids.join(with)
+}
+
+/// Ask them to end; whether all did.
+pub fn end(pids: &[u32]) -> bool {
+    let mut args = vec!["-TERM".to_owned()];
+    args.extend(pids.iter().filter(|pid| **pid > 1).map(u32::to_string));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let _ = output(Path::new("/bin/kill"), &args, WAIT);
+    gone(pids)
+}
+
+fn gone(pids: &[u32]) -> bool {
+    let start = Instant::now();
+    let pids = joined(pids, ",");
+    loop {
+        // It says no when none is left; with no answer, they may all be there.
+        let left = output(Path::new("/bin/ps"), &["-o", "pid=", "-p", &pids], WAIT);
+        if left.is_some_and(|(_, text)| text.trim().is_empty()) {
+            return true;
+        }
+        if start.elapsed() >= ENDING {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Quit an app as its own menu does: it may ask you to save first.
+pub fn quit(pid: u32) -> bool {
+    use tauri_nspanel::objc2::rc::autoreleasepool;
+    use tauri_nspanel::objc2_app_kit::NSRunningApplication;
+    let Ok(number) = i32::try_from(pid) else {
+        return false;
+    };
+    let asked = autoreleasepool(|_| {
+        NSRunningApplication::runningApplicationWithProcessIdentifier(number)
+            .is_some_and(|app| app.terminate())
+    });
+    asked && gone(&[pid])
+}
+
+/// What the Trash takes; none when the Mac does not let Ferlo look in it.
+pub fn trash_bytes(home: &Path) -> Option<u64> {
+    let trash = home.join(".Trash");
+    std::fs::read_dir(&trash).ok()?;
+    Some(super::disk::measure(&trash).bytes)
+}
+
+/// Through the Finder, as its own "Empty Trash": only it may (the Mac asks
+/// you once whether Ferlo can ask it). An empty one, which the Finder would
+/// answer with an error, is done.
+pub fn empty_trash() -> bool {
+    let wait = EMPTYING.as_secs();
+    let script = [
+        "-e",
+        &format!("with timeout of {wait} seconds"),
+        "-e",
+        "tell application \"Finder\" to if (count of items of trash) > 0 then empty trash",
+        "-e",
+        "end timeout",
+    ];
+    output(Path::new("/usr/bin/osascript"), &script, EMPTYING).is_some_and(|(ok, _)| ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cortex_core::cleanup::programs::left;
+    use std::process::{Command, Stdio};
+
+    /// Run apart by the test below: Apple's own programs hide their marks.
+    #[test]
+    #[ignore = "a program for the test below"]
+    fn only_sleeps() {
+        std::thread::sleep(Duration::from_secs(600));
+    }
+
+    #[test]
+    fn what_an_agent_s_command_started_is_found_and_ends_when_asked() {
+        // Marked as Claude Code marks them, by one that is not there any more.
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "cleanup::mac::tests::only_sleeps"])
+            .env("CLAUDECODE", "1")
+            .env("CLAUDE_PID", "1999999")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        std::thread::sleep(Duration::from_millis(400));
+        let all = programs();
+        let mut mine = all.into_iter().find(|p| p.pid == pid).unwrap();
+        assert!(mine.mark.is_some_and(|mark| mark.by == Some(1_999_999)));
+        assert!(
+            left(std::slice::from_ref(&mine), 0).is_empty(),
+            "just started"
+        );
+        mine.age_secs = 3600;
+        let found = left(&[mine], 0);
+        assert_eq!((found[0].pid, found[0].open), (pid, false));
+
+        let waited = std::thread::spawn(move || child.wait());
+        assert!(end(&found[0].all));
+        assert!(!waited.join().unwrap().unwrap().success());
+    }
+
+    #[test]
+    fn the_mac_says_its_memory() {
+        let memory = memory_now().unwrap();
+        assert!(memory.used > 0 && memory.used <= memory.total);
+        assert!(memory_by_program().len() > 10);
+        let me = std::process::id();
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(folders(&[me])[&me], here.to_string_lossy());
+    }
+}

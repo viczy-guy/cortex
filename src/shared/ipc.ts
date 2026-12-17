@@ -665,6 +665,50 @@ export interface JiraItem {
   error: string | null;
 }
 export const JIRA_EVENT = "cortex://jira";
+/** A folder that could go to the Trash (#310), as `cortex_core::cleanup::Folder`. */
+export interface CleanupFolder {
+  kind: "xcode" | "rust" | "node" | "downloaded" | "apps";
+  path: string;
+  name: string;
+  place: string;
+  bytes: number;
+  used_ms: number | null;
+  busy: boolean;
+  marked: boolean;
+}
+/** Something an agent left running. */
+export interface CleanupLeft {
+  pid: number;
+  name: string;
+  folder: string | null;
+  agent: "claude" | "codex";
+  open: boolean;
+  since_ms: number;
+  bytes: number;
+}
+export interface CleanupView {
+  mac: boolean;
+  measuring: boolean;
+  measured: boolean;
+  disk: { total: number; free: number } | null;
+  memory: { total: number; used: number; pressure: "normal" | "high" | "critical" } | null;
+  left: CleanupLeft[];
+  apps: { pid: number; name: string; bytes: number }[];
+  folders: CleanupFolder[];
+  docker: number | null;
+  trash: number | null;
+  downloads: { count: number; bytes: number } | null;
+}
+/** What became of what you confirmed; `docker` and `trash`, null when not asked for. */
+export interface Cleaned {
+  count: number;
+  bytes: number;
+  busy: string[];
+  failed: string[];
+  docker: boolean | null;
+  trash: boolean | null;
+}
+export const CLEANUP_EVENT = "cortex://cleanup";
 /** What a click does to the tasks, as `cortex_core::tasks::Change` reads it. */
 export type TaskChange =
   | { do: "add"; text: string }
@@ -778,6 +822,16 @@ export const api = {
   tasksSetLead: (minutes: number) => invoke<void>("tasks_set_lead", { minutes }),
   tasksSetAgain: (minutes: number) => invoke<void>("tasks_set_again", { minutes }),
   tasksSetQuiet: (enabled: boolean) => invoke<void>("tasks_set_quiet", { enabled }),
+  cleanupView: () => invoke<CleanupView>("cleanup_view"),
+  /** `again`: the folders too, however lately they were measured. */
+  cleanupLook: (again: boolean) => invoke<void>("cleanup_look", { again }),
+  cleanupClean: (paths: string[], docker: boolean, trash: boolean) => invoke<Cleaned>("cleanup_clean", { paths, docker, trash }),
+  /** Whether it ended. */
+  cleanupStop: (pid: number) => invoke<boolean>("cleanup_stop", { pid }),
+  cleanupQuit: (pid: number) => invoke<boolean>("cleanup_quit", { pid }),
+  /** "trash", "downloads", or a folder that is listed. */
+  cleanupShow: (what: string) => invoke<void>("cleanup_show", { what }),
+  cleanupDownloads: () => invoke<void>("cleanup_downloads"),
   jiraView: () => invoke<JiraItem[]>("jira_view"),
   /** `today`: where you are, as YYYY-MM-DD. `insteadOf`: the question you rewrote. */
   jiraAsk: (text: string, model: string, today: string, insteadOf: number | null) => invoke<void>("jira_ask", { text, model, today, insteadOf }),

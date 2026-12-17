@@ -206,7 +206,10 @@ pub fn updates_set_enabled(
 /// Never over a card: restarting would drop the agent's waiting request, or
 /// cut the Jira bot's changes halfway (#309).
 fn no_cards(app: &AppHandle, board: &AppState) -> Result<(), String> {
-    if board.snapshot().approvals.is_empty() && !crate::jira::at_work(app) {
+    if board.snapshot().approvals.is_empty()
+        && !crate::jira::at_work(app)
+        && !crate::cleanup::at_work(app)
+    {
         Ok(())
     } else {
         Err("Answer the waiting cards first.".into())

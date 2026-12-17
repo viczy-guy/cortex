@@ -9,6 +9,7 @@ pub mod approval;
 pub mod atlantis;
 pub mod autostart;
 pub mod away;
+pub mod cleanup;
 pub mod crash;
 pub mod day;
 pub mod diff;
