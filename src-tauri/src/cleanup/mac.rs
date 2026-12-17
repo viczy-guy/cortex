@@ -3,7 +3,7 @@
 
 use super::output;
 use cortex_core::cleanup::memory::{by_program, memory, Memory};
-use cortex_core::cleanup::programs::{read, Program};
+use cortex_core::cleanup::programs::{read, App, Program};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -109,6 +109,47 @@ fn gone(pids: &[u32]) -> bool {
         }
         std::thread::sleep(Duration::from_millis(200));
     }
+}
+
+/// The ones the Mac itself counts as open apps, by the name it shows them by.
+pub fn opened(apps: Vec<App>) -> Vec<App> {
+    use tauri_nspanel::objc2::rc::autoreleasepool;
+    use tauri_nspanel::objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication};
+    autoreleasepool(|_| {
+        let named = |mut app: App| {
+            let pid = i32::try_from(app.pid).ok()?;
+            let open = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+            // One that only works for others has nothing to show, nor to close.
+            if open.activationPolicy() == NSApplicationActivationPolicy::Prohibited {
+                return None;
+            }
+            if let Some(name) = open.localizedName() {
+                app.name = name.to_string();
+            }
+            Some(app)
+        };
+        apps.into_iter().filter_map(named).collect()
+    })
+}
+
+/// What your disk has free as the Finder says it: what the Mac clears by
+/// itself when the space is needed counts too.
+pub fn free(home: &Path) -> Option<u64> {
+    use tauri_nspanel::objc2::rc::autoreleasepool;
+    use tauri_nspanel::objc2_foundation::{
+        NSArray, NSNumber, NSString, NSURLVolumeAvailableCapacityForImportantUsageKey, NSURL,
+    };
+    let home = home.to_str()?;
+    autoreleasepool(|_| {
+        // SAFETY: a constant of Foundation's, there since macOS 10.13.
+        let key = unsafe { NSURLVolumeAvailableCapacityForImportantUsageKey };
+        let url = NSURL::fileURLWithPath(&NSString::from_str(home));
+        let values = url
+            .resourceValuesForKeys_error(&NSArray::from_slice(&[key]))
+            .ok()?;
+        let free = values.objectForKey(key)?.downcast::<NSNumber>().ok()?;
+        u64::try_from(free.longLongValue()).ok().filter(|n| *n > 0)
+    })
 }
 
 /// Quit an app as its own menu does: it may ask you to save first.
@@ -235,6 +276,7 @@ mod tests {
         let memory = memory_now().unwrap();
         assert!(memory.used > 0 && memory.used <= memory.total);
         assert!(memory_by_program().len() > 10);
+        assert!(free(Path::new("/")).is_some());
         let me = std::process::id();
         let here = std::env::current_dir().unwrap();
         assert_eq!(folders(&[me])[&me], here.to_string_lossy());

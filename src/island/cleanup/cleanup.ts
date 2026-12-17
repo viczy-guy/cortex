@@ -1,20 +1,26 @@
 /**
- * Cleaning (#310): what takes the disk and the memory, what you mark to go,
- * and the questions before it does. View helpers only: what may be listed,
+ * Cleaning (#310): the disk and the memory, each a way into its own part
+ * (#312); what you mark to go, and the questions before it does. View helpers only: what may be listed,
  * marked or stopped, and the cleaning itself, are Rust's.
  */
 
 import { button, el } from "../../shared/dom";
 import { fromRust, language, t } from "../../shared/i18n";
-import { api, type Cleaned, type CleanupFolder, type CleanupView } from "../../shared/ipc";
+import { api, type Cleaned, type CleanupFolder, type CleanupView, type CleanupWarning, type IslandPrefs } from "../../shared/ipc";
+import { switchRow } from "../../shared/ui/kit";
 import { waited } from "../github/reviews";
 import { focusOnDraw, keepFocus } from "../history/history";
-import { chosen, type Chosen, DOCKER, forGood, isNothing, isPicked, marks, size, sum, TRASH } from "./choice";
+import { sectionIcon } from "../side/side";
+import { chosen, type Chosen, cleanable, DOCKER, forGood, isNothing, isPicked, marks, size, sum, TRASH } from "./choice";
 
 type Kind = CleanupFolder["kind"];
 const DEV: readonly Kind[] = ["xcode", "rust", "node", "downloaded"];
 
-let view: CleanupView = { turn: 0, mac: false, measuring: false, measured: false, disk: null, memory: null, left: [], apps: [], folders: [], unread: null, docker: null, trash: null, downloads: null };
+let view: CleanupView = { turn: 0, mac: false, measuring: false, measured: false, disk: null, memory: null, left: [], apps: [], folders: [], unread: null, docker: null, trash: null, downloads: null, warnings: { memory: false, disk: false, left: [] } };
+type Tab = "disk" | "memory";
+let tab: Tab = "disk";
+type Choices = Pick<IslandPrefs, "warn_memory" | "warn_disk" | "warn_left" | "warn_disk_under">;
+let choices: Choices = { warn_memory: true, warn_disk: true, warn_left: false, warn_disk_under: 20 };
 const picks = new Map<string, boolean>();
 const unfolded = new Set<Kind>();
 /** What you are asked about: first what goes, then, again, what is gone for good. */
@@ -33,6 +39,13 @@ export function setCleanup(now: CleanupView): void {
   for (const [pid, state] of ending) if (state === "stayed" && !there.has(pid)) ending.delete(pid);
 }
 
+/** Whether one changed. */
+export function setCleanupPrefs({ warn_memory, warn_disk, warn_left, warn_disk_under }: Choices): boolean {
+  const before = JSON.stringify(choices);
+  choices = { warn_memory, warn_disk, warn_left, warn_disk_under };
+  return JSON.stringify(choices) !== before;
+}
+
 const locale = (): string => (language() === "pt" ? "pt-BR" : "en-US");
 const space = (bytes: number): string => size(bytes, 1000, locale());
 const ago = (ms: number): string => waited(new Date(ms).toISOString());
@@ -42,6 +55,45 @@ const memory = (bytes: number): string => size(bytes, 1024, locale());
 export function cleanupOpened(): void {
   asking = null;
   void api.cleanupLook(false).catch(() => { /* It shows what it had. */ });
+}
+
+/** The part a warning is about, before its section opens. */
+export function cleanupTab(about: CleanupWarning): void {
+  tab = about === "disk" ? "disk" : "memory";
+}
+
+/** A warning that stands, as a line: what, and one thing to know. */
+export interface Warned {
+  about: CleanupWarning;
+  title: string;
+  small: string;
+}
+
+export function cleanupWarned(): Warned[] {
+  const { memory: short, disk: full, left } = view.warnings;
+  const all: Warned[] = [];
+  if (short) {
+    const most = view.apps[0];
+    all.push({ about: "memory", title: t("cleanup.told.memory"), small: most ? t("cleanup.told.memoryBy", most.name, memory(most.bytes)) : t("cleanup.told.memoryWhy") });
+  }
+  if (full) {
+    const free = t("cleanup.free", space(view.disk?.free ?? 0));
+    const most = cleanable(view);
+    all.push({ about: "disk", title: t("cleanup.told.disk"), small: view.measured && most > 0 ? t("cleanup.told.diskUpTo", free, space(most)) : free });
+  }
+  const running = view.left.filter((one) => left.includes(one.pid));
+  const first = running[0];
+  if (first) all.push({ about: "left", title: t("cleanup.told.left"), small: [named(first), memory(first.bytes), ...(running.length > 1 ? [t("cleanup.told.more", running.length - 1)] : [])].join(" · ") });
+  return all;
+}
+
+/** Its line, on the pill, in the peek and on Home. */
+export function warnedLine({ title, small }: Warned): HTMLElement[] {
+  const sign = el("span", "say-sign");
+  sign.append(sectionIcon("cleanup"));
+  const text = el("span", "say-text");
+  text.append(el("b", undefined, title), el("small", undefined, small));
+  return [sign, text];
 }
 
 /** What is marked, for the sidebar; none before it was measured. */
@@ -59,28 +111,54 @@ export function cleanupEscape(): boolean {
 }
 
 export function cleanupItems(redraw: () => void): HTMLElement[] {
+  // Only a Mac says its memory and its programs.
+  if (tab === "memory" && view.mac) return [head(), ...tiles(redraw), ...memoryItems(redraw)];
   const of = (kind: Kind): CleanupFolder[] => view.folders.filter((folder) => folder.kind === kind);
   const dev = [...DEV.flatMap((kind) => group(kind, of(kind), redraw)), ...(view.docker === null ? [] : [gone(DOCKER, view.docker, redraw)])];
   const system = [...group("apps", of("apps"), redraw), ...(view.mac ? [gone(TRASH, view.trash, redraw)] : []), downloads(redraw)];
   const waits = view.unread ? el("p", "clean-none clean-unread", fromRust(view.unread)) : el("p", "clean-none", t(view.measured ? "cleanup.clean" : "cleanup.measuring"));
   return [
     head(),
-    ...bars(),
-    ...(view.mac ? [title(t("cleanup.left", view.left.length)), ...(view.left.length > 0 ? view.left.map((one) => leftRow(one, redraw)) : [el("p", "clean-none", t(view.memory || view.measured ? "cleanup.leftNone" : "cleanup.measuring"))])] : []),
+    ...tiles(redraw),
     title(t("cleanup.dev")),
     ...(view.unread ? [waits] : []),
     ...(dev.length > 0 || view.unread ? dev : [waits]),
     title(t("cleanup.system")),
     ...system,
-    ...(view.apps.length > 0 ? [title(t("cleanup.apps")), ...view.apps.map((one) => appRow(one, redraw)), el("p", "clean-hint", t("cleanup.ram"))] : []),
+    ...(view.disk ? warnings("disk") : []),
     foot(redraw),
   ];
+}
+
+/** What the agents left running, and every open app. */
+function memoryItems(redraw: () => void): HTMLElement[] {
+  const none = (): HTMLElement => el("p", "clean-none", t(view.memory ? "cleanup.leftNone" : "cleanup.measuring"));
+  const most = view.apps[0]?.bytes ?? 0;
+  return [
+    title(t("cleanup.left", view.left.length)),
+    ...(view.left.length > 0 ? view.left.map((one) => leftRow(one, redraw)) : [none()]),
+    ...(view.apps.length > 0 ? [title(t("cleanup.apps", view.apps.length)), ...view.apps.map((one) => appRow(one, most, redraw)), el("p", "clean-hint", t("cleanup.ram"))] : []),
+    ...warnings("memory", "left"),
+  ];
+}
+
+/** Its switches, the same ones Settings has. */
+function warnings(...all: CleanupWarning[]): HTMLElement[] {
+  const rows = el("div", "kit clean-warn");
+  rows.append(...all.map((about) => {
+    const note = about === "disk" ? t("cleanup.warn.diskNote", choices.warn_disk_under) : t(`cleanup.warn.${about}Note`);
+    const line = switchRow(t(`cleanup.warn.${about}`), note, (on) => void api.cleanupWarn(about, on).catch(() => line.control.set(!on)));
+    line.control.set(choices[`warn_${about}`]);
+    keepFocus(line.control.el, `cleanup warn ${about}`);
+    return line.root;
+  }));
+  return [title(t("cleanup.warnings")), rows];
 }
 
 function head(): HTMLElement {
   const node = el("div", "main-head");
   const words = el("div");
-  words.append(el("h2", undefined, t("tabs.cleanup")), el("p", undefined, t("side.about.cleanup")));
+  words.append(el("h2", undefined, t("tabs.cleanup")), el("p", undefined, t(view.mac ? "side.about.cleanup" : "cleanup.aboutDisk")));
   const again = keepFocus(button("btn-neutral clean-again", t(view.measuring ? "cleanup.measuring" : "cleanup.again"), () => void api.cleanupLook(true).catch(() => { /* It shows what it had. */ })), "cleanup again");
   // Not `disabled`, which would lose the keys: the second one does nothing.
   again.setAttribute("aria-disabled", String(view.measuring));
@@ -90,26 +168,56 @@ function head(): HTMLElement {
 
 const title = (text: string): HTMLElement => el("div", "main-title", text);
 
-function bars(): HTMLElement[] {
+interface Tile {
+  used: number;
+  total: number;
+  words: (bytes: number) => string;
+  /** How it is, in a word, and its color. */
+  side: string;
+  tone: string;
+  /** At its limit. */
+  hot: boolean;
+  /** What a click leads to. */
+  go: string;
+}
+
+/** The disk and the memory, each the way into its part; with no memory to show, only the disk's numbers. */
+function tiles(redraw: () => void): HTMLElement[] {
   const { disk, memory: ram } = view;
-  const all: HTMLElement[] = [];
-  if (disk) all.push(bar(t("cleanup.disk"), disk.total - disk.free, disk.total, space, t("cleanup.free", space(disk.free))));
-  if (ram) all.push(bar(t("cleanup.memory"), ram.used, ram.total, memory, t(`cleanup.pressure.${ram.pressure}`), ({ normal: "", high: "tone-amber", critical: "tone-red" } as const)[ram.pressure]));
-  if (all.length === 0) return [];
+  const most = cleanable(view);
+  const full = disk !== null && disk.free < choices.warn_disk_under * 1e9;
+  const of: Record<Tab, Tile | null> = {
+    disk: disk && { used: disk.total - disk.free, total: disk.total, words: space, side: t("cleanup.free", space(disk.free)), tone: full ? "tone-amber" : "", hot: full, go: view.measured && most > 0 ? t("cleanup.upTo", space(most)) : t("cleanup.see") },
+    memory: ram && { used: ram.used, total: ram.total, words: memory, side: t(`cleanup.pressure.${ram.pressure}`), tone: ram.pressure === "normal" ? "" : "tone-amber", hot: ram.pressure === "critical", go: view.apps.length > 0 ? t("cleanup.appsCount", view.apps.length) : t("cleanup.see") },
+  };
+  if (!view.mac && !disk) return [];
   const node = el("div", "clean-bars");
-  node.append(...all);
+  node.append(...(["disk", "memory"] as const).filter((id) => view.mac || id === "disk").map((id) => tile(id, of[id], redraw)));
   return [node];
 }
 
-function bar(name: string, used: number, total: number, words: (bytes: number) => string, side: string, tone = ""): HTMLElement {
-  const node = el("div", "clean-bar");
-  const top = el("div", "clean-bar-top");
-  top.append(el("b", undefined, name), el("span", tone, side));
-  const track = el("div", "clean-track");
+function tile(id: Tab, is: Tile | null, redraw: () => void): HTMLElement {
+  const on = tab === id;
+  const node = view.mac
+    ? keepFocus(button(`clean-bar clean-tile${on ? " clean-tile--on" : ""}${is?.hot ? " clean-tile--hot" : ""}`, "", () => {
+        // What you were asked about is not in sight any more.
+        asking = null;
+        tab = id;
+        if (!on && id === "memory") void api.cleanupLook(false).catch(() => { /* It shows what it had. */ });
+        redraw();
+      }), `cleanup tab ${id}`)
+    : el("div", "clean-bar");
+  if (view.mac) node.setAttribute("aria-pressed", String(on));
+  const top = el("span", "clean-bar-top");
+  top.append(el("b", undefined, t(`cleanup.${id}`)), el("span", is?.tone, is?.side ?? t("cleanup.measuring")));
+  const track = el("span", "clean-track");
   const fill = el("i");
-  fill.style.width = `${Math.min(100, (used / total) * 100)}%`;
+  fill.style.width = `${is ? Math.min(100, (is.used / is.total) * 100) : 0}%`;
   track.append(fill);
-  node.append(top, track, el("small", undefined, t("cleanup.of", words(used), words(total))));
+  const under = el("small", "clean-bar-under");
+  under.append(el("span", undefined, is ? t("cleanup.of", is.words(is.used), is.words(is.total)) : ""));
+  if (view.mac && is) under.append(el("b", undefined, `${is.go} ›`));
+  node.append(top, track, under);
   return node;
 }
 
@@ -226,13 +334,18 @@ function end(pid: number, ask: (pid: number) => Promise<boolean>, redraw: () => 
   });
 }
 
+/** "npm run dev · api": what runs, and the folder it works in. */
+function named(one: CleanupView["left"][number]): string {
+  const folder = one.folder?.split("/").filter(Boolean).at(-1);
+  return folder ? `${one.name} · ${folder}` : one.name;
+}
+
 function leftRow(one: CleanupView["left"][number], redraw: () => void): HTMLElement {
   const row = el("div", "clean-row");
-  const folder = one.folder?.split("/").filter(Boolean).at(-1);
   const small = ending.get(one.pid) === "stayed"
     ? t("cleanup.stayed")
     : t("cleanup.leftBy", one.agent === "claude" ? "Claude Code" : "Codex", ago(one.since_ms), one.open);
-  const text = words(folder ? `${one.name} · ${folder}` : one.name, small, ending.get(one.pid) === "stayed" ? "tone-amber" : "");
+  const text = words(named(one), small, ending.get(one.pid) === "stayed" ? "tone-amber" : "");
   if (one.folder) text.title = one.folder;
   const sign = el("span", "clean-sign", "✻");
   sign.setAttribute("aria-hidden", "true");
@@ -242,14 +355,24 @@ function leftRow(one: CleanupView["left"][number], redraw: () => void): HTMLElem
   return row;
 }
 
-function appRow(one: CleanupView["apps"][number], redraw: () => void): HTMLElement {
-  const row = el("div", "clean-row");
+/** An app, and its memory beside the one that takes the `most`. */
+function appRow(one: CleanupView["apps"][number], most: number, redraw: () => void): HTMLElement {
+  const row = el("div", "clean-row clean-app");
   const text = el("span", "clean-words");
   text.append(el("b", undefined, one.name));
   if (ending.get(one.pid) === "stayed") text.append(el("small", "tone-amber", t("cleanup.appStayed")));
+  const track = el("span", "clean-track");
+  const fill = el("i");
+  fill.style.width = `${Math.max(3, (one.bytes / most) * 100)}%`;
+  track.append(fill);
+  row.append(text, track, el("span", "clean-size", memory(one.bytes)));
+  if (one.stays) {
+    row.append(el("span", "clean-stays", t(`cleanup.stays.${one.stays}`)));
+    return row;
+  }
   const quit = keepFocus(button("btn-neutral clean-act", t(ending.get(one.pid) === "asked" ? "cleanup.quitting" : "cleanup.quit"), () => end(one.pid, api.cleanupQuit, redraw)), `cleanup quit ${one.pid}`);
   quit.setAttribute("aria-label", `${quit.textContent}: ${one.name}`);
-  row.append(el("span", "clean-space"), text, el("span", "clean-size", memory(one.bytes)), quit);
+  row.append(quit);
   return row;
 }
 

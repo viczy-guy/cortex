@@ -9,10 +9,12 @@ mod disk;
 pub(crate) mod folders;
 #[cfg(target_os = "macos")]
 mod mac;
+pub(crate) mod watch;
 
 use cortex_core::cleanup::memory::Memory;
 use cortex_core::cleanup::places::Places;
 use cortex_core::cleanup::programs::App;
+use cortex_core::cleanup::warn::{Seen, Warnings, Watch};
 use cortex_core::cleanup::{self as core, Disk, Folder, MAX_CLEANED, OLD_DOWNLOAD_MS};
 use cortex_core::transcripts::Agent;
 use disk::Outcome;
@@ -56,6 +58,8 @@ struct Inner {
     cleaning: bool,
     /// How many times you changed the folders it may look in.
     places: u64,
+    /// What it tells by itself.
+    watch: Watch,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -106,6 +110,8 @@ pub struct View {
     trash: Option<u64>,
     /// The old downloads, once you asked.
     downloads: Option<Downloads>,
+    /// What it tells by itself, until it is over or you put it away.
+    warnings: Warnings,
 }
 
 /// What became of what you confirmed.
@@ -137,6 +143,8 @@ fn change(app: &AppHandle, with: impl FnOnce(&mut View)) {
         let state = app.state::<CleanupState>();
         let mut inner = state.lock();
         with(&mut inner.view);
+        inner.view.mac = cfg!(target_os = "macos");
+        inner.view.warnings = inner.watch.on().clone();
         inner.view.turn += 1;
         inner.view.clone()
     };
@@ -145,7 +153,10 @@ fn change(app: &AppHandle, with: impl FnOnce(&mut View)) {
 
 #[tauri::command]
 pub fn cleanup_view(app: AppHandle) -> View {
-    app.state::<CleanupState>().lock().view.clone()
+    View {
+        mac: cfg!(target_os = "macos"),
+        ..app.state::<CleanupState>().lock().view.clone()
+    }
 }
 
 /// Look again: the programs each time, the folders when they were not
@@ -181,10 +192,18 @@ impl Drop for Measuring {
 #[cfg(target_os = "macos")]
 fn look_at_programs(app: &AppHandle) {
     use cortex_core::cleanup::programs::{apps, left};
-    change(app, |view| view.mac = true);
     let (programs, bytes, memory) = (mac::programs(), mac::memory_by_program(), mac::memory_now());
     let me = std::process::id();
     let found = left(&programs, me);
+    watch::note(
+        app,
+        Seen {
+            pressure: memory.map(|memory| memory.pressure),
+            free: None,
+            // None when the Mac did not say: they may all be there.
+            left: (!programs.is_empty()).then_some(&found),
+        },
+    );
     let folders = mac::folders(&found.iter().map(|one| one.pid).collect::<Vec<_>>());
     let now = crate::state::now_ms();
     let left = found
@@ -199,9 +218,10 @@ fn look_at_programs(app: &AppHandle) {
             name: one.name,
         })
         .collect();
+    let apps = mac::opened(apps(&programs, &bytes, me));
     change(app, |view| {
         view.left = left;
-        view.apps = apps(&programs, &bytes, me);
+        view.apps = apps;
         view.memory = memory;
     });
 }
@@ -292,12 +312,31 @@ fn allowed(home: &Path, places: &Result<Places, String>, folder: &Folder) -> boo
     places.is_ok_and(|places| disk::takes(home, places, Path::new(&folder.path)))
 }
 
+/// What the disk your home is on has free.
+fn disk_now(home: &Path) -> Option<Disk> {
+    let text = home.to_str().filter(|_| cfg!(unix))?;
+    let (ok, text) = output(Path::new("/bin/df"), &["-Pk", text], DOCKER_WAIT)?;
+    let disk = core::disk(&text).filter(|_| ok)?;
+    #[cfg(target_os = "macos")]
+    let disk = Disk {
+        free: mac::free(home)
+            .filter(|free| (disk.free..=disk.total).contains(free))
+            .unwrap_or(disk.free),
+        ..disk
+    };
+    Some(disk)
+}
+
 /// What the disk has free, and the Trash holds.
 fn look_at_disk(app: &AppHandle, home: &Path) {
-    let disk = home.to_str().filter(|_| cfg!(unix)).and_then(|home| {
-        let (ok, text) = output(Path::new("/bin/df"), &["-Pk", home], DOCKER_WAIT)?;
-        core::disk(&text).filter(|_| ok)
-    });
+    let disk = disk_now(home);
+    watch::note(
+        app,
+        Seen {
+            free: disk.map(|disk| disk.free),
+            ..Seen::default()
+        },
+    );
     #[cfg(target_os = "macos")]
     let trash = mac::trash_bytes(home);
     #[cfg(not(target_os = "macos"))]
@@ -499,7 +538,8 @@ pub async fn cleanup_quit(app: AppHandle, pid: u32) -> Result<bool, String> {
         let state = app.state::<CleanupState>();
         let inner = state.lock();
         let mut apps = inner.view.apps.iter();
-        apps.find(|one| one.pid == pid).cloned()
+        apps.find(|one| one.pid == pid && one.stays.is_none())
+            .cloned()
     };
     let seen = seen.ok_or(UNKNOWN)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -507,17 +547,15 @@ pub async fn cleanup_quit(app: AppHandle, pid: u32) -> Result<bool, String> {
         {
             use cortex_core::cleanup::programs::app_of;
             let programs = mac::programs();
-            let same = programs.iter().find(|p| p.pid == pid).is_some_and(|p| {
-                let bundle = app_of(&p.path).map(Path::new);
-                bundle.and_then(Path::file_stem) == Some(seen.name.as_ref())
-            });
+            let mut now = programs.iter().filter(|p| p.pid == pid);
+            let same = now.any(|p| app_of(&p.path) == Some(&seen.bundle));
             let quit = !programs.is_empty() && (!same || mac::quit(pid));
             look_at_programs(&app);
             Ok(quit)
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = seen.name;
+            let _ = seen.bundle;
             Err(UNKNOWN.to_owned())
         }
     })

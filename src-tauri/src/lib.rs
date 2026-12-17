@@ -340,6 +340,9 @@ pub fn run() {
             cleanup::cleanup_quit,
             cleanup::cleanup_show,
             cleanup::cleanup_downloads,
+            cleanup::watch::cleanup_warned,
+            cleanup::watch::cleanup_warn,
+            cleanup::watch::cleanup_warn_under,
             cleanup::folders::cleanup_folders,
             cleanup::folders::cleanup_folder_pick,
             cleanup::folders::cleanup_folder_drop,
@@ -481,6 +484,7 @@ pub fn run() {
             tauri::async_runtime::spawn(updates::checker(handle.clone()));
             gaze::spawn(handle.clone());
             away::spawn(handle.clone());
+            cleanup::watch::spawn(handle.clone());
 
             // The janitor (sleeps whenever the board is empty).
             tauri::async_runtime::spawn(server::janitor(handle));

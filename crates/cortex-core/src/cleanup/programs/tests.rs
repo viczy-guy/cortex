@@ -227,28 +227,33 @@ fn where_it_works_is_read_for_each() {
 }
 
 #[test]
-fn an_app_s_memory_is_all_of_it_and_ferlo_is_not_offered() {
+fn an_app_s_memory_is_all_of_it_and_ferlo_and_the_finder_stay() {
     let browser = "/Applications/Big Browser.app/Contents";
     let mut all = vec![
         program(10, 1, HOUR, "x"),
         program(11, 10, HOUR, "x"),
         program(12, 1, HOUR, "x"),
         program(ME, 1, HOUR, "x"),
+        program(13, 1, HOUR, "x"),
     ];
     all[0].path = format!("{browser}/MacOS/Big Browser");
     all[1].path = format!("{browser}/Frameworks/Helper.app/Contents/MacOS/Helper");
     // No app: a program with a bundle of its own, elsewhere.
     all[2].path = "/opt/Python.app/Contents/MacOS/Python".into();
     all[3].path = "/Applications/Ferlo.app/Contents/MacOS/cortex-app".into();
-    let memory = HashMap::from([(10, 100), (11, 50), (12, 900), (ME, 900)]);
+    all[4].path = "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder".into();
+    let memory = HashMap::from([(10, 100), (11, 50), (12, 900), (ME, 90), (13, 9)]);
     let apps = apps(&all, &memory, ME);
-    assert_eq!(apps.len(), 1);
+    let seen: Vec<_> = apps
+        .iter()
+        .map(|a| (a.pid, a.name.as_str(), a.bytes, a.stays))
+        .collect();
     assert_eq!(
-        apps[0],
-        App {
-            pid: 10,
-            name: "Big Browser".into(),
-            bytes: 150
-        }
+        seen,
+        [
+            (10, "Big Browser", 150, None),
+            (ME, "Ferlo", 90, Some(Stays::Ferlo)),
+            (13, "Finder", 9, Some(Stays::Mac)),
+        ]
     );
 }

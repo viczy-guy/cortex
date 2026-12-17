@@ -30,6 +30,9 @@ export function chosen(view: CleanupView, picks: Picks): Chosen {
   return { folders, docker, trash, bytes: sum(folders) + (docker ? view.docker ?? 0 : 0) + (trash ? view.trash ?? 0 : 0) };
 }
 
+/** All that could be cleaned now, marked or not. */
+export const cleanable = (view: CleanupView): number => sum(view.folders.filter((folder) => !folder.busy)) + (view.docker ?? 0) + (view.trash ?? 0);
+
 export const sum = (all: readonly { bytes: number }[]): number => all.reduce((bytes, one) => bytes + one.bytes, 0);
 export const forGood = (all: Chosen): boolean => all.docker || all.trash;
 export const isNothing = (all: Chosen): boolean => all.folders.length === 0 && !forGood(all);

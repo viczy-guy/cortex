@@ -3,7 +3,7 @@
 // `npm run check`; Node strips the types of the file it imports.
 import assert from "node:assert/strict";
 
-import { chosen, DOCKER, forGood, isNothing, marks, size, TRASH } from "../src/island/cleanup/choice.ts";
+import { chosen, cleanable, DOCKER, forGood, isNothing, marks, size, TRASH } from "../src/island/cleanup/choice.ts";
 
 const folder = (path, bytes, marked, busy = false) => ({ kind: "rust", path, name: path, place: path, bytes, used_ms: 0, busy, marked });
 const view = { mac: true, docker: 6, trash: null, folders: [folder("a", 10, true), folder("b", 20, false), folder("c", 40, false, true)] };
@@ -19,6 +19,9 @@ assert.deepEqual([chosen(view, new Map([[TRASH, true]])).trash, chosen({ ...view
 assert.equal(chosen(view, new Map([[DOCKER, true], [TRASH, true]])).bytes, 16, "a Trash of unknown size counts as none");
 assert.equal(isNothing(chosen(view, new Map([["a", false]]))), true);
 assert.equal(isNothing(chosen(view, new Map([["a", false], [TRASH, true]]))), false);
+
+// How much could go: all but what is in use, and a Trash of unknown size.
+assert.equal(cleanable(view), 36);
 
 // A group: some, then all, then none; the one in use does not count.
 assert.equal(marks(view.folders, new Map()).state, "some");

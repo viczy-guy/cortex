@@ -20,6 +20,7 @@ import {
   ANALYSIS_EVENT,
   CLEANUP_EVENT,
   type CleanupView,
+  type CleanupWarning,
   type AnalysisView,
   GITHUB_PHOTOS_EVENT,
   type GithubNotice,
@@ -83,7 +84,7 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
-import { cleanupEscape, cleanupItems, cleanupOpened, cleanupSays, setCleanup } from "./cleanup/cleanup";
+import { cleanupEscape, cleanupItems, cleanupOpened, cleanupSays, cleanupTab, cleanupWarned, setCleanup, setCleanupPrefs, warnedLine } from "./cleanup/cleanup";
 import { foldJira, type JiraActions, jiraAsking, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraPuck, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
 import { closeHistory, historyDrawn, historyItems, historyOpen, keepFocus, staleHistory } from "./history/history";
 import { replyEscape } from "./history/reply";
@@ -523,7 +524,7 @@ function updateTone(): void {
 /** The island's color (#258): amber and red while they stand, the others while their phrase speaks. */
 function colorNow(stand: ViewNotice[]): Tone {
   const urgent = (t: Tone): Tone => (rank(t) >= rank("amber") ? t : "gray");
-  return topTone([...(jiraAsking() ? ["amber" as const] : []), ...reminderTones(), ...snapshot.sessions.map((s) => urgent(toneOf(s))), ...stand.map((n) => urgent(n.tone)), phraseNow(stand)?.tone ?? "gray"]);
+  return topTone([...(jiraAsking() ? ["amber" as const] : []), ...reminderTones(), ...cleanupWarned().map((): Tone => "amber"), ...snapshot.sessions.map((s) => urgent(toneOf(s))), ...stand.map((n) => urgent(n.tone)), phraseNow(stand)?.tone ?? "gray"]);
 }
 
 /** Every pull request waiting for the user's review, of every account shown, each once. */
@@ -996,6 +997,7 @@ function waitingNow(stand: ViewNotice[]): Waiting {
   const jira = jiraWaits();
   const jiraTone = jira?.state === "asking" ? "amber" : "blue";
   const reminders = dueTasks();
+  const warned = cleanupWarned();
   const needs = needsOf(stand);
   return {
     lines: [
@@ -1019,10 +1021,18 @@ function waitingNow(stand: ViewNotice[]): Waiting {
         go: () => goToTask(task),
         done: () => void setDone(task, true, taskActions),
       })),
+      ...warned.map((one): Line => ({
+        key: `cleanup ${one.about}`,
+        tone: "amber",
+        parts: () => warnedLine(one),
+        act: t("cleanup.see"),
+        go: () => goToCleanup(one.about),
+        done: () => void api.cleanupWarned(one.about).catch(() => { /* It stands, then. */ }),
+      })),
       ...needs.map((need): Line => ({ key: need.key, tone: need.tone, parts: (whole) => noticeLine(need.lead, pullByUrl, whole), act: act(need.lead), go: () => goTo(need.lead), done: () => markDone(need) })),
     ],
-    tone: topTone([...cards.map((): Tone => "amber"), ...(jira ? [jiraTone] as const : []), ...reminders.map((task) => TONE[task.priority]), ...needs.map((n) => n.tone)]),
-    key: [...cards.map((c) => c.request_id), ...(jira ? [jiraKey(jira)] : []), ...reminders.map(reminderKey), ...needs.map((n) => lineKey(n.lead))].join(),
+    tone: topTone([...cards.map((): Tone => "amber"), ...(jira ? [jiraTone] as const : []), ...reminders.map((task) => TONE[task.priority]), ...warned.map((): Tone => "amber"), ...needs.map((n) => n.tone)]),
+    key: [...cards.map((c) => c.request_id), ...(jira ? [jiraKey(jira)] : []), ...reminders.map(reminderKey), ...warned.map((one) => `${one.about} ${one.small}`), ...needs.map((n) => lineKey(n.lead))].join(),
     needs,
   };
 }
@@ -1039,6 +1049,13 @@ function goToCards(id: string): void {
 function cardIds(): string[] {
   const jira = jiraAsking();
   return [...snapshot.approvals.map((a) => a.request_id), ...(jira ? [jiraCardId(jira)] : [])];
+}
+
+/** Cleanup, on what that warning is about (#312). */
+function goToCleanup(about: CleanupWarning): void {
+  cameFrom = view === "notices" && pinned ? "notices" : null;
+  cleanupTab(about);
+  openOn("cleanup");
 }
 
 /** JiraBot, the keys where you ask. */
@@ -2643,11 +2660,16 @@ async function start(): Promise<void> {
     if (!same) render();
   });
   await listen<CleanupView>(CLEANUP_EVENT, ({ payload }) => {
+    const before = JSON.stringify(cleanupWarned());
     setCleanup(payload);
+    const told = JSON.stringify(cleanupWarned()) !== before;
     // Elsewhere, only the sidebar's size changes, once it is known.
-    if (view !== null && (view === "cleanup" || !payload.measuring)) render();
+    if (told || (view !== null && (view === "cleanup" || !payload.measuring))) render();
   });
-  void api.cleanupView().then(setCleanup).catch(() => { /* Nothing measured yet, then. */ });
+  void api.cleanupView().then((now) => {
+    setCleanup(now);
+    if (cleanupWarned().length > 0) render();
+  }).catch(() => { /* Nothing measured yet, then. */ });
   let jiraChanged = false;
   await listen<JiraItem[]>(JIRA_EVENT, ({ payload }) => {
     jiraChanged = true;
@@ -2726,6 +2748,7 @@ async function start(): Promise<void> {
     }
     setSoundPrefs(payload);
     setTaskPrefs(payload);
+    if (setCleanupPrefs(payload) && view === "cleanup") render();
     joinNotices = payload.join_notices;
     setLively(payload.lively);
     const relabel = payload.language !== language();
@@ -2899,7 +2922,7 @@ async function start(): Promise<void> {
     if (modeNow() === "open" && drawnMode === "open" && view !== "agents" && besidesSteps(before) === besidesSteps(snapshot)) return;
     render();
   });
-  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the first steps leave updates out until the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); sideNow = value.side; ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setTaskPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
+  const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the first steps leave updates out until the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); sideNow = value.side; ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setTaskPrefs(value); setCleanupPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);
   if (!snapshotChanged) snapshot = initialSnapshot;
   render();
   // In the language just read.

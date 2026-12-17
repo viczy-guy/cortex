@@ -956,10 +956,16 @@ Confluence pages (`src/island/jira/`, `src-tauri/src/jira.rs`, rules in
 
 ## Cleanup (#310)
 
-In the sidebar, under the Terminal: what takes the disk and the memory. It
-only looks when you open it (the folders again after 10 minutes, or with
+In the sidebar, under the Terminal: what takes the disk and the memory. The
+folders are only measured when you open it (again after 10 minutes, or with
 **Measure again**), and nothing goes by itself. Beside its name, the size of
 what is marked.
+
+**Disk** and **Memory** are on top (macOS, #312), each with how much is used
+and what it leads to; the one you click shows only its own below. Memory has
+what the agents left and the apps; Disk, the rest. What the disk has free is
+the Finder's number: what the Mac clears by itself counts too. Amber: the
+memory at its limit, or the disk under what you call almost full.
 
 - **Left by the agents** (macOS): what a command of Claude Code or Codex
   started and left running, known by the mark both put on their commands. Of
@@ -980,8 +986,10 @@ what is marked.
 - **Gone for good**, in red, never marked for you, and asked twice: Docker's
   unused images (`docker image prune --all`, only of a Docker on this
   computer, the one that was measured) and emptying the Trash (macOS, through the Finder).
-- **Apps using the most memory** (macOS): the five first, counted as the
-  Activity Monitor does. **Quit** is the app's own: it may ask you to save.
+- **Apps using memory** (macOS): every open one, the biggest first, by the
+  name the Mac shows, counted as the Activity Monitor does. **Quit** is the
+  app's own: it may ask you to save. Ferlo and the Finder are listed without it.
+  Safari's pages are programs of the Mac's, not in its sum.
   There is no "free memory" button: it does not help.
 - **In use now** (something in it was written in the last 10 minutes, or not
   all of it could be read): shown,
@@ -1002,6 +1010,21 @@ them is listed, measured or moved, the known caches included, nor a folder that 
 one; it is asked again for each folder right before it goes, by the name it has then. Only folders in your home, by their real name, in a
 private file of Ferlo's (`cleanup.json`); a file that cannot be read lists no folder, and Cleanup says why. On
 Windows and Linux there are no programs, memory or emptying the Trash.
+
+**Warnings** (#312), each with its switch, in Cleanup and in Settings. No
+sound: an amber line on the island and on Home, which goes by itself once it
+is over; a click opens Cleanup on that part, × puts it away.
+
+- **Memory at its limit** (macOS, on): the Mac itself says it is critical (the
+  Activity Monitor's red; yellow is how a busy Mac spends its day) for 2
+  minutes without a break. At most once an hour.
+- **Disk almost full** (on; not on Windows): under 20 GB free, or 10 or 50. At
+  most once a day, Ferlo opened again or not.
+- **An agent left something running** (macOS, off): an hour after its
+  conversation ended, as Ferlo saw it. Put away, that one is not told again.
+
+While one is on, Ferlo looks once a minute (at the programs, every five), and
+never while nobody is at the computer.
 
 ## Hook installer
 
@@ -1099,8 +1122,9 @@ island, and it stands still with Reduce motion.
 - **Reviewer** (experimental) is the mini reviewer (see
   [Asking from the island](#asking-from-the-island-86-adr-0006)) and the
   analysis of the pull requests that ask for your review.
-- **Cleanup** (#311) picks where it looks for projects (none: your whole
-  home) and the folders it never enters (see [Cleanup](#cleanup-310)).
+- **Cleanup** has its warnings' switches (#312), and picks where it looks for
+  projects (none: your whole home) and the folders it never enters (#311, see
+  [Cleanup](#cleanup-310)).
 - **GitHub** turns the pull request pill on or off, picks what else it tells
   ("Also notify", #260) and manages its accounts (see [GitHub](#github)).
 - **The app** turns launch at login on or off (see below), and the update

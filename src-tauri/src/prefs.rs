@@ -63,6 +63,11 @@ pub struct IslandPrefs {
     pub task_lead: u16,
     pub task_again: u8,
     pub task_quiet: bool,
+    /// Cleanup's warnings (#312), and under how many GB free the disk is told.
+    pub warn_memory: bool,
+    pub warn_disk: bool,
+    pub warn_left: bool,
+    pub warn_disk_under: u8,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -79,6 +84,7 @@ impl From<&Prefs> for IslandPrefs {
             prefs.color_body.as_deref(),
             prefs.color_bandana.as_deref(),
         );
+        let warn = cortex_core::cleanup::warn::Choices::from(prefs);
         Self {
             mascot: prefs.mascot.as_deref().unwrap_or(DEFAULT_MASCOT).to_owned(),
             position: prefs.island_position.as_deref().unwrap_or("top").to_owned(),
@@ -117,6 +123,10 @@ impl From<&Prefs> for IslandPrefs {
             task_lead: prefs.task_lead.unwrap_or(crate::tasks::MEETING_LEAD),
             task_again: prefs.task_again.unwrap_or(5),
             task_quiet: prefs.task_quiet.unwrap_or(true),
+            warn_memory: warn.memory,
+            warn_disk: warn.disk,
+            warn_left: warn.left,
+            warn_disk_under: warn.disk_under,
         }
     }
 }

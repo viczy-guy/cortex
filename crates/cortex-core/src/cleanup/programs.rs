@@ -1,4 +1,4 @@
-//! What the agents left running, and the apps that take the most memory,
+//! What the agents left running, and the memory each open app takes,
 //! from what macOS's `ps` and `lsof` print. Claude Code and Codex mark what
 //! their commands start, in its environment: that mark, never a name, says a
 //! program is an agent's.
@@ -10,10 +10,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const AT_WORK_SECS: u64 = 10 * 60;
 /// Just left by a conversation that ended: it may be ending too.
 const ENDING_SECS: u64 = 60;
+/// In no "Applications" folder, and open all the time.
+const FINDER: &str = "/System/Library/CoreServices/Finder.app";
 /// They hold more than what the agent started in them.
 const SHARED: [&str; 4] = ["tmux", "screen", "ssh-agent", "gpg-agent"];
-/// The apps shown, at most.
-const MAX_APPS: usize = 5;
 /// A longer name is cut.
 const MAX_NAME: usize = 60;
 
@@ -340,13 +340,27 @@ pub struct App {
     pub pid: u32,
     pub name: String,
     pub bytes: u64,
+    /// Shown, and not offered to quit.
+    pub stays: Option<Stays>,
+    /// Where it is: the same one is asked to quit.
+    #[serde(skip)]
+    pub bundle: String,
 }
 
-/// The apps that take the most memory, the biggest first, without Ferlo (`me`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stays {
+    Ferlo,
+    /// The Finder: the Mac opens it again.
+    Mac,
+}
+
+/// The open apps, the one that takes the most memory first; `me` is Ferlo.
 pub fn apps(programs: &[Program], memory: &HashMap<u32, u64>, me: u32) -> Vec<App> {
     let mut by_bundle: HashMap<&str, (Option<u32>, u64, bool)> = HashMap::new();
     for program in programs {
-        let Some(bundle) = app_of(&program.path) else {
+        let finder = || program.path.starts_with(FINDER).then_some(FINDER);
+        let Some(bundle) = app_of(&program.path).or_else(finder) else {
             continue;
         };
         let app = by_bundle.entry(bundle).or_default();
@@ -363,12 +377,18 @@ pub fn apps(programs: &[Program], memory: &HashMap<u32, u64>, me: u32) -> Vec<Ap
         .into_iter()
         .filter_map(|(bundle, (pid, bytes, mine))| {
             let name = file_name(bundle).trim_end_matches(".app").to_owned();
-            let pid = pid.filter(|_| !mine && bytes > 0)?;
-            Some(App { pid, name, bytes })
+            let pid = pid.filter(|_| bytes > 0)?;
+            let mac = (bundle == FINDER).then_some(Stays::Mac);
+            Some(App {
+                pid,
+                name,
+                bytes,
+                stays: mine.then_some(Stays::Ferlo).or(mac),
+                bundle: bundle.to_owned(),
+            })
         })
         .collect();
     apps.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
-    apps.truncate(MAX_APPS);
     apps
 }
 

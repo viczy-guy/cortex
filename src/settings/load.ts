@@ -20,6 +20,7 @@ import { drawLook } from "./pages/look";
 import { drawNotices } from "./pages/notices";
 import { showReviewer } from "./pages/reviewer";
 import { extensionsWaiting, loadExtensions } from "./pages/skills";
+import { drawCleanup } from "./pages/cleanup";
 import { drawTasks } from "./pages/tasks";
 import { changed, S } from "./state";
 
@@ -29,6 +30,7 @@ function drawPrefs(): void {
   drawIsland();
   drawNotices();
   drawTasks();
+  drawCleanup();
   drawGeneral();
   changed();
 }

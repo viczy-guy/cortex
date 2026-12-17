@@ -6,9 +6,17 @@
 
 .clean-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
 .clean-bar { padding: 10px 12px; border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+/* Each is the way into its part. */
+.btn.clean-tile { display: block; width: 100%; border: 0; color: var(--text); font: 12.5px var(--font); text-align: left; }
+.btn.clean-tile:hover { background: var(--fill-hover); filter: none; }
+.clean-tile--on { background: color-mix(in srgb, var(--hue) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 55%, transparent); }
+.clean-tile--hot { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-amber) 60%, transparent); }
+.clean-bar-under { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.clean-bar-under > b { color: var(--text-dim); font-weight: 600; }
+.clean-tile--on .clean-bar-under > b { color: var(--hue); }
 .clean-bar-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; }
 .clean-bar-top > span { color: var(--text-dim); }
-.clean-track { height: 6px; margin: 8px 0 5px; overflow: hidden; border-radius: var(--radius-full); background: var(--fill-hover); }
+.clean-track { display: block; height: 6px; margin: 8px 0 5px; overflow: hidden; border-radius: var(--radius-full); background: var(--fill-hover); }
 .clean-track > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pink-400), var(--violet-400)); }
 .clean-bar > small { color: var(--text-faint); font-size: var(--text-xs); }
 :is(.clean-bar-top > span, .clean-words > small, .clean-say > span, .clean-ask > p).tone-amber { color: var(--tone-amber); }
@@ -59,6 +67,16 @@
 .clean-words > b { font-size: 12.5px; font-weight: 600; }
 .clean-words > small { color: var(--text-dim); font-size: var(--text-xs); }
 .clean-size { flex: none; font: 600 12px var(--font-mono); white-space: nowrap; }
+/* Every app: its memory beside the biggest one's, the sizes and the buttons in columns. */
+.clean-app { min-height: 40px; }
+.clean-app > .clean-track { flex: none; width: 110px; height: 5px; margin: 0; }
+.clean-app > .clean-size { min-width: 58px; text-align: right; }
+.clean-app > :is(.clean-act, .clean-stays) { flex: none; width: 76px; padding-inline: 0; text-align: center; }
+.clean-stays { color: var(--text-faint); font-size: var(--text-xs); }
+.clean-warn { padding: 0; border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+.clean-warn > .row { min-height: 46px; padding: 7px 11px; }
+.clean-warn .row-title { font-size: 12.5px; font-weight: 600; }
+.clean-warn .row-desc { font-size: var(--text-xs); }
 .clean-space, .clean-sign { flex: none; width: 16px; text-align: center; }
 .clean-sign { color: var(--brand); }
 .btn.clean-act { flex: none; }

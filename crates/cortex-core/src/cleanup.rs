@@ -7,6 +7,7 @@
 pub mod memory;
 pub mod places;
 pub mod programs;
+pub mod warn;
 
 use serde::{Deserialize, Serialize};
 

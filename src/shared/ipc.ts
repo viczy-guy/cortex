@@ -308,6 +308,11 @@ export interface IslandPrefs {
   task_lead: number;
   task_again: number;
   task_quiet: boolean;
+  /** Cleanup's warnings (#312), and under how many GB free the disk is told. */
+  warn_memory: boolean;
+  warn_disk: boolean;
+  warn_left: boolean;
+  warn_disk_under: number;
 }
 /** As `cortex_core::prefs::SOUND_FAMILIES` (#259): glass, wood, or today's notes once. */
 export type SoundFamily = "glass" | "wood" | "once";
@@ -695,14 +700,21 @@ export interface CleanupView {
   disk: { total: number; free: number } | null;
   memory: { total: number; used: number; pressure: "normal" | "high" | "critical" } | null;
   left: CleanupLeft[];
-  apps: { pid: number; name: string; bytes: number }[];
+  /** The open ones, the one that takes the most first; `stays`: not offered to quit. */
+  apps: { pid: number; name: string; bytes: number; stays: "ferlo" | "mac" | null }[];
   folders: CleanupFolder[];
   /** Why none is listed: the folders you chose could not be read. */
   unread: string | null;
   docker: number | null;
   trash: number | null;
   downloads: { count: number; bytes: number } | null;
+  /** What it tells by itself (#312), until it is over or put away; `left`, by its pid. */
+  warnings: { memory: boolean; disk: boolean; left: number[] };
 }
+/** One of Cleanup's warnings, as `cortex_core::cleanup::warn::About`. */
+export type CleanupWarning = keyof CleanupView["warnings"];
+/** As `cortex_core::cleanup::warn::DISK_UNDER`, in GB. */
+export const DISK_UNDER = [10, 20, 50] as const;
 /** What became of what you confirmed; `docker` and `trash`, null when not asked for. */
 export interface Cleaned {
   count: number;
@@ -842,6 +854,10 @@ export const api = {
   /** "trash", "downloads", or a folder that is listed. */
   cleanupShow: (what: string) => invoke<void>("cleanup_show", { what }),
   cleanupDownloads: () => invoke<void>("cleanup_downloads"),
+  /** Puts a warning away. */
+  cleanupWarned: (about: CleanupWarning) => invoke<void>("cleanup_warned", { about }),
+  cleanupWarn: (about: CleanupWarning, enabled: boolean) => invoke<void>("cleanup_warn", { about, enabled }),
+  cleanupWarnUnder: (gb: number) => invoke<void>("cleanup_warn_under", { gb }),
   cleanupFolders: () => invoke<CleanupFolders>("cleanup_folders"),
   /** In the system's own window; `null` when it was closed. */
   cleanupFolderPick: (list: CleanupList) => invoke<CleanupFolders | null>("cleanup_folder_pick", { list }),

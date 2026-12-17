@@ -36,8 +36,10 @@ follows [Semantic Versioning](https://semver.org).
   folders, `node_modules` of idle projects and caches go to the Trash once
   you confirm the list; what cannot be undone (Docker's unused images,
   emptying the Trash) is never marked for you and is asked twice. What an
-  agent left running can be stopped, and the apps using the most memory quit,
-  never by force. Nothing goes by itself (#310).
+  agent left running can be stopped, and any open app quit, never by force.
+  Nothing goes by itself (#310). Disk and Memory are two buttons, each with
+  its own below, and Ferlo can warn you: memory at its limit, disk almost
+  full, something an agent left running. Each has its switch (#312).
 - **Settings inside the island:** every setting in its own section, with how
   things are on top and a search that leads to the very setting. They are the
   same pages as before, now by subject: Personalization, General, Tasks and

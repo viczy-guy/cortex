@@ -1,4 +1,5 @@
 //! Versioned, opt-in application preferences.
+use crate::cleanup::warn::DISK_UNDER;
 use crate::github::{is_valid_login, MAX_ACCOUNTS};
 use crate::look::is_color;
 use crate::notices::is_notice_switch;
@@ -75,6 +76,14 @@ pub struct Prefs {
     pub task_lead: Option<u16>,
     pub task_again: Option<u8>,
     pub task_quiet: Option<bool>,
+    /// Cleanup's warnings (#312): memory short, disk almost full (`None` is
+    /// on) and what an agent left running (`None` is off); under how many GB
+    /// free, one of [`DISK_UNDER`]; and when the disk was last told of.
+    pub warn_memory: Option<bool>,
+    pub warn_disk: Option<bool>,
+    pub warn_left: Option<bool>,
+    pub warn_disk_under: Option<u8>,
+    pub disk_told: Option<u64>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -320,6 +329,13 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .into_iter()
             .find(|&n| v["task_again"].as_u64() == Some(n.into())),
         task_quiet: v.get("task_quiet").and_then(Value::as_bool),
+        warn_memory: v.get("warn_memory").and_then(Value::as_bool),
+        warn_disk: v.get("warn_disk").and_then(Value::as_bool),
+        warn_left: v.get("warn_left").and_then(Value::as_bool),
+        warn_disk_under: DISK_UNDER
+            .into_iter()
+            .find(|&n| v["warn_disk_under"].as_u64() == Some(n.into())),
+        disk_told: v["disk_told"].as_u64(),
         island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
             let mut order: Vec<&str> = tabs.iter().map(Value::as_str).collect::<Option<_>>()?;
             // The Conversations tab went in 0.12.0 (#263): an order dragged before keeps the rest.
@@ -341,7 +357,7 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"island_side":prefs.island_side,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours,"task_lead":prefs.task_lead,"task_again":prefs.task_again,"task_quiet":prefs.task_quiet})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"island_side":prefs.island_side,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours,"task_lead":prefs.task_lead,"task_again":prefs.task_again,"task_quiet":prefs.task_quiet,"warn_memory":prefs.warn_memory,"warn_disk":prefs.warn_disk,"warn_left":prefs.warn_left,"warn_disk_under":prefs.warn_disk_under,"disk_told":prefs.disk_told})
         .to_string()
 }
 #[cfg(test)]
@@ -359,6 +375,21 @@ mod tests {
         assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
         let odd = prefs_from_json(r#"{"version":1,"task_lead":7,"task_again":-5,"task_quiet":1}"#);
         assert_eq!(odd, Prefs::default());
+    }
+
+    #[test]
+    fn the_warnings_choices_round_trip_and_unknown_ones_are_the_factorys() {
+        let p = Prefs {
+            warn_memory: Some(false),
+            warn_disk: Some(true),
+            warn_left: Some(true),
+            warn_disk_under: Some(50),
+            disk_told: Some(1_800_000_000_000),
+            ..Prefs::default()
+        };
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        let odd = r#"{"version":1,"warn_memory":1,"warn_disk_under":7,"disk_told":"x"}"#;
+        assert_eq!(prefs_from_json(odd), Prefs::default());
     }
 
     #[test]

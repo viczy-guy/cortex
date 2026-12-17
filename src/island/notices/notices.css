@@ -57,6 +57,8 @@
   flex: none;
 }
 .say-sign > .pr-icon { width: 14px; height: 14px; color: var(--text-dim); }
+.say-sign > .side-icon { width: 18px; height: 18px; border-radius: 6px; }
+.say-sign > .side-icon > svg { width: 12px; height: 12px; }
 .say-sign > .atl-icon { width: 14px; height: 14px; color: var(--tone-atlantis); }
 /* Who did it, 14 pt (#90): their photo, or their initial without one. */
 .say-face {
