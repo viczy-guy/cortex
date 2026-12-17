@@ -89,6 +89,7 @@ import { closeHistory, historyDrawn, historyItems, historyOpen, keepFocus, stale
 import { replyEscape } from "./history/reply";
 import { allEscape, allItems, agentsView, isListed, openListed, openWaiting, showNow, staleAll, viewSwitch } from "./history/list";
 import { fieldComposing, fieldsDrawn, setFieldHooks } from "./notices/field";
+import { setSettingsHooks, settingsAt, settingsEscape, settingsList, settingsNode, settingsPicking, settingsShown } from "./settings/settings";
 import { act, agentNotice, CRASH, crashNotice, facedBy, githubNotice, isAtlantis, joinKind, noticeLine, type Phrase, sayLine, type ViewNotice } from "./notices/notices";
 import { arrive, type Arrivals, covered, drawn, EMPTY, ends, members, next as moveOn } from "./notices/arrivals";
 import { type Onboarding, type Steps, stepsDone } from "./steps/count";
@@ -310,6 +311,15 @@ setWorkHooks({
   reviewStands: (id) => requestNotices.has(`request-review:${id}`),
   redraw: render,
   mascot: () => mascot,
+});
+
+setSettingsHooks({
+  open: () => openOn("settings"),
+  aside: () => {
+    foldNow();
+    render();
+    return () => openOn("settings");
+  },
 });
 
 /** Every GitHub notice of the shown accounts, once each, clicked away or not; and the boxes kept for replies sent (#261). */
@@ -630,6 +640,8 @@ function openOn(section: Section, keys = true): void {
 
 /** A section of the sidebar clicked: the island opens on it for ten minutes. */
 function pick(section: Section): void {
+  // Clicked again, its cards.
+  if (section === "settings" && view === section) settingsList();
   picked = { section, at: Date.now() };
   lit = new Set();
   cameFrom = null;
@@ -906,10 +918,8 @@ const STAYS: ReadonlySet<GithubNotice["kind"]> = new Set(["review", "failed", "a
 function actOn(notice: ViewNotice): void {
   if (notice.key === CRASH) {
     // Written there for you to read and send: Settings marks it seen.
-    void api.openSettings("crash").then(() => {
-      requestNotices.delete(CRASH);
-      render();
-    }).catch(() => { /* It stays: a later click tries again. */ });
+    requestNotices.delete(CRASH);
+    void settingsAt("crash").catch(() => { /* Told again at the next launch. */ });
     return;
   }
   if (requestNotices.delete(notice.key)) {
@@ -1647,12 +1657,25 @@ function drawOpen(shown: Section, waiting: Waiting): void {
   tone = colorNow(activeNotices());
   // Out of the fan, it opens without easing from the fan's window.
   const before = fanFit ? undefined : sizeBefore();
-  const body = el("div", "open-body");
-  body.append(...openNodes(shown, waiting));
+  const nodes = openNodes(shown, waiting);
   setClass(true);
   root.style.setProperty("--lit-since", `${litAt - Date.now()}ms`);
   root.classList.remove("island--fan");
-  keepSelection(root, () => keepScroll(() => root.replaceChildren(body, gripNode())));
+  // Settings' own node stays where it is: what is typed, picked or selected in it goes on.
+  const kept = view === "settings" ? nodes.find((node) => node.parentElement?.parentElement === root) : undefined;
+  if (kept) {
+    const body = kept.parentElement!;
+    const at = nodes.indexOf(kept);
+    for (const old of [...body.children, ...root.children]) if (old !== kept && old !== body) old.remove();
+    kept.before(...nodes.slice(0, at));
+    kept.after(...nodes.slice(at + 1));
+    body.after(gripNode());
+  } else {
+    const body = el("div", "open-body");
+    body.append(...nodes);
+    keepSelection(root, () => keepScroll(() => root.replaceChildren(body, gripNode())));
+    if (view === "settings") settingsShown();
+  }
   if (!resizing) applySize();
   // Below in a long list you would not see it come, and a click outside puts it away.
   const card = view === "agents" ? (cardsInOrder()[0]?.request_id ?? null) : null;
@@ -1943,17 +1966,23 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
   if (atlantisCards().length > 0) atlantisSeen = true;
   if (atlantisSeen) work.push({ id: "atlantis", count: atlantisCards().length });
   // Its section gone (GitHub turned off, say): Home, always there.
-  const section = shown === "notices" || shown === "terminal" || shown === "cleanup" || work.some((item) => item.id === shown) ? shown : "notices";
+  const section = shown === "notices" || shown === "terminal" || shown === "cleanup" || shown === "settings" || work.some((item) => item.id === shown) ? shown : "notices";
   view = section;
-  const body = el("div", `main main--${section}${entering ? " main--enter" : ""}`);
-  entering = false;
-  body.dataset.scroll = `main ${section}`;
+  const over: HTMLElement[] = [];
   if (section === "notices") homeAt = Date.now();
   else if (cameFrom && cameFrom !== section) {
     const to = cameFrom;
-    body.append(button("main-back", `‹ ${t(`tabs.${to}`)}`, () => pick(to)));
+    over.push(button("main-back", `‹ ${t(`tabs.${to}`)}`, () => pick(to)));
   }
-  body.append(...sectionItems(section, accounts, reviews, waiting));
+  let body: HTMLElement;
+  if (section === "settings") body = settingsNode([...over, ...stoppedLine(), ...reminderStrip()]);
+  else {
+    body = el("div", `main main--${section}`);
+    body.dataset.scroll = `main ${section}`;
+    body.append(...over, ...sectionItems(section, accounts, reviews, waiting));
+  }
+  body.classList.toggle("main--enter", entering);
+  entering = false;
   return [
     ...sidebar({
       mascot: mascotNode(),
@@ -1965,7 +1994,6 @@ function openNodes(shown: Section, waiting: Waiting): HTMLElement[] {
       width: sideNow,
       fixed: standing(),
       pick,
-      settings: () => void api.openSettings(),
       dropped: render,
     }),
     body,
@@ -2118,7 +2146,7 @@ function glancesNow(accounts: ReturnType<typeof shownAccounts>, reviews: ReturnT
   return cards;
 }
 
-function sectionItems(section: Section, accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>, waiting: Waiting): HTMLElement[] {
+function sectionItems(section: Exclude<Section, "settings">, accounts: ReturnType<typeof shownAccounts>, reviews: ReturnType<typeof reviewsNow>, waiting: Waiting): HTMLElement[] {
   switch (section) {
     case "agents":
       return [...reminderStrip(), sectionHead(section), ...cardsInView(), ...agentItems(snapshot.sessions.length)];
@@ -2464,7 +2492,7 @@ function firstSteps(): HTMLElement {
       render();
     },
     answer: (enabled) => void answerUpdates(enabled),
-    settings: (at) => void api.openSettings(at).catch(() => { /* The step stays; Settings → Overview has it too. */ }),
+    settings: (at) => void settingsAt(at),
     later: closeSteps,
   });
 }
@@ -2722,7 +2750,10 @@ async function start(): Promise<void> {
   await listen<Gaze>(GAZE_EVENT, ({ payload }) => onGaze(payload));
   await listen(OUTSIDE_CLICK_EVENT, foldAway);
   // Windows / Linux: the island only learns of an outside click if it had focus.
-  window.addEventListener("blur", foldAway);
+  // The system's palette, picking a color in Settings, takes it too: not a click elsewhere.
+  window.addEventListener("blur", () => {
+    if (!settingsPicking()) foldAway();
+  });
   // Esc puts the fan away (#86), and folds an island a click kept open (#255); the box has its own.
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
@@ -2759,6 +2790,7 @@ async function start(): Promise<void> {
     }
     // The open task first (#307).
     if (view === "tasks" && closeTask(taskActions)) return;
+    if (view === "settings" && settingsEscape()) return;
     if (view === "cleanup" && cleanupEscape()) {
       render();
       return;

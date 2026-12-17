@@ -27,3 +27,7 @@
 @import "./working.css";
 @import "./helpers/helpers.css";
 @import "./history/history.css";
+@import "./settings/settings.css";
+/* Settings' pages (#311), the same as its window's: each rule only under `.kit`. */
+@import "../shared/ui/kit.css";
+@import "../settings/pages/pages.css";

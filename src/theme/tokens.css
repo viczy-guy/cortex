@@ -356,14 +356,14 @@
   --reviewer-color: var(--violet-400);
   /* Settings' sidebar (#244): each page's little square, and its sign. */
   --tile-overview: var(--gray-500);
-  --tile-agents: var(--copper-400);
-  --tile-skills: var(--violet-500);
-  --tile-island: var(--slate-600);
-  --tile-look: var(--teal-500);
-  --tile-notices: var(--crimson-500);
-  --tile-github: var(--gray-700);
+  --tile-personal: var(--teal-500);
   --tile-general: var(--gray-500);
-  --tile-about: var(--blue-500);
+  --tile-tasks: var(--emerald-600);
+  --tile-agents: var(--copper-400);
+  --tile-reviewer: var(--violet-500);
+  --tile-github: var(--gray-700);
+  --tile-cleanup: var(--rose-400);
+  --tile-suggestion: var(--blue-500);
   --tile-ink: var(--white);
   /* A camera's lens, in the island's preview. */
   --lens: radial-gradient(circle at 35% 35%, var(--dusk-600), var(--ink-900) 70%);

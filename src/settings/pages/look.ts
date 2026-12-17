@@ -1,5 +1,5 @@
 /**
- * Settings → Personalization (#194): the mascot, the colors, how the closed
+ * Settings → Personalization → Appearance (#194): the mascot, the colors, how the closed
  * island shows an agent at work (#226), how the box appears (#86) and the
  * opening. Each choice with a picture of the closed island.
  */
@@ -138,7 +138,7 @@ function showColor(control: ColorControl, prefs: IslandPrefs, which: LookColor):
   if (document.activeElement !== control.picker) control.picker.value = shown;
 }
 
-export function lookPage(page: HTMLElement): void {
+export function lookPart(page: HTMLElement): void {
   const loadError = errorLine();
   const content = el("div", "page-body");
 

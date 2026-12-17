@@ -302,8 +302,10 @@ export function saved(): void {
     toast.setAttribute("role", "status");
     toastWords = el("span");
     toast.append(el("i", undefined, "✓"), toastWords);
-    document.body.append(toast);
   }
+  // Over the pages: the window's own body, or the island's section.
+  const host = document.querySelector("body.kit, .set-page");
+  if (host && toast.parentElement !== host) host.append(toast);
   const node = toast;
   const words = toastWords;
   // Written anew each time: a screen reader says it again.

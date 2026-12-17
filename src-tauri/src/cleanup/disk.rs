@@ -2,6 +2,7 @@
 //! they take, and moving one. No link is ever followed, and what is moved is
 //! looked at again first: it may have changed since it was shown.
 
+use cortex_core::cleanup::places::{List, Places};
 use cortex_core::cleanup::{busy, keeps_cache, listed, skipped_at_home, Kind};
 use std::collections::{HashMap, HashSet};
 use std::fs::Metadata;
@@ -27,11 +28,20 @@ const DOWNLOADED: [(&str, &str); 5] = [
     ("bun", ".bun/install/cache"),
 ];
 
-/// Every folder that could be listed.
-pub fn find(home: &Path) -> Vec<(Kind, PathBuf)> {
+/// Every folder that could be listed, where you let it look.
+pub fn find(home: &Path, places: &Places) -> Vec<(Kind, PathBuf)> {
     let mut found = vec![(Kind::Xcode, home.join(XCODE))];
     found.extend(DOWNLOADED.map(|(_, at)| (Kind::Downloaded, home.join(at))));
-    projects(home, 0, &mut found);
+    let look = places.list(List::Look);
+    if look.is_empty() {
+        projects(home, places, home, 0, &mut found);
+    }
+    for folder in look {
+        let folder = home.join(folder);
+        if !in_vault(home, &folder) {
+            projects(home, places, &folder, 1, &mut found);
+        }
+    }
     let caches = std::fs::read_dir(home.join(APP_CACHES));
     found.extend(
         caches
@@ -40,11 +50,37 @@ pub fn find(home: &Path) -> Vec<(Kind, PathBuf)> {
             .flatten()
             .map(|entry| (Kind::Apps, entry.path())),
     );
-    found.retain(|(kind, path)| still(home, *kind, path));
+    found.retain(|(kind, path)| takes(home, places, path) && still(home, *kind, path));
     found
 }
 
-fn projects(folder: &Path, depth: usize, found: &mut Vec<(Kind, PathBuf)>) {
+/// Whether you let it take `path`, in your home.
+pub fn takes(home: &Path, places: &Places, path: &Path) -> bool {
+    path.strip_prefix(home)
+        .is_ok_and(|inside| places.takes(inside))
+}
+
+/// Whether `folder` is an Obsidian vault, or in one: never looked into.
+pub fn in_vault(home: &Path, folder: &Path) -> bool {
+    folder
+        .ancestors()
+        .take_while(|at| *at != home)
+        .any(|at| at.join(".obsidian").exists())
+}
+
+fn projects(
+    home: &Path,
+    places: &Places,
+    folder: &Path,
+    depth: usize,
+    found: &mut Vec<(Kind, PathBuf)>,
+) {
+    if folder
+        .strip_prefix(home)
+        .is_ok_and(|inside| !places.enters(inside))
+    {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };
@@ -70,7 +106,7 @@ fn projects(folder: &Path, depth: usize, found: &mut Vec<(Kind, PathBuf)>) {
             _ if depth == 0 && skipped_at_home(&name, cfg!(target_os = "macos")) => {}
             // Hidden, except where Claude Code keeps a project's worktrees.
             _ if name.starts_with('.') && (depth == 0 || name != ".claude") => {}
-            _ if depth < MAX_DEPTH => projects(&entry.path(), depth + 1, found),
+            _ if depth < MAX_DEPTH => projects(home, places, &entry.path(), depth + 1, found),
             _ => {}
         }
     }

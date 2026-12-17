@@ -1,14 +1,12 @@
 /**
- * What Settings has loaded (#244), shared by its pages: the Overview and the
- * sidebar read every part, each page keeps its own up to date and calls
- * `changed()`. And how a page changes a setting (`apply`).
+ * What Settings has loaded (#244), shared by its parts: the Overview, the
+ * sidebar and the island's list read all of it, each part keeps its own up to
+ * date and calls `changed()`. And how a part changes a setting (`apply`).
  */
 
-import type { AlwaysRule, AutostartStatus, GithubStatus, HooksStatus, IslandPrefs, SettingsPage, UpdateStatus } from "../shared/ipc";
+import type { AlwaysRule, AutostartStatus, GithubStatus, HooksStatus, IslandPrefs, RequestsView, SettingsPage, UpdateStatus } from "../shared/ipc";
 import { fromRust } from "../shared/i18n";
 import { saved, setText } from "../shared/ui/kit";
-
-export type PageId = SettingsPage;
 
 /** Each part, and why it could not be read (`…Error`, as shown: already in the user's language). */
 export const S = {
@@ -25,9 +23,10 @@ export const S = {
   startup: null as AutostartStatus | null,
   startupError: null as string | null,
   version: null as string | null,
+  requests: null as RequestsView | null,
 };
 
-const watchers: (() => void)[] = [];
+let watchers: (() => void)[] = [];
 /** Told after any part of `S` changes. */
 export const onChange = (watcher: () => void): void => {
   watchers.push(watcher);
@@ -36,12 +35,32 @@ export const changed = (): void => {
   for (const watcher of watchers) watcher();
 };
 
-let goTo: (id: PageId) => void = () => undefined;
-/** The sidebar's: opens a page, its item focused. */
-export const setGo = (go: (id: PageId) => void): void => {
+/** Every part is about to be built again (the island, in another language): the ones before it are told nothing more. */
+export const forget = (): void => {
+  watchers = [];
+};
+
+let goTo: (id: SettingsPage) => void = () => undefined;
+/** The window's or the island's own: opens a part, in sight. */
+export const setGo = (go: (id: SettingsPage) => void): void => {
   goTo = go;
 };
-export const go = (id: PageId): void => goTo(id);
+export const go = (id: SettingsPage): void => goTo(id);
+
+let aside: () => () => void = () => () => undefined;
+/** The island steps aside for a question of the system, which it would cover; what it gives back brings it in again. */
+export const setAside = (step: () => () => void): void => {
+  aside = step;
+};
+/** A question or a picker the system draws. */
+export async function asking<T>(run: () => Promise<T>): Promise<T> {
+  const back = aside();
+  try {
+    return await run();
+  } finally {
+    back();
+  }
+}
 
 let queue: Promise<unknown> = Promise.resolve();
 

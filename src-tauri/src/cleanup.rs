@@ -6,6 +6,7 @@
 //! here (`capabilities/default.json`).
 
 mod disk;
+pub(crate) mod folders;
 #[cfg(target_os = "macos")]
 mod mac;
 
@@ -52,6 +53,8 @@ struct Inner {
     /// The Docker whose images were measured: only that one is cleaned.
     docker: Option<Docker>,
     cleaning: bool,
+    /// How many times you changed the folders it may look in.
+    places: u64,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -207,11 +210,17 @@ fn look_at_folders(app: &AppHandle) {
         return;
     };
     look_at_disk(app, &home);
-    let first = !app.state::<CleanupState>().lock().view.measured;
+    let (first, asked) = {
+        let state = app.state::<CleanupState>();
+        let inner = state.lock();
+        (!inner.view.measured, inner.places)
+    };
+    // Not readable: what you said never to enter is not known, so nothing is listed.
+    let found = folders::read().map(|places| disk::find(&home, &places));
     let mut folders = Vec::new();
     let mut projects = HashMap::new();
     let mut told = Instant::now();
-    for (kind, path) in disk::find(&home) {
+    for (kind, path) in found.unwrap_or_default() {
         let now = crate::state::now_ms();
         // An idle project first: the others' `node_modules` need no measuring.
         if let (core::Kind::Node, Some(project)) = (kind, path.parent()) {
@@ -247,8 +256,13 @@ fn look_at_folders(app: &AppHandle) {
     folders.sort_by_key(|folder| std::cmp::Reverse(folder.bytes));
     let docker = docker();
     let images = docker.as_ref().and_then(docker_unused);
-    // What was cleaned while measuring.
-    folders.retain(|folder| Path::new(&folder.path).exists());
+    // What was cleaned while measuring, or is not to be looked into any more.
+    let places = folders::read().ok();
+    folders.retain(|folder| {
+        let path = Path::new(&folder.path);
+        let allowed = |places| disk::takes(&home, places, path);
+        path.exists() && places.as_ref().is_some_and(allowed)
+    });
     change(app, |view| {
         view.folders = folders;
         view.docker = images;
@@ -257,7 +271,8 @@ fn look_at_folders(app: &AppHandle) {
     let state = app.state::<CleanupState>();
     let mut inner = state.lock();
     inner.docker = docker;
-    inner.measured_at = Some(Instant::now());
+    // Your folders changed meanwhile: measured again the next time it opens.
+    inner.measured_at = (inner.places == asked).then(Instant::now);
 }
 
 /// What the disk has free, and the Trash holds.
@@ -307,6 +322,12 @@ pub async fn cleanup_clean(
     tauri::async_runtime::spawn_blocking(move || {
         let _done = Cleaning(app.clone());
         let home = crate::hooks::home()?;
+        // As you chose them by now: none of what you said never to enter goes.
+        let places = folders::read()?;
+        let allowed = |folder: &Folder| disk::takes(&home, &places, Path::new(&folder.path));
+        if !chosen.iter().all(allowed) {
+            return Err(UNKNOWN.to_owned());
+        }
         Ok(clean_now(&app, &home, chosen, docker, trash))
     })
     .await

@@ -14,7 +14,7 @@ import { atlantisIcon, prIcon, type Tone } from "../notch";
 import { SIDE_MAX, SIDE_MIN, SIDE_NORMAL, sideKey, sideWidth } from "./width";
 
 /** "notices" is Home: the name it has in the saved preferences and in What's new. */
-export type Section = IslandTab | "tasks" | "jira" | "terminal" | "cleanup";
+export type Section = IslandTab | "tasks" | "jira" | "terminal" | "cleanup" | "settings";
 
 export interface SideItem {
   id: Section;
@@ -39,7 +39,6 @@ export interface Side {
   /** At a side of the screen, only its icons: no line to drag. */
   fixed: boolean;
   pick: (section: Section) => void;
-  settings: () => void;
   /** The line let go: what came meanwhile is drawn. */
   dropped: () => void;
 }
@@ -70,7 +69,7 @@ export function sectionEmpty(section: "agents" | "atlantis", mascot: Mascot): HT
 }
 
 /** A section's icon on its color. */
-export function sectionIcon(id: Section | "settings"): HTMLElement {
+export function sectionIcon(id: Section): HTMLElement {
   const tile = el("span", `side-icon sec-${id}`);
   tile.setAttribute("aria-hidden", "true");
   if (id === "prs") tile.append(prIcon());
@@ -102,10 +101,7 @@ export function sidebar(s: Side): HTMLElement[] {
   name.append(el("b", undefined, "Ferlo"), s.status);
   head.append(s.mascot, name);
   nav.append(head, item(s.home, s), group("side.work", s.work, s), group("side.tools", s.tools, s));
-  const settings = keepFocus(button("side-item", "", s.settings), "side settings");
-  settings.append(sectionIcon("settings"), el("span", "side-label", t("island.settings")));
-  settings.title = t("island.settings");
-  nav.append(el("span", "side-space"), settings);
+  nav.append(el("span", "side-space"), item({ id: "settings" }, s));
   const show = (width: number): void => {
     nav.style.width = `${width}px`;
     nav.classList.toggle("side--compact", width === SIDE_MIN);

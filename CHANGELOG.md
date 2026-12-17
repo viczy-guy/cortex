@@ -38,10 +38,18 @@ follows [Semantic Versioning](https://semver.org).
   emptying the Trash) is never marked for you and is asked twice. What an
   agent left running can be stopped, and the apps using the most memory quit,
   never by force. Nothing goes by itself (#310).
+- **Settings inside the island:** every setting in its own section, with how
+  things are on top and a search that leads to the very setting. They are the
+  same pages as before, now by subject: Personalization, General, Tasks and
+  agenda, Agents, Reviewer, GitHub, Cleanup and Suggestions; "Open in a
+  window" is still there. What leaves you less protected (disconnecting
+  Claude Code, quitting) is asked by the system itself, in its own window.
+  Cleanup's has two new lists: the folders where it looks for projects, and
+  the ones it never enters (#311).
 - **The analysis of a pull request:** when someone asks for your review,
   Claude Code can read it first and say the risk, why, and what to look at,
   with file and line. Off until you turn it on (PRs offers it once, or
-  Settings → Agents): it uses your Claude Code account, once per commit. It
+  Settings → Reviewer): it uses your Claude Code account, once per commit. It
   has no tools, warns in red about a text trying to influence it, and never
   says whether to approve: that stays your click (#266, #305).
 - **PRs open in place:** a click on a pull request's row shows its checks,

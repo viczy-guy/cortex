@@ -22,7 +22,9 @@ const listed = code("src-tauri/build.rs");
 
 for (const [window, capability] of [["island", "default"], ["settings", "settings"], ["splash", "splash"]]) {
   const allowed = JSON.parse(read(`src-tauri/capabilities/${capability}.json`)).permissions;
-  const called = new Set(sources(`src/${window}`).flatMap((file) => [...read(file).matchAll(/\bapi\??\.(\w+)/g)].map((match) => match[1])));
+  // The island has Settings' pages inside (#311), not its window.
+  const files = [...sources(`src/${window}`), ...(window === "island" ? sources("src/settings").filter((file) => !file.endsWith("settings/main.ts")) : [])];
+  const called = new Set(files.flatMap((file) => [...read(file).matchAll(/\bapi\??\.(\w+)/g)].map((match) => match[1])));
   // Each window calls Rust: none found means this reading broke, not that it is fine.
   assert.ok(called.size > 0, `no api call found in src/${window}`);
   for (const name of called) {

@@ -8,7 +8,7 @@ fn changed(app: &AppHandle) {
     use tauri::Emitter;
 
     crate::island::place_island(app);
-    let _ = app.emit_to("settings", "cortex://island-screens", ());
+    let _ = app.emit("cortex://island-screens", ());
 }
 
 #[cfg(target_os = "macos")]

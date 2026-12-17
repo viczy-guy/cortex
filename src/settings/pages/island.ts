@@ -1,5 +1,5 @@
 /**
- * Settings → Island: the lively mascot (#145), its size on the island
+ * Settings → Personalization → Island: the lively mascot (#145), its size on the island
  * (#254), where the island sits (#184) and on which screen. Each
  * choice shows what changes.
  */
@@ -26,7 +26,7 @@ function miniScreen(position: IslandPosition): HTMLElement {
   return screen;
 }
 
-export function islandPage(page: HTMLElement): void {
+export function islandPart(page: HTMLElement): void {
   const loadError = errorLine();
   const content = el("div", "page-body");
 

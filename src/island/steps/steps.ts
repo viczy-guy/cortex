@@ -24,7 +24,7 @@ export interface StepsActions {
   install: (token: string) => void;
   cancel: () => void;
   answer: (enabled: boolean) => void;
-  settings: (at: "look" | "overview") => void;
+  settings: (at: "look" | "github") => void;
   later: () => void;
 }
 
@@ -79,7 +79,7 @@ export function stepsBox(s: Steps, actions: StepsActions): HTMLElement {
   }
 
   if (s.github?.state === "ok") row(true, "GitHub", t("steps.githubDone"));
-  else row(false, "GitHub", t("steps.githubNote"), link(t("steps.signIn"), () => actions.settings("overview")));
+  else row(false, "GitHub", t("steps.githubNote"), link(t("steps.signIn"), () => actions.settings("github")));
 
   if (done === of) box.append(el("p", "steps-done", t("steps.allDone")));
   return box;

@@ -18,6 +18,7 @@ import { t } from "../../shared/i18n";
 import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestMode, type RequestsView, type Reviewer } from "../../shared/ipc";
 import { agentGlyph, agentName } from "../notch";
 import { openShell } from "./shell";
+import { settingsAt } from "../settings/settings";
 
 /** What a click in the fan asks for: one of them, the Terminal's section (#305), or your own agents' notice. */
 export type FanPick = RequestAgent | "terminal" | "yours";
@@ -506,7 +507,7 @@ export function reviewerBadge(view: RequestsView): HTMLElement {
   } else {
     badge.append(el("span", "ask-reviewer-missing", t("ask.reviewer.noClaude")));
   }
-  badge.append(button("ask-reviewer-adjust", t("ask.reviewer.adjust"), () => void api.openSettings("reviewer").catch(() => { /* Settings stays where it was. */ })));
+  badge.append(button("ask-reviewer-adjust", t("ask.reviewer.adjust"), () => void settingsAt("reviewer")));
   return badge;
 }
 
@@ -555,7 +556,7 @@ function yoursNotice(): HTMLElement {
   box.append(head, el("p", undefined, t("ask.yours.text")));
   const actions = el("div", "actions");
   actions.append(
-    button("btn-neutral", t("ask.yours.reviewer"), () => void api.openSettings()),
+    button("btn-neutral", t("ask.yours.reviewer"), () => void settingsAt("reviewer")),
     button("btn-neutral", t("ask.yours.ok"), () => {
       state.menu = null;
       rerender();

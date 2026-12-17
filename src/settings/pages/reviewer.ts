@@ -1,5 +1,5 @@
 /**
- * Settings → Agents → Mini reviewer (#86, ADR 0006): experimental, off by
+ * Settings → Reviewer (#86, ADR 0006): experimental, off by
  * default, it only reads. The controls are built once and kept: a request's
  * event redraws them while you type a name or an instruction.
  */
@@ -7,7 +7,8 @@
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import { api, type Reviewer, type ReviewLook } from "../../shared/ipc";
-import { badge, errorLine, group, type Picker, row, saved, section, segmented, setText, stackRow, switchRow, type SwitchRow, swatches, textArea } from "../../shared/ui/kit";
+import { badge, errorLine, group, type Picker, pageTitle, row, saved, section, segmented, setText, stackRow, switchRow, type SwitchRow, swatches, textArea } from "../../shared/ui/kit";
+import { S } from "../state";
 
 const LOOKS: ReviewLook[] = ["logic", "security", "tests", "clarity", "performance"];
 /** The colors to pick from: data for the user, not the app's own colors. */
@@ -77,8 +78,13 @@ function explained(line: HTMLElement, title: HTMLElement, help: string): void {
   line.append(text);
 }
 
+export function reviewerPart(page: HTMLElement): void {
+  page.append(pageTitle(t("nav.reviewer"), t("page.reviewer")), reviewerSection());
+  showReviewer();
+}
+
 /** The section, built once; `showReviewer` fills it. */
-export function reviewerSection(): HTMLElement {
+function reviewerSection(): HTMLElement {
   const node = section(t("block.reviewer"), badge(t("ask.reviewer.experimental"), "exp"), badge(t("ask.reviewer.local"), "plain"));
   const waiting = el("p", "row-desc", t("cli.looking"));
   const root = group();
@@ -184,8 +190,9 @@ export function reviewerSection(): HTMLElement {
   return node;
 }
 
-/** The reviewer as Rust has it; `null` while the view is not read yet. */
-export function showReviewer(reviewer: Reviewer | null): void {
+/** The reviewer as Rust has it; nothing while the view is not read yet. */
+export function showReviewer(): void {
+  const reviewer = S.requests?.reviewer ?? null;
   if (!controls || !reviewer) return;
   // A save on its way knows better: an event sent before it would undo a click.
   if (pendingSaves === 0) current = reviewer;

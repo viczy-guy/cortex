@@ -49,7 +49,7 @@ async function changeGithub(change: () => Promise<void>, error: HTMLElement, sav
   }
 }
 
-export function githubPage(page: HTMLElement): void {
+export function githubPart(page: HTMLElement): void {
   const error = errorLine();
   const act = (style: string, label: string, change: () => Promise<void>, save = false): HTMLButtonElement => {
     const node = button(style, label, () => void changeGithub(change, error, save));

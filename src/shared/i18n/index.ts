@@ -37,6 +37,10 @@ export function t<K extends Key>(key: K, ...args: Args<K>): string {
  * came.
  */
 const FROM_RUST: Record<string, string> = {
+  "Pick a folder inside your home.": "Escolha uma pasta dentro da sua pasta pessoal.",
+  "Pick a folder of your projects: Cleanup never looks into the system's or the apps' own.": "Escolha uma pasta dos seus projetos: a Limpeza nunca olha as do sistema nem as dos apps.",
+  "Ferlo never looks into an Obsidian vault.": "O Ferlo nunca olha dentro de um vault do Obsidian.",
+  "Too many folders.": "Pastas demais.",
   "sign in again": "entre de novo",
   "GitHub requests failed": "As consultas ao GitHub falharam",
   "GitHub CLI (gh) not found": "GitHub CLI (gh) não encontrado",

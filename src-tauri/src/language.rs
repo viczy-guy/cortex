@@ -1,8 +1,10 @@
 //! The language of every text (#154): the one picked in Settings, else the
 //! system's. The webviews translate their own texts; Rust only draws the
-//! menu-bar item, a window title, a suggestion's kind (its issue's title)
-//! and the line a review from the island ends with (#91).
+//! menu-bar item, a window title, a suggestion's kind (its issue's title),
+//! the line a review from the island ends with (#91) and the questions the
+//! system asks (#311).
 
+use crate::question::Question;
 use cortex_core::{
     prefs::{language, Prefs},
     suggestion::Kind,
@@ -50,6 +52,56 @@ pub fn review_mark(lang: &str) -> &'static str {
         "Enviado pelo [Ferlo](https://github.com/viczy-guy/cortex)."
     } else {
         "Sent with [Ferlo](https://github.com/viczy-guy/cortex)."
+    }
+}
+
+pub struct Words {
+    pub title: &'static str,
+    pub text: String,
+    pub yes: &'static str,
+    pub no: &'static str,
+}
+
+/// What the system asks before you are less protected (#311).
+pub fn question(lang: &str, question: Question) -> Words {
+    let pt = lang == "pt";
+    let (title, text, yes) = match (question, pt) {
+        (Question::Unhook, true) => (
+            "Desligar o Claude Code do Ferlo?",
+            "Os pedidos dele deixam de aparecer na ilha: você volta a responder só no terminal. Uma cópia do arquivo é salva antes.".into(),
+            "Desligar",
+        ),
+        (Question::Unhook, false) => (
+            "Disconnect Claude Code from Ferlo?",
+            "Its requests stop showing on the island: you answer them only in the terminal again. A copy of the file is saved first.".into(),
+            "Disconnect",
+        ),
+        (Question::Quit, true) => (
+            "Encerrar o Ferlo?",
+            "As conversas e o terminal abertos por ele param, e os pedidos dos agentes deixam de aparecer na ilha.".into(),
+            "Encerrar",
+        ),
+        (Question::Quit, false) => (
+            "Quit Ferlo?",
+            "The conversations and the terminal it opened stop, and the agents' requests no longer show on the island.".into(),
+            "Quit",
+        ),
+        (Question::Look(folder), true) => (
+            "Deixar a Limpeza olhar esta pasta?",
+            format!("{folder}\n\nO que der para refazer nela volta a aparecer na lista. Nada sai sem você marcar e confirmar."),
+            "Deixar",
+        ),
+        (Question::Look(folder), false) => (
+            "Let Cleanup look into this folder?",
+            format!("{folder}\n\nWhat can be made again in it shows on the list again. Nothing goes unless you mark it and confirm."),
+            "Let it",
+        ),
+    };
+    Words {
+        title,
+        text,
+        yes,
+        no: if pt { "Cancelar" } else { "Cancel" },
     }
 }
 

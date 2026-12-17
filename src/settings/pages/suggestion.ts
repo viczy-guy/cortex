@@ -1,5 +1,5 @@
 /**
- * Settings → About → Send a suggestion (#250): an idea or a problem, as an
+ * Settings → Suggestions (#250): an idea or a problem, as an
  * issue in Ferlo's repository. With a GitHub account connected it is sent
  * from here, and only on the click: Rust checks it and writes it (ADR 0007).
  * Without one: the browser's form filled in, or the text to copy.
@@ -8,7 +8,7 @@
 import { button, copy, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { api, type SuggestionKind } from "../../shared/ipc";
-import { errorLine, group, row, section, sectionFoot, segmented, setText, stackRow, textArea } from "../../shared/ui/kit";
+import { errorLine, group, pageTitle, row, section, sectionFoot, segmented, setText, stackRow, textArea } from "../../shared/ui/kit";
 import { momentMascot } from "../../shared/mascot-moments";
 import { onChange, S } from "../state";
 
@@ -25,11 +25,27 @@ function sender(): string | null {
 let focus: () => void = () => undefined;
 /** The menu bar's "Send a suggestion…" (#250): the box, the cursor in it. */
 export const focusSuggestion = (): void => focus();
+/** Something written for the user to read and send, never over what they typed (`false`). */
 let draft: (kind: SuggestionKind, text: string) => boolean = () => false;
-/** The update screen's "Report the problem" (#265): written for the user to read, never over what they typed (`false`). */
-export const draftSuggestion = (kind: SuggestionKind, text: string): boolean => draft(kind, text);
+/** The update screen's "Report the problem" (#265): "Something doesn't work", with the failed install written. */
+export async function writeProblem(): Promise<void> {
+  focusSuggestion();
+  const failure = await api.updatesFailure();
+  if (failure) draft("broken", t("suggest.updateFailed", failure.from, failure.to, fromRust(failure.message)));
+}
+/** Home's "Ferlo stopped by itself" (#305): the same, with when and where. */
+export async function writeCrash(): Promise<void> {
+  focusSuggestion();
+  const crash = await api.crashLast();
+  // Not written over what you typed: it is told again at the next launch.
+  if (crash && draft("broken", t("suggest.crashed", new Date(crash.at_ms).toLocaleString(), crash.version, crash.place))) await api.crashSeen();
+}
 
-export function suggestionSection(): HTMLElement {
+export function suggestionPart(page: HTMLElement): void {
+  page.append(pageTitle(t("nav.suggestion"), t("page.suggestion")), suggestionSection());
+}
+
+function suggestionSection(): HTMLElement {
   let kind: SuggestionKind = "idea";
   /** "Ferlo 0.12.0 · macOS 26.2", from Rust: what goes with it. */
   let about = "";

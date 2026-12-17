@@ -5,6 +5,7 @@
 //! Trash itself, Docker's images) is asked twice.
 
 pub mod memory;
+pub mod places;
 pub mod programs;
 
 use serde::{Deserialize, Serialize};

@@ -32,7 +32,11 @@ impl Home {
         self.0.join(project).join("node_modules")
     }
     fn found(&self) -> Vec<PathBuf> {
-        let mut found: Vec<_> = find(&self.0).into_iter().map(|(_, path)| path).collect();
+        self.found_in(&Places::default())
+    }
+    fn found_in(&self, places: &Places) -> Vec<PathBuf> {
+        let found = find(&self.0, places).into_iter();
+        let mut found: Vec<_> = found.map(|(_, path)| path).collect();
         found.sort();
         found
     }
@@ -80,6 +84,37 @@ fn only_what_a_project_can_make_again_is_found() {
     let mut want = vec![target, modules, worktree];
     want.sort();
     assert_eq!(home.found(), want);
+}
+
+#[test]
+fn it_looks_only_where_you_said_and_takes_nothing_from_where_you_said_never() {
+    let home = Home::new("places");
+    let app = home.rust("code/app");
+    let web = home.node("code/web");
+    home.node("code/secret/web");
+    home.node("other/web");
+    home.file(".npm/_cacache/index/a");
+    let mut places = Places::default();
+    places.add(List::Look, "code").unwrap();
+    places.add(List::Never, "code/secret").unwrap();
+    let caches = home.0.join(".npm/_cacache");
+    assert_eq!(home.found_in(&places), [caches, app, web.clone()]);
+    // The known caches too, and what holds a folder never entered.
+    places.add(List::Never, ".npm").unwrap();
+    places.add(List::Never, "code/app/target/debug").unwrap();
+    assert_eq!(home.found_in(&places), [web]);
+}
+
+#[test]
+fn a_folder_in_a_vault_is_not_looked_into_even_when_you_point_at_it() {
+    let home = Home::new("vault");
+    home.file("notes/.obsidian/app.json");
+    home.node("notes/plugins/site");
+    let mut places = Places::default();
+    places.add(List::Look, "notes/plugins").unwrap();
+    assert!(home.found_in(&places).is_empty());
+    assert!(in_vault(&home.0, &home.0.join("notes/plugins")));
+    assert!(!in_vault(&home.0, &home.0.join("code")));
 }
 
 #[test]

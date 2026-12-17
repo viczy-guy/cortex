@@ -7,27 +7,27 @@ use crate::{language, prefs, state, updates};
 #[cfg(target_os = "macos")]
 use crate::{macos, server};
 
-/// The places Settings can be opened at, besides where it was left: the mini
-/// reviewer's block (#86), from the box's "Adjust…", the suggestion box in
-/// About (#250), from the menu-bar item, and the Overview and Personalization,
-/// from the island's first steps (#264).
+/// The places Settings can be opened at, besides where it was left: any of
+/// its parts (`SETTINGS_PAGES` in src/shared/ipc.ts), as What's new's "See
+/// where it is" (#265) and the menu-bar item's suggestion (#250) do.
 /// "problem": a suggestion with the failed update written in it (#265);
-/// "crash": with when and where Ferlo stopped by itself (#305); any
-/// page's name opens that page (What's new's "See where it is", #265).
-pub(crate) const SETTINGS_PLACES: [&str; 13] = [
-    "reviewer",
-    "suggestion",
+/// "crash": with when and where Ferlo stopped by itself (#305).
+pub(crate) const SETTINGS_PLACES: [&str; 15] = [
     "problem",
     "crash",
     "overview",
-    "agents",
-    "skills",
+    "notices",
     "island",
     "look",
-    "notices",
-    "github",
     "general",
+    "skills",
     "about",
+    "tasks",
+    "agents",
+    "reviewer",
+    "github",
+    "cleanup",
+    "suggestion",
 ];
 /// An open Settings window hears where to go.
 pub(crate) const SETTINGS_AT_EVENT: &str = "cortex://settings-at";

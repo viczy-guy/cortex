@@ -21,6 +21,7 @@ mod language;
 mod people;
 mod photos;
 mod prefs;
+mod question;
 mod reply;
 mod requests;
 mod review;
@@ -43,6 +44,7 @@ use cortex_core::autostart::OpeningScreen;
 use cortex_core::placement::CENTER;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use question::Question;
 use state::{AppState, Snapshot};
 
 use island::*;
@@ -145,12 +147,19 @@ fn hooks_uninstall_preview() -> Result<hooks::Preview, String> {
     hooks::preview_uninstall()
 }
 
-/// Remove the hooks the user just reviewed (`token` from `hooks_uninstall_preview`).
+/// Remove the hooks the user just reviewed (`token` from
+/// `hooks_uninstall_preview`), once the system asked too (#311): none on a no.
 #[tauri::command]
-fn hooks_uninstall(app: AppHandle, token: String) -> Result<hooks::Installed, String> {
+async fn hooks_uninstall(
+    app: AppHandle,
+    token: String,
+) -> Result<Option<hooks::Installed>, String> {
+    if !question::ask(&app, Question::Unhook).await {
+        return Ok(None);
+    }
     let result = hooks::uninstall(&token)?;
     emit_hooks(&app);
-    Ok(result)
+    Ok(Some(result))
 }
 
 fn emit_hooks(app: &AppHandle) {
@@ -159,9 +168,12 @@ fn emit_hooks(app: &AppHandle) {
     }
 }
 
+/// Settings' Quit, once the system asked (#311). The menu bar's quits at once.
 #[tauri::command]
-fn quit(app: AppHandle) {
-    app.exit(0);
+async fn quit(app: AppHandle) {
+    if question::ask(&app, Question::Quit).await {
+        app.exit(0);
+    }
 }
 
 pub fn run() {
@@ -328,6 +340,9 @@ pub fn run() {
             cleanup::cleanup_quit,
             cleanup::cleanup_show,
             cleanup::cleanup_downloads,
+            cleanup::folders::cleanup_folders,
+            cleanup::folders::cleanup_folder_pick,
+            cleanup::folders::cleanup_folder_drop,
             jira::jira_view,
             jira::jira_ask,
             jira::jira_answer,

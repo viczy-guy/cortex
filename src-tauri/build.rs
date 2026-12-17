@@ -1,6 +1,7 @@
 /// Every command in `generate_handler!`. Declaring them makes Tauri refuse any
-/// command a window's capability (`capabilities/*.json`) does not grant, so the
-/// island cannot quit or touch hooks and rules, and Settings cannot answer cards.
+/// command a window's capability (`capabilities/*.json`) does not grant, so
+/// Settings' window cannot answer cards. The island has Settings inside (#311):
+/// what leaves you less protected is asked by the system (`src/question.rs`).
 /// A command missing here is refused in every window.
 const COMMANDS: &[&str] = &[
     "github_status",
@@ -112,6 +113,9 @@ const COMMANDS: &[&str] = &[
     "cleanup_quit",
     "cleanup_show",
     "cleanup_downloads",
+    "cleanup_folders",
+    "cleanup_folder_pick",
+    "cleanup_folder_drop",
     "jira_view",
     "jira_ask",
     "jira_answer",

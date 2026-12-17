@@ -1,5 +1,5 @@
 /**
- * Settings → Skills and plugins (#227): what each agent has installed, by
+ * Settings → General → Skills and plugins (#227): what each agent has installed, by
  * name and what for. Only shown: Ferlo installs, removes or changes nothing,
  * and an item's settings never come this far.
  */
@@ -51,7 +51,7 @@ export async function loadExtensions(ask = false): Promise<void> {
 }
 
 /** The page's bar (who, and the search), once; the lists under it are drawn again. */
-export function skillsPage(page: HTMLElement): void {
+export function skillsPart(page: HTMLElement): void {
   const picks = segmented<Who>(t("ext.who"), [["claude-code", "Claude Code"], ["codex", "Codex"]], (id) => {
     who = id;
     draw();

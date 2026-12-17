@@ -74,8 +74,8 @@ are doing.
   size is kept, and a double click on the grip puts it back as it came.
 - **The sidebar** (#305): Home; Work: Tasks and Agents always, PRs while GitHub is on
   with an account shown, and Atlantis from the first time the island has a
-  plan's card to show since Ferlo started; Tools: the Terminal; Settings at its foot, which opens
-  its window. Always in that order. Each counts what it holds; Home's number
+  plan's card to show since Ferlo started; Tools: the Terminal and Cleanup; Settings at its
+  foot. Always in that order. Each counts what it holds; Home's number
   is what waits for you, in the color of the most urgent. The line beside it
   drags it from 46 to 280 points (178 as it comes; a double click or Home and
   End, ← and → by the keyboard): under 110 it shrinks to its icons, and
@@ -101,7 +101,7 @@ are doing.
   `cortex_core::crash`): on a failure of its own it keeps when, its version
   and where in its code, never the error's words (they may hold a path or a
   name). At the next launch Home says so; × forgets it, a click writes it in
-  Settings → About → Send a suggestion, for the user to read and send. What
+  Settings → Suggestions, for the user to read and send. What
   stops Ferlo from outside (the system, a kill, WebKit) leaves nothing.
 - The agents' glyphs are Cortex's own (#195), drawn to recall each maker's mark
   without copying it: a burst of rays for Claude Code, a six-petalled flower
@@ -388,9 +388,8 @@ done ("1 of 4"):
   why under the row; a file that already has the hooks makes the step done.
 - **Updates**, where the app updates itself: "Check by itself?" **No** or
   **Yes** (see "Updates").
-- **GitHub**, optional: **Sign in ›** opens Settings → Overview, whose step
-  turns GitHub on and signs in (the island cannot change GitHub's
-  settings).
+- **GitHub**, optional: **Sign in ›** opens Settings → GitHub, in the
+  island, which turns it on and signs in.
 
 A step done gets its check. **Later** closes the box; what is left stays on
 Settings → Overview, with the same steps. All done, the box says "All set
@@ -827,7 +826,7 @@ invalid question among them. Anything else is left to the terminal.
   that changed files, a second read-only run lists what it found, as a card
   with **Ask to fix**, **Ignore** and **Copy**. Its settings (name, color, what
   it looks at, how strict, which model, one instruction of up to 300
-  characters) are in Settings → Agents. Switched on in the box, it says over
+  characters) are in Settings → Reviewer. Switched on in the box, it says over
   the field that it only reads and what it looks at (or that it is as it
   came), and what it misses to run (Claude Code not found); **Adjust…** opens
   Settings at its block.
@@ -860,7 +859,7 @@ invalid question among them. Anything else is left to the terminal.
   instead of the shell, in the conversation's folder ("Claude Code · going on
   with the conversation"), with a link back to its history.
 - **Kept:** the last 50 requests, in a private file in the data folder.
-- **No `claude`:** the box says how to install it; Settings → Claude Code shows
+- **No `claude`:** the box says how to install it; Settings → Agents shows
   which one Ferlo found.
 
 ## Tasks (#307)
@@ -996,13 +995,18 @@ nothing else is done. Moving to the Trash frees no space until it is emptied,
 and Ferlo says so.
 
 Not looked into: Documents, Desktop and Downloads (on a Mac), Library (but
-for the folders above), hidden folders, an Obsidian vault, and deeper than 8 folders. On
+for the folders above), hidden folders, an Obsidian vault, and deeper than 8 folders.
+In Settings (#311) you pick, in the system's own window, the folders where it looks for
+projects (then only there, Documents included) and the ones it never enters: nothing in
+them is listed or moved, the known caches included, nor a folder that holds one; it is
+looked at again when you confirm. Only folders in your home, by their real name, in a
+private file of Ferlo's (`cleanup.json`); a file that cannot be read lists nothing. On
 Windows and Linux there are no programs, memory or emptying the Trash.
 
 ## Hook installer
 
 On a new install, the island's First steps offer it (**Review the change ›**),
-and Settings → Claude Code at any time. It reads `~/.claude/settings.json`,
+and Settings → Agents at any time. It reads `~/.claude/settings.json`,
 shows the exact line diff of the merge (Cortex entries only — existing entries
 and key order are untouched) and writes only after the user clicks Install:
 dated backup first (`settings.json.cortex-backup-YYYYMMDD-HHMMSS`), then an
@@ -1012,21 +1016,41 @@ copy of the relay in the app's data directory, refreshed on every launch.
 
 ## Settings
 
-The gear in the island opens a separate, opaque Settings window with a
-sidebar of pages (#151, #244): on top your mascot, the version and whether
-it is up to date; then a search and the pages in groups (Agents, Island,
-Connections). The search keeps the pages whose name or subject words hold
-every word typed (accents ignored); Enter opens the first, the arrow keys
-move through them. A page with a step left shows a count. A new Settings
-window opens on the Overview. Every change is saved at once and says
-**Saved**; a change that fails says why under its row. The window follows
-the system's light or dark look (the island stays dark). On macOS it has
-no title bar: its three buttons sit over the sidebar, and its top edge
-drags it. The mascot shows up at a few moments (the sidebar, the Overview,
+Settings are inside the island (#311), its sidebar's last section, and the
+same pages open in a window of their own with **Open in a window ↗**, from
+the menu bar or by opening Ferlo again. Each subject is a card:
+Personalization (Notices & sounds, Island, Appearance), General (the app,
+Skills and plugins, About), Tasks and agenda, Agents, Reviewer, GitHub,
+Cleanup and Suggestions. A card of several parts has a way to each on top.
+Every change is saved at once and says **Saved**; a change that fails says
+why under its row.
+
+- **In the island** the list starts with how things are (Claude Code,
+  GitHub, the version), what is missing in amber, each leading to its page.
+  The search finds the very setting (accents ignored, "som" finds "sons";
+  up to 12) and opens its page on it, lit for a moment. A list of yours
+  (rules, accounts, plugins) is not searched. Esc leaves a field, then goes
+  back to the cards, then closes the island. Left alone for ten minutes, it
+  opens on the cards again. What is typed or picked there is never cut short
+  by an agent's event: the pages are kept, not drawn again.
+- **In its window** a sidebar has the cards, with the Overview first, your
+  mascot, the version and a search over the cards; Enter opens the first,
+  the arrow keys move through them, a card with a step left shows a count.
+  It follows the system's light or dark look (the island stays dark). On
+  macOS it has no title bar: its three buttons sit over the sidebar, and its
+  top edge drags it.
+- **What leaves you less protected is asked by the system**, in a window no
+  page can draw or answer (`src-tauri/src/question.rs`): removing Claude
+  Code's hooks, quitting Ferlo from Settings (the menu bar's Quit, native,
+  quits at once) and taking a folder out of Cleanup's "never enters". Closed,
+  or not shown, is a no. Meanwhile the island folds, not to cover it, and
+  opens on the same page after. The same for a folder being picked.
+
+The mascot shows up at a few moments (the window's sidebar, the Overview,
 About, an empty list, GitHub signed in); a click makes it react as on the
 island, and it stands still with Reduce motion.
 
-- **Overview** has the steps to a complete Ferlo (Claude Code connected,
+- **Overview** (only in the window) has the steps to a complete Ferlo (Claude Code connected,
   the mascot picked, the updates question answered with **No** or **Yes**
   where the app updates itself, GitHub signed in) with the mascot and a
   progress bar,
@@ -1042,7 +1066,7 @@ island, and it stands still with Reduce motion.
   the island (small, 18 points tall as before, medium 24 or large 30; the
   folded island grows with it: 30, 36 or 44 px) and the island's screen and
   position.
-- **Personalization** (#194) is what changes the app's face:
+- **Appearance** (#194) is what changes the app's face:
   - **Mascot**: a gallery of twenty-one, or none, the Sticker and the Bolt
     in front. A mascot with a body of its own keeps its colors, and the
     island's color goes to its eyes or its light (#193). A new install
@@ -1069,20 +1093,28 @@ island, and it stands still with Reduce motion.
   the family (picking one plays "Done" in it) and the volume; explains the
   colors, each with its sound to play; picks when they play ("Play a sound
   for" and the quiet hours); turns joining notices alike on or off
-  (#258, #259); and sets the tasks' reminders (#307).
+  (#258, #259).
+- **Tasks and agenda** sets the reminders (#307) and shows the file they are
+  kept in.
+- **Reviewer** (experimental) is the mini reviewer (see
+  [Asking from the island](#asking-from-the-island-86-adr-0006)) and the
+  analysis of the pull requests that ask for your review.
+- **Cleanup** (#311) picks where it looks for projects (none: your whole
+  home) and the folders it never enters (see [Cleanup](#cleanup-310)).
 - **GitHub** turns the pull request pill on or off, picks what else it tells
   ("Also notify", #260) and manages its accounts (see [GitHub](#github)).
-- **General** turns launch at login on or off (see below), and the update
+- **The app** turns launch at login on or off (see below), and the update
   check, with **Update and restart** once a verified update is ready. It
   also picks the language (see [Language](#language)).
 - **About** shows the app version, **What's new** (the list of the update
-  screen, see [Opening screen](#opening-screen)), its local-only policy,
-  **Send a suggestion** (see [Suggestions](#suggestions)) and Quit Ferlo.
+  screen, see [Opening screen](#opening-screen)), its local-only policy
+  and Quit Ferlo.
+- **Suggestions**: **Send a suggestion** (see [Suggestions](#suggestions)).
 
 On macOS, Cortex also has a menu-bar item with **Settings…**, **Send a
 suggestion…** and **Quit Ferlo** (**Ajustes…**, **Enviar sugestão…** and
-**Encerrar o Ferlo** in Portuguese). Send a suggestion… opens About with the
-cursor in the box. It is a native menu, so it still quits when the island's web view
+**Encerrar o Ferlo** in Portuguese). Send a suggestion… opens Suggestions with
+the cursor in the box. It is a native menu, so it still quits when the island's web view
 does not respond; a background app is not listed in Force Quit.
 Opening Cortex while it runs (the Finder, Launchpad, Spotlight) opens
 Settings.
@@ -1278,7 +1310,7 @@ as one argument and no shell.
 
 ### Suggestions
 
-Settings → About → **Send a suggestion** (#250, ADR 0007) turns an idea or a
+Settings → **Suggestions** (#250, ADR 0007) turns an idea or a
 problem into an issue in Ferlo's repository: it says what it is (**Idea**,
 **Something doesn't work** or **Other**) and holds up to 2,000 characters.
 With a GitHub account Ferlo reads (the one `gh` uses, else the first),
@@ -1388,7 +1420,7 @@ Claude Code can read a pull request that asks for your review before you do,
 and say how risky it is and what to look at. **Off by default**: it runs on
 your own Claude Code account. The first time a review is asked of you, PRs
 offers it, **Turn on the analysis** or **Not now**, once; after that it is
-**Analyze the PRs that ask for my review** in Settings → Agents, in the mini
+**Analyze the PRs that ask for my review** in Settings → Reviewer, in the mini
 reviewer's section, whose looks, strictness and instruction it uses, with a
 model of its own: **Fast (Haiku)**, the factory one, or Claude Code's own.
 

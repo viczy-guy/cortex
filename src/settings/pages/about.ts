@@ -1,6 +1,6 @@
 /**
- * Settings → About: the mascot big, the version, What's new (#180), the
- * local-only policy, Send a suggestion (#250) and Quit.
+ * Settings → General → About: the mascot big, the version, What's new
+ * (#180), the local-only policy and Quit, which the system asks about (#311).
  */
 
 import { button, el } from "../../shared/dom";
@@ -8,12 +8,11 @@ import { fromRust, t } from "../../shared/i18n";
 import { api } from "../../shared/ipc";
 import { errorLine, setText } from "../../shared/ui/kit";
 import { momentMascot } from "../../shared/mascot-moments";
-import { S } from "../state";
-import { suggestionSection } from "./suggestion";
+import { asking, S } from "../state";
 
 let draw: () => void = () => undefined;
 
-export function aboutPage(page: HTMLElement): void {
+export function aboutPart(page: HTMLElement): void {
   const error = errorLine();
   const head = el("div", "about");
   const tagline = el("p");
@@ -25,8 +24,8 @@ export function aboutPage(page: HTMLElement): void {
   actions.append(news);
   head.append(momentMascot("about"), el("h1", undefined, "Ferlo"), tagline, actions, el("p", "about-note", t("about.note")));
   const quit = el("div", "about-quit");
-  quit.append(button("btn-ghost btn-danger", t("about.quit"), () => void api.quit()));
-  page.append(head, error, suggestionSection(), quit);
+  quit.append(button("btn-ghost btn-danger", t("about.quit"), () => void asking(() => api.quit()).catch((reason: unknown) => setText(error, fromRust(String(reason))))));
+  page.append(head, error, quit);
 
   failed = (message) => setText(error, message);
   draw = () => {

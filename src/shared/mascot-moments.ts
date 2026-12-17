@@ -240,8 +240,20 @@ document.documentElement.addEventListener("mouseleave", () => {
 });
 window.addEventListener("resize", queue);
 document.addEventListener("scroll", queue, { capture: true, passive: true });
-/** A page shown: its mascots aim from where they are. */
-export const lookAgain = queue;
+/** A page shown: its mascots aim from where they are, and blink again if they had all gone. */
+export function lookAgain(): void {
+  if (!blinking) blinkSoon();
+  queue();
+}
+/** The ones in `host` are never shown again. */
+export function dropMascots(host: HTMLElement): void {
+  for (const live of all.filter((one) => host.contains(one.host))) {
+    window.clearTimeout(live.moodTimer);
+    window.clearTimeout(live.sleepTimer);
+    if (live.l) seen.unobserve(live.l.root);
+    all.splice(all.indexOf(live), 1);
+  }
+}
 
 // ---- Blinks, only while the window is seen --------------------------------
 // They run while a mascot is on the page: none yet, or none left (What's new

@@ -1,5 +1,5 @@
 /**
- * Settings → General: opening at login, the update check (#127) and the
+ * Settings → General → The app: opening at login, the update check (#127) and the
  * language (#154).
  */
 
@@ -39,7 +39,7 @@ export function updatesBadge({ state }: UpdateStatus): [string, Tone] {
   return ["", ""];
 }
 
-export function generalPage(page: HTMLElement): void {
+export function generalPart(page: HTMLElement): void {
   const startupError = errorLine();
   const startup = switchRow(t("block.startup"), t("startup.note"), (on) => void setStartup(on, startupError));
 

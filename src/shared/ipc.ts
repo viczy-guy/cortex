@@ -329,8 +329,8 @@ export const NOTICE_SWITCH: Partial<Record<GithubNotice["kind"], NoticeSwitch>> 
 };
 /** The open island's sections What's new can point at, as `cortex_core::prefs::ISLAND_TABS`; "notices" is Home. */
 export type IslandTab = "notices" | "agents" | "prs" | "atlantis";
-/** Settings' pages, in the sidebar's order: each one a place to open Settings at (`SETTINGS_PLACES`). */
-export const SETTINGS_PAGES = ["overview", "agents", "skills", "island", "look", "notices", "github", "general", "about"] as const;
+/** Settings' parts: each one a place to open Settings at (`SETTINGS_PLACES`). Its cards hold them (`CARDS`, src/settings/parts.ts). */
+export const SETTINGS_PAGES = ["overview", "notices", "island", "look", "general", "skills", "about", "tasks", "agents", "reviewer", "github", "cleanup", "suggestion"] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const ISLAND_TABS: readonly IslandTab[] = ["notices", "agents", "prs", "atlantis"];
 /** What an agent has installed (#227), by name and what for: only shown. */
@@ -711,6 +711,12 @@ export interface Cleaned {
   trash: boolean | null;
 }
 export const CLEANUP_EVENT = "cortex://cleanup";
+/** The folders you chose for Cleanup (#311), each from your home ("~/code"). */
+export interface CleanupFolders {
+  look: string[];
+  never: string[];
+}
+export type CleanupList = keyof CleanupFolders;
 /** What a click does to the tasks, as `cortex_core::tasks::Change` reads it. */
 export type TaskChange =
   | { do: "add"; text: string }
@@ -834,6 +840,11 @@ export const api = {
   /** "trash", "downloads", or a folder that is listed. */
   cleanupShow: (what: string) => invoke<void>("cleanup_show", { what }),
   cleanupDownloads: () => invoke<void>("cleanup_downloads"),
+  cleanupFolders: () => invoke<CleanupFolders>("cleanup_folders"),
+  /** In the system's own window; `null` when it was closed. */
+  cleanupFolderPick: (list: CleanupList) => invoke<CleanupFolders | null>("cleanup_folder_pick", { list }),
+  /** Out of "never", the system asks first: `null` on a no. */
+  cleanupFolderDrop: (list: CleanupList, folder: string) => invoke<CleanupFolders | null>("cleanup_folder_drop", { list, folder }),
   jiraView: () => invoke<JiraItem[]>("jira_view"),
   /** `today`: where you are, as YYYY-MM-DD. `insteadOf`: the question you rewrote. */
   jiraAsk: (text: string, model: string, today: string, insteadOf: number | null) => invoke<void>("jira_ask", { text, model, today, insteadOf }),
@@ -870,10 +881,11 @@ export const api = {
   openingShown: () => invoke<{ shown: boolean; first: boolean }>("opening_shown"),
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
   awayNow: () => invoke<boolean>("away_now"),
-  /** `at`: the mini reviewer's block, from the box's "Adjust…"; the Overview or Personalization, from the first steps (#264). */
-  openSettings: (at?: "reviewer" | "problem" | "crash" | SettingsPage) => invoke<void>("open_settings", { at: at ?? null }),
+  /** Settings in its window, `at` a part of it; the island has the same pages inside (#311). */
+  openSettings: (at?: "problem" | "crash" | SettingsPage) => invoke<void>("open_settings", { at: at ?? null }),
   /** The splash only: the island opens on a tab, as a click would (What's new's "See where it is", #265). */
   islandShow: (tab: IslandTab) => invoke<void>("island_show", { tab }),
+  /** The system asks first (#311): it is back here on a no. */
   quit: () => invoke<void>("quit"),
   snapshot: () => invoke<Snapshot>("snapshot"),
   /** `true` once answered and, for Always, its rule written down (#256). */
@@ -884,8 +896,9 @@ export const api = {
   hooksStatus: () => invoke<HooksStatus>("hooks_status"),
   hooksPreview: () => invoke<HooksPreview>("hooks_preview"),
   hooksUninstallPreview: () => invoke<HooksPreview>("hooks_uninstall_preview"),
+  /** The system asks first (#311): `null` on a no. */
   hooksUninstall: (token: string) =>
-    invoke<HooksInstalled>("hooks_uninstall", { token }),
+    invoke<HooksInstalled | null>("hooks_uninstall", { token }),
   hooksInstall: (token: string) => invoke<HooksInstalled>("hooks_install", { token }),
   requestsView: () => invoke<RequestsView>("requests_view"),
   /** Answers the request's id; refused with a code: `untrusted:<folder>`, `missing-agent`, `busy`, `chat-busy`, `closing`, `invalid`. */
