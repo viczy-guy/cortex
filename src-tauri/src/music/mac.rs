@@ -109,7 +109,7 @@ pub fn hold(long: Duration) {
         let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         Some(Before {
             // Open with no window in sight (closed, or on another desktop), it comes with one: it goes away again (#316).
-            hidden: it.isHidden() || !shows_a_window(it.processIdentifier()),
+            hidden: it.isHidden() || shows_a_window(it.processIdentifier()) == Some(false),
             front: front.processIdentifier(),
             until: Instant::now() + long,
             came: false,
@@ -123,17 +123,14 @@ extern "C" {
     fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *mut NSArray;
 }
 
-/// Whether one of its windows is on the screen now, a window and not one of
-/// its bars.
-fn shows_a_window(pid: i32) -> bool {
+/// Whether one of its windows is on the screen now (a floating one, as its
+/// mini player, too), and not one of its bars; `None` when the system did not say.
+fn shows_a_window(pid: i32) -> Option<bool> {
     // kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements.
     const ON_SCREEN: u32 = 1 | 16;
     // SAFETY: a "Copy" function: the array is ours, and a CFArray of
     // CFDictionary is an NSArray of NSDictionary.
-    let Some(all) = (unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(ON_SCREEN, 0)) })
-    else {
-        return false;
-    };
+    let all = unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(ON_SCREEN, 0)) }?;
     let number = |window: &AnyObject, key: &str| -> f64 {
         let key = NSString::from_str(key);
         // SAFETY: each entry is an NSDictionary; what it holds is checked to be a number.
@@ -149,12 +146,13 @@ fn shows_a_window(pid: i32) -> bool {
         let value: *mut AnyObject = unsafe { msg_send![window, objectForKey: &*key] };
         unsafe { value.as_ref() }.map_or(0.0, |value| number(value, "Height"))
     };
-    (0..all.count()).any(|at| {
+    // Below the menu bar's level (24): the windows of an app, floating ones too.
+    Some((0..all.count()).any(|at| {
         let window = all.objectAtIndex(at);
         number(&window, "kCGWindowOwnerPID") as i32 == pid
-            && number(&window, "kCGWindowLayer") == 0.0
+            && number(&window, "kCGWindowLayer") < 24.0
             && bounds(&window) > 100.0
-    })
+    }))
 }
 
 /// What is held goes on for `long` from now; with none, it is let go.
