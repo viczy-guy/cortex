@@ -384,6 +384,8 @@ pub fn run() {
                 eprintln!("cortex: panel setup failed, plain window fallback: {err}");
             }
             #[cfg(target_os = "macos")]
+            macos::island_at_screen_rate(&handle);
+            #[cfg(target_os = "macos")]
             if let Err(err) = macos::add_menu_bar_item(&handle, &island.language) {
                 eprintln!("cortex: menu-bar item failed: {err}");
             }

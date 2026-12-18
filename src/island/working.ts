@@ -12,7 +12,7 @@ import type { HelperView, SessionView, WorkingLook } from "../shared/ipc";
 import type { Mascot } from "../shared/mascots";
 import { requestsView } from "./conversations/conversations";
 import { busyHelpers, MAX_STICKERS, sticker } from "./helpers/helpers";
-import { agentColorClass, agentGlyph, agentName, sessionKey, type Tone } from "./notch";
+import { agentColorClass, agentGlyph, agentName, byStart, sessionKey, type Tone } from "./notch";
 
 interface WorkHooks {
   sessions: () => SessionView[];
@@ -60,7 +60,7 @@ let signTimer: number | undefined;
 function workSigns(now: number): Sign[] {
   const signs: Sign[] = [];
   let doneUntil = Infinity;
-  for (const session of hooks.sessions()) {
+  for (const session of byStart(hooks.sessions())) {
     const key = sessionKey(session);
     const agent = session.key.agent;
     const shade = hooks.tone(session);

@@ -764,6 +764,8 @@ export interface MusicView {
   /** The song it is of, once it came or there is none. */
   cover_of: string | null;
   played: MusicTrack[];
+  /** Of those, the ones a skip went over (#316). */
+  skipped: string[];
   bytes: number | null;
 }
 export type MusicAsk =

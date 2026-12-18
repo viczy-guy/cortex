@@ -76,6 +76,8 @@ pub struct MusicView {
     cover_for: Option<String>,
     cover_of: Option<String>,
     played: Vec<Track>,
+    /// Of those, the ones a skip went over (#316).
+    skipped: Vec<String>,
     /// The memory it takes; measured when Music opens.
     bytes: Option<u64>,
 }
@@ -281,7 +283,17 @@ impl Deck {
             // Until it answers: the Mac may have to ask you first.
             spotify::hold(Duration::from_secs(FIRST_ANSWER_SECS));
         }
+        // As you saw them when you clicked: the site may tell another order once it is there.
+        let over = match ask {
+            Ask::Skip { to, past, .. } => site::passed(&self.app, to, *past),
+            _ => Vec::new(),
+        };
         let said = self.ask(Some(ask));
+        if let (Ask::Skip { to, .. }, Said::Answer(answer)) = (ask, &said) {
+            if answer.playing.track.as_ref().is_some_and(|on| on.id == *to) {
+                self.player.skipped_over(to, over);
+            }
+        }
         if song {
             spotify::hold_only(matches!(said, Said::Answer(_)).then_some(HELD_FOR));
         }
@@ -399,10 +411,12 @@ impl Deck {
     fn show(&self, with: impl FnOnce(&mut MusicView)) {
         let now = self.player.now().clone();
         let played = self.player.played().to_vec();
+        let skipped = self.player.skipped().to_vec();
         let one = self.player.repeats_one();
         change(&self.app, |view| {
             view.now = now;
             view.played = played;
+            view.skipped = skipped;
             if one {
                 view.repeat = Repeat::One;
             } else if view.repeat == Repeat::One {

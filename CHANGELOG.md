@@ -45,6 +45,13 @@ follows [Semantic Versioning](https://semver.org).
   playlist, and a click goes to any of them. It asks for Premium and a free
   app of your own on Spotify's site; Ferlo can only read what plays, what
   comes next and your lists, and the key stays in the Mac's Keychain (#315).
+  Play and pause change on the click, and the songs a click skips over stay
+  in the list, fainter, instead of leaving it (#316).
+- **Smooth:** on the Mac the island moves at the screen's own rate (up to 240
+  frames a second, not 60). An agent's step no longer redraws the whole
+  island: elsewhere nothing moves, and in Agents only its row's words change.
+  Agents keep their places (whoever waits for you on top, then the newest
+  conversation), and spinners go on turning instead of starting over (#316).
 - **Cleanup:** what takes your disk and your memory, in the sidebar. Build
   folders, `node_modules` of idle projects and caches go to the Trash once
   you confirm the list; what cannot be undone (Docker's unused images,

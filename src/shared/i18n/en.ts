@@ -1093,6 +1093,7 @@ export const en = {
   "music.roll.title": "Coming next",
   "music.roll.left": (n: number) => `${n} more`,
   "music.roll.now": "playing",
+  "music.roll.skipped": "skipped",
   "music.roll.paused": "paused",
   "music.roll.next": (length: string) => (length ? `next · ${length}` : "next"),
   "music.roll.back": "Back to this song",

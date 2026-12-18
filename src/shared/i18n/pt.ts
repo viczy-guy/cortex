@@ -1085,6 +1085,7 @@ export const pt: Messages = {
   "music.roll.title": "A seguir",
   "music.roll.left": (n: number) => (n === 1 ? "mais 1" : `mais ${n}`),
   "music.roll.now": "tocando",
+  "music.roll.skipped": "pulada",
   "music.roll.paused": "em pausa",
   "music.roll.next": (length: string) => (length ? `a seguir · ${length}` : "a seguir"),
   "music.roll.back": "Voltar à música atual",

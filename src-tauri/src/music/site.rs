@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use cortex_core::music::roll::{roll, Roll};
 use cortex_core::music::site::{self, From, How, Keys, List, Next, Page, Problem};
-use cortex_core::music::Ask;
+use cortex_core::music::{Ask, Track};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -642,6 +642,11 @@ fn leave(app: &AppHandle) -> Result<(), String> {
 }
 
 /// The address of the list that shows.
+/// What a skip to `to` goes over, in the list as you saw it when you clicked (#316).
+pub fn passed(app: &AppHandle, to: &str, past: u8) -> Vec<Track> {
+    locked(&app.state::<SiteState>().view).roll.passed(to, past)
+}
+
 pub fn shown(app: &AppHandle) -> Option<String> {
     let state = app.state::<SiteState>();
     let view = locked(&state.view);

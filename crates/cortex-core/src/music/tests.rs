@@ -380,3 +380,37 @@ fn a_song_keeps_the_cover_spotify_tells_only_when_asked() {
     assert_eq!(player.now().track.clone().unwrap().cover, None);
     assert_eq!(player.played()[0].cover.as_deref(), Some("one"));
 }
+
+#[test]
+fn the_songs_a_skip_went_over_stay_among_those_that_played_marked() {
+    let names = |player: &Player| -> Vec<String> {
+        player.played().iter().map(|t| t.name.clone()).collect()
+    };
+    let mut player = Player::default();
+    player.hear(on(1, 0, 0), 0);
+    // Spotify told of the song skipped to before it answered.
+    player.hear(on(5, 0, 10), 10);
+    player.skipped_over(
+        &song(5, 1).id,
+        vec![song(2, MIN), song(3, MIN), song(5, MIN), song(4, MIN)],
+    );
+    assert_eq!(names(&player), ["Faixa 4", "Faixa 3", "Faixa 2", "Faixa 1"]);
+    assert_eq!(
+        player.skipped(),
+        [song(4, 1).id, song(3, 1).id, song(2, 1).id]
+    );
+    // Or after: the song on goes above them.
+    let mut later = Player::default();
+    later.hear(on(1, 0, 0), 0);
+    later.skipped_over(&song(4, 1).id, vec![song(2, MIN), song(3, MIN)]);
+    later.hear(on(4, 0, 10), 10);
+    assert_eq!(names(&later), ["Faixa 3", "Faixa 2", "Faixa 1"]);
+    // Heard for real, it is no longer skipped.
+    player.hear(on(3, 0, 20), 20);
+    assert_eq!(player.skipped(), [song(4, 1).id, song(2, 1).id]);
+    // Out of the list, out of the marks.
+    for n in 10..30 {
+        player.hear(on(n, 0, 30), 30);
+    }
+    assert!(player.skipped().is_empty());
+}

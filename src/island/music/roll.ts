@@ -237,7 +237,7 @@ function order(songs: RollSong[]): void {
 }
 
 /** Says what each song is now; `true` when there is something to show. */
-export function rollTo(track: MusicTrack | null, playing: boolean, choose: typeof pick): boolean {
+export function rollTo(track: MusicTrack | null, playing: boolean, choose: typeof pick, skipped: readonly string[]): boolean {
   pick = choose;
   const there = box.isConnected;
   if (there) scrolled = box.scrollTop;
@@ -265,11 +265,14 @@ export function rollTo(track: MusicTrack | null, playing: boolean, choose: typeo
     const stop = now && !now.node.disabled ? on : rows.findIndex((row) => !row.node.disabled);
     for (const [i, row] of rows.entries()) {
       row.node.classList.toggle("roll-one--past", i < on);
+      // A skip went over it (#316): it stays, fainter, where it was.
+      const over = i < on && skipped.includes(row.song.id);
+      row.node.classList.toggle("roll-one--skipped", over);
       row.node.tabIndex = i === stop ? 0 : -1;
       if (i === on) row.node.setAttribute("aria-current", "true");
       else row.node.removeAttribute("aria-current");
       const length = row.song.ms > 0 ? time(row.song.ms) : "";
-      row.side.textContent = i === on + 1 && on >= 0 ? t("music.roll.next", length) : length;
+      row.side.textContent = over ? t("music.roll.skipped") : i === on + 1 && on >= 0 ? t("music.roll.next", length) : length;
       const { song } = row;
       row.node.title = !song.id ? t("music.site.yours") : song.by === "alone" ? t("music.playAgain") : [song.name, song.artist].filter(Boolean).join(" · ");
     }

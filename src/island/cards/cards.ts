@@ -34,14 +34,19 @@ export function stateLabel(state: SessionView["state"]): string {
  * does in its color, and what was asked, or its last steps. A click puts its
  * color back to gray, as the old session card did.
  */
+/** What a session does now, and the line under it: its prompt, or its last steps. */
+export function agentWords(session: SessionView): { doing: string; trail: string } {
+  // Stopped with helpers still at work, it is not done: it waits on them (#257).
+  const doing = waitingOn(session) ?? ((session.state === "working" || session.state === "thinking") && session.current ? fromRust(session.current) : stateLabel(session.state));
+  const steps = session.ticker.slice(-3).map((step) => fromRust(step.label));
+  return { doing, trail: session.prompt ? `“${session.prompt}”` : steps.length > 0 ? `↳ ${steps.join(" · ")}` : "" };
+}
+
 export function agentRow(session: SessionView, tag: HTMLElement, tone: string, ago: string, seen: () => void): HTMLElement {
   const row = el("button", `rev-row agent-row tone-${tone}`);
   row.type = "button";
   const folder = session.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? session.key.agent;
-  // Stopped with helpers still at work, it is not done: it waits on them (#257).
-  const doing = waitingOn(session) ?? ((session.state === "working" || session.state === "thinking") && session.current ? fromRust(session.current) : stateLabel(session.state));
-  const steps = session.ticker.slice(-3).map((step) => fromRust(step.label));
-  const trail = session.prompt ? `“${session.prompt}”` : steps.length > 0 ? `↳ ${steps.join(" · ")}` : "";
+  const { doing, trail } = agentWords(session);
   row.append(tag, el("span", "rev-title", folder), el("span", "rev-age", ago), el("span", "rev-sub agent-doing", doing));
   if (trail) row.append(el("span", "rev-sub agent-trail", trail));
   row.addEventListener("click", (event) => {

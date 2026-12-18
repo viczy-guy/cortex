@@ -362,6 +362,8 @@ pub struct Player {
     /// When the last skip ended.
     went_at: u64,
     played: Vec<Track>,
+    /// Of those, the ones a skip went over (#316), the newest first.
+    skipped: Vec<String>,
 }
 
 /// What is due by itself.
@@ -390,6 +392,31 @@ impl Player {
             _ => &self.played,
         };
         &before[..before.len().min(MAX_PLAYED)]
+    }
+
+    /// Those of [`Self::played`] a skip went over, never heard.
+    pub fn skipped(&self) -> &[String] {
+        &self.skipped
+    }
+
+    /// A skip went over `songs`, the first passed first (#316): they stay
+    /// among those that played, marked, instead of leaving the list.
+    pub fn skipped_over(&mut self, to: &str, songs: Vec<Track>) {
+        // Spotify may tell of the song skipped to before it answers: they go under it.
+        let under = usize::from(self.played.first().is_some_and(|first| first.id == to));
+        let over = songs
+            .into_iter()
+            .filter(|track| is_playable(&track.id) && track.id != to);
+        for track in over {
+            self.played.retain(|one| one.id != track.id);
+            self.skipped.retain(|id| *id != track.id);
+            self.skipped.insert(0, track.id.clone());
+            self.played.insert(under.min(self.played.len()), track);
+        }
+        self.played.truncate(MAX_PLAYED + 1);
+        let played = &self.played;
+        self.skipped
+            .retain(|id| played.iter().any(|one| one.id == *id));
     }
 
     /// What was due is done, or could not be: it is not due again by itself.
@@ -444,8 +471,12 @@ impl Player {
         if let Some(track) = on.filter(|track| self.now.playing && is_playable(&track.id)) {
             if self.played.first().is_none_or(|last| last.id != track.id) {
                 self.played.retain(|one| one.id != track.id);
+                self.skipped.retain(|id| *id != track.id);
                 self.played.insert(0, track.clone());
                 self.played.truncate(MAX_PLAYED + 1);
+                let played = &self.played;
+                self.skipped
+                    .retain(|id| played.iter().any(|one| one.id == *id));
             } else if track.cover.is_some() {
                 self.played[0].cover.clone_from(&track.cover);
             }

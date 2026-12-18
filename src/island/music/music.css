@@ -133,6 +133,8 @@
 .roll-one:is(:hover, :focus-visible):enabled > :is(.roll-art, .music-words) { translate: 4px 0; }
 .roll-one--past > * { opacity: 0.5; }
 .roll-one--past:is(:hover, :focus-visible) > * { opacity: 1; }
+/* A skip went over it (#316): fainter than what played. */
+.roll-one--skipped > *, .btn.music-one--skipped { opacity: 0.3; }
 .btn.roll-one:disabled { opacity: 0.45; }
 .roll-art { position: relative; display: grid; flex: none; place-items: center; width: 38px; height: 38px; overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--music) 14%, transparent); }
 .roll-art > img { width: 100%; height: 100%; object-fit: cover; }

@@ -71,7 +71,7 @@ import { applyLook } from "../shared/look";
 import { hears, playSound, setSoundPrefs } from "../shared/sounds";
 import { atlantisCard, atlantisSign, running, tick } from "./atlantis/atlantis";
 import { askBox, askComposing, askDrawn, askLayout, asking as askOpen, askPicking, closeAsk, closeFan, type FanPick, fanNode, fanOpen, holdKeys, openAsk, openFan, retryInBox, setAskHooks, setAskLayout } from "./box/ask";
-import { agentRow, approvalCard, armCard, cardKey, cardLine, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
+import { agentRow, agentWords, approvalCard, armCard, cardKey, cardLine, cardsOutOfSight, pruneSelections, questionCard, savedNote, stateLabel } from "./cards/cards";
 import { keepReviews, setReviewHooks } from "./github/approve";
 import { heldReplies, keepReplies, letGo, replyTurn, setReplyHooks } from "./github/reply";
 import { photoKey, setPhotos } from "./github/faces";
@@ -80,7 +80,7 @@ import { setAnalyses } from "./github/analysis";
 import { whoButton, whoPanel } from "./github/people";
 import { endedByDay } from "./github/ended";
 import { endedRows, ownRows, type PullActions, quietRows, reviewRows } from "./github/pulls";
-import { agentIcon, agentKnown, agentTag, byUrgency, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
+import { agentIcon, agentKnown, agentTag, byStart, byUrgency, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading, stir } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
@@ -88,7 +88,7 @@ import { agentDetail, type BoxActions, noticeBox } from "./notices/boxes";
 import { happenedNow, newsCount } from "./home/count";
 import { dayKey, dayNow, happened, keepDone, loadDay, sawDay } from "./home/day";
 import { type Glance, glances, happenedRows, homeClosed, homeHead, homeKey, waitingRows } from "./home/home";
-import { musicBars, musicDrawn, musicFoot, musicItems, musicKey, musicOpened, musicPicked, musicRow, musicSays, musicThere, setMusic, setMusicPrefs, setMusicSite } from "./music/music";
+import { musicBars, musicDrawn, musicFoot, musicItems, musicKey, musicOpened, musicPicked, musicRow, musicSays, musicThere, setMusic, setMusicPrefs, setMusicSite, whenMusicChanges } from "./music/music";
 import { cleanupEscape, cleanupItems, cleanupOpened, cleanupSays, cleanupTab, cleanupWarned, setCleanup, setCleanupPrefs, warnedLine } from "./cleanup/cleanup";
 import { foldJira, type JiraActions, jiraAsking, jiraBusy, jiraCard, jiraCardId, jiraDrawn, jiraItems, jiraKey, jiraLine, jiraOpened, jiraPuck, jiraSays, jiraTelling, jiraTold, jiraUp, jiraWaits, sawJira, setJira } from "./jira/jira";
 import { botBalloon, botDoing, botRow, botSign } from "./jira/live";
@@ -1491,6 +1491,19 @@ function render(): void {
   else drawClosed(mode === "open" ? "folded" : mode, stand, waiting);
   inSight(remindersDrawn(mode));
   drawnMode = mode;
+  if (!away) onBeat();
+}
+
+/**
+ * What turns forever (a spinner, the dots) keeps the page's beat: drawn anew,
+ * it goes on from where it was instead of from its start (#316). Not what
+ * keeps a beat of its own with a delay, as Music does, nor what is paused.
+ */
+function onBeat(): void {
+  for (const motion of root.getAnimations({ subtree: true })) {
+    const timing = motion.effect?.getTiming();
+    if (timing?.iterations === Infinity && !timing.delay && motion.playState === "running" && motion.startTime !== 0) motion.startTime = 0;
+  }
 }
 
 /** How it was last drawn: another way, its content comes in softly. */
@@ -2000,7 +2013,36 @@ function nextUp(rest: PendingApproval[]): HTMLElement {
 
 /** What the agents' steps leave as it was: who they are and how they stand (one marked done that asks again, in its color), the cards, what they wait on. */
 const STEPS: ReadonlySet<string> = new Set(["ticker", "current", "changes", "doing", "last_event_ms"]);
-const besidesSteps = (of: Snapshot): string => of.sessions.map(toneOf).join() + JSON.stringify(of, (key, value: unknown) => (STEPS.has(key) ? undefined : value));
+const besidesSteps = (of: Snapshot): string => {
+  // Rust puts the one that took the last step first: that order is no change (#316).
+  const sessions = byStart(of.sessions);
+  return sessions.map(toneOf).join() + JSON.stringify({ ...of, sessions }, (key, value: unknown) => (STEPS.has(key) ? undefined : value));
+};
+
+/**
+ * Agents' list open, and only steps came: each row's words change where they
+ * are, and nothing is drawn again, so nothing blinks under the pointer
+ * (#316). `false` when that is not enough: helpers, a conversation open, a
+ * row that is not there.
+ */
+function stepsInPlace(): boolean {
+  if (historyOpen() || snapshot.sessions.some((s) => s.helpers.length > 0)) return false;
+  const rows = new Map([...root.querySelectorAll<HTMLElement>(".agent-row[data-session]")].map((row) => [row.dataset.session, row]));
+  if (rows.size !== snapshot.sessions.length) return false;
+  const changes: [HTMLElement, string][] = [];
+  for (const session of snapshot.sessions) {
+    const row = rows.get(sessionKey(session));
+    const age = row?.querySelector<HTMLElement>(".rev-age");
+    const doing = row?.querySelector<HTMLElement>(".agent-doing");
+    const trail = row?.querySelector<HTMLElement>(".agent-trail") ?? null;
+    const words = agentWords(session);
+    if (!age || !doing || (trail === null) !== (words.trail === "")) return false;
+    changes.push([age, waited(new Date(session.last_event_ms).toISOString())], [doing, words.doing]);
+    if (trail) changes.push([trail, words.trail]);
+  }
+  for (const [node, text] of changes) if (node.textContent !== text) node.textContent = text;
+  return true;
+}
 
 /** Who works now, for the open island's top line. */
 const atWorkNow = (): number => snapshot.sessions.filter((s) => s.state === "working" || s.state === "thinking").length;
@@ -2228,7 +2270,7 @@ function sectionItems(section: Exclude<Section, "settings">, accounts: ReturnTyp
     case "cleanup":
       return [...stoppedLine(), ...reminderStrip(), ...cleanupItems(render)];
     case "music":
-      return [...stoppedLine(), ...reminderStrip(), ...musicItems(() => void settingsAt("music"), render)];
+      return [...stoppedLine(), ...reminderStrip(), ...musicItems(() => void settingsAt("music"))];
     default:
       return homeItems(accounts, reviews, waiting);
   }
@@ -2264,6 +2306,7 @@ function agentItems(count: number): HTMLElement[] {
       const tone = toneOf(session);
       const ago = waited(new Date(session.last_event_ms).toISOString());
       const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
+      row.dataset.session = sessionKey(session);
       if (session.key.session_id === just) row.classList.add("agent-just");
       const lights = isLit(sessionKey(session)) ? " lit" : "";
       // Until you click it: its question, where it failed, or what it took.
@@ -2715,6 +2758,7 @@ async function start(): Promise<void> {
     setCleanup(now);
     if (cleanupWarned().length > 0) render();
   }).catch(() => { /* Nothing measured yet, then. */ });
+  whenMusicChanges(render);
   let musicChanged = false;
   await listen<MusicView>(MUSIC_EVENT, ({ payload }) => {
     musicChanged = true;
@@ -2988,8 +3032,8 @@ async function start(): Promise<void> {
     snapshotChanged = true;
     const before = snapshot;
     snapshot = event.payload;
-    // Every step of every agent comes here, and only Agents shows them (#305).
-    if (modeNow() === "open" && drawnMode === "open" && view !== "agents" && besidesSteps(before) === besidesSteps(snapshot)) return;
+    // Every step of every agent comes here, and only Agents shows them (#305), in its rows' words (#316).
+    if (modeNow() === "open" && drawnMode === "open" && besidesSteps(before) === besidesSteps(snapshot) && (view !== "agents" || stepsInPlace())) return;
     render();
   });
   const [initialSnapshot] = await Promise.all([api.snapshot(), refreshHooksStatus(), api.githubStatus().then((value) => { if (!githubChanged) github = value; }).catch(() => { /* GitHub is optional. */ }), api.githubPhotos().then((urls) => { if (!photosChanged) setPhotos(urls); }).catch(() => { /* Initials meanwhile. */ }), api.updatesStatus().then((value) => { if (!updatesChanged) updates = value; }).catch(() => { /* Without a status the first steps leave updates out until the next event. */ }), api.islandPrefs().then((value) => { if (!islandChanged) { applyLook(value); openSize = value.size ?? OPEN_SIZE; applySize(); setAskLayout(value.box_layout); setWorkingLook(value.working); setMascotSize(value.mascot_size); sideNow = value.side; ({ mascot, position, drags: draggable, join_notices: joinNotices } = value); setSoundPrefs(value); setTaskPrefs(value); setCleanupPrefs(value); setMusicPrefs(value); setLively(value.lively); setLanguage(value.language); } }).catch(() => { /* Keep the island defaults. */ }), api.islandCutout().then((value) => { if (!cutoutChanged) setCutout(value); }).catch(() => { /* Keep the regular layout. */ })]);

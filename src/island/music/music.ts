@@ -16,7 +16,13 @@ import { artBefore, picture, rollBack, rollDrawn, rollLeft, rollNode, rollOpened
 
 type Choices = Pick<IslandPrefs, "music" | "music_bars" | "music_window" | "music_closes">;
 let choices: Choices = { music: true, music_bars: true, music_window: false, music_closes: false };
-let view: MusicView = { installed: false, running: false, access: "ask", silent: false, opening: false, now: { playing: false, track: null, position: 0, at: 0 }, volume: null, shuffle: null, repeat: "off", cover: null, cover_of: null, played: [], bytes: null };
+let view: MusicView = { installed: false, running: false, access: "ask", silent: false, opening: false, now: { playing: false, track: null, position: 0, at: 0 }, volume: null, shuffle: null, repeat: "off", cover: null, cover_of: null, played: [], skipped: [], bytes: null };
+/** What Rust told last; `view` is it with the play or pause just clicked. */
+let told = view;
+/** Play or pause shows on the click (#316), until Spotify says so or the moment passes. */
+let wanted: { playing: boolean; position: number; at: number; until: number } | null = null;
+const WANTED_MS = 3000;
+const shown = (): MusicView => (wanted ? { ...told, now: { ...told.now, playing: wanted.playing, position: wanted.position, at: wanted.at } } : told);
 /** What comes next, from Spotify's site, once you signed in there (#315). */
 let site: MusicSite = { client: null, link: "off", list: null, roll: { songs: [], at: null }, again: false, loading: false, problem: null, said: null };
 let asking: number | undefined;
@@ -31,7 +37,9 @@ const PAUSED_MS = 10 * 60 * 1000;
 /** `seen`: its section is in sight, where another song may be of another list. */
 export function setMusic(now: MusicView, seen = false): void {
   const other = now.now.track?.id !== view.now.track?.id;
-  view = now;
+  told = now;
+  if (wanted && (now.now.playing === wanted.playing || Date.now() > wanted.until)) wanted = null;
+  view = shown();
   if (!seen || !other || !now.now.track) return;
   window.clearTimeout(asking);
   asking = window.setTimeout(() => readList(false), TOLD_MS);
@@ -79,12 +87,32 @@ function ask(what: MusicAsk, go?: () => void): void {
   if (view.access === "denied" && go) return go();
   failed = null;
   if (what.do === "track") pickedAt = Date.now();
+  if ((what.do === "play" || what.do === "pause") && view.access === "allowed" && view.running && view.now.track) want(what.do === "play");
   // Another order: what comes next is read again.
   if (what.do === "shuffle" || what.do === "repeat") {
     window.clearTimeout(asking);
     asking = window.setTimeout(() => readList(false), TOLD_MS);
   }
-  void api.musicDo(what).catch((reason: unknown) => void (failed = fromRust(String(reason))));
+  void api.musicDo(what).catch((reason: unknown) => {
+    failed = fromRust(String(reason));
+    if (wanted) unwant();
+  });
+}
+
+function want(playing: boolean): void {
+  const at = Date.now();
+  wanted = { playing, position: position(), at, until: at + WANTED_MS };
+  view = shown();
+  redraw();
+  // Spotify said nothing that agrees: what it told last shows again.
+  window.setTimeout(() => {
+    if (wanted && Date.now() > wanted.until) unwant();
+  }, WANTED_MS + 50);
+}
+function unwant(): void {
+  wanted = null;
+  view = shown();
+  redraw();
 }
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -195,11 +223,14 @@ function slider(key: string, label: string, max: number, value: number, show: (v
   return node;
 }
 
-let redraw: () => void = () => { /* Given with each drawing. */ };
+let redraw: () => void = () => { /* Given once. */ };
+/** `draw`: the island again, as a click on play or pause shows at once. */
+export function whenMusicChanges(draw: () => void): void {
+  redraw = draw;
+}
 
 /** `connect`: where you sign in for what comes next. */
-export function musicItems(connect: () => void, draw: () => void): HTMLElement[] {
-  redraw = draw;
+export function musicItems(connect: () => void): HTMLElement[] {
   const top = el("div", "main-head");
   const about = el("div");
   about.append(el("h2", undefined, t("tabs.music")), el("p", undefined, t("side.about.music")));
@@ -292,7 +323,7 @@ function next(connect: () => void): HTMLElement[] {
   if (site.link !== "on") {
     return [offer(t(site.link === "entering" ? "music.site.enteringNote" : problem === "over" ? "music.site.over" : "music.site.offer"), "music.site.connect", connect), ...played()];
   }
-  const there = rollTo(view.now.track, view.now.playing, pick);
+  const there = rollTo(view.now.track, view.now.playing, pick, view.skipped);
   const rest: HTMLElement[] = site.again ? [offer(t("music.roll.again"), "music.site.enter", enterAgain)] : [];
   // Of no list, or of one it does not tell: no matter, with what comes next there.
   if (!loading && problem && problem !== "over" && !(there && (problem === "single" || problem === "own"))) {
@@ -342,7 +373,7 @@ function played(): HTMLElement[] {
   if (!view.running || view.played.length === 0) return [];
   const list = el("div", "music-list");
   list.append(...view.played.map((track) => {
-    const row = keepFocus(button("music-one", "", () => ask({ do: "track", id: track.id })), `music one ${track.id}`);
+    const row = keepFocus(button(`music-one${view.skipped.includes(track.id) ? " music-one--skipped" : ""}`, "", () => ask({ do: "track", id: track.id })), `music one ${track.id}`);
     row.append(el("b", undefined, track.name), el("small", undefined, track.artist), el("span", undefined, track.ms > 0 ? time(track.ms) : ""));
     row.title = t("music.playAgain");
     return row;

@@ -33,6 +33,24 @@ pub struct Roll {
 }
 
 impl Roll {
+    /// The songs between the one on and the `past`+1-th `to` after it, as
+    /// shown when you clicked it: what a skip to it goes over (#316).
+    pub fn passed(&self, to: &str, past: u8) -> Vec<Track> {
+        let Some(at) = self.at else {
+            return Vec::new();
+        };
+        let after = self.songs.iter().enumerate().skip(at + 1);
+        let end = after
+            .filter(|(_, song)| song.track.id == to)
+            .nth(past.into());
+        end.map_or_else(Vec::new, |(end, _)| {
+            self.songs[at + 1..end]
+                .iter()
+                .map(|song| song.track.clone())
+                .collect()
+        })
+    }
+
     /// One that played has the cover it had when it was to come.
     pub fn covers_from(&mut self, before: &Self) {
         for Song { track, .. } in &mut self.songs {
@@ -353,5 +371,29 @@ mod tests {
             Some(2),
             "it is the third"
         );
+    }
+
+    #[test]
+    fn a_skip_goes_over_the_songs_between_the_one_on_and_the_one_clicked() {
+        let roll = roll(None, &next(5, [6, 7, 6, 8]), &songs([4, 3]), false, false);
+        let names = |of: Vec<Track>| -> Vec<String> { of.into_iter().map(|t| t.name).collect() };
+        assert_eq!(
+            names(roll.passed(&song(8).id, 0)),
+            ["Faixa 6", "Faixa 7", "Faixa 6"]
+        );
+        assert!(
+            roll.passed(&song(6).id, 0).is_empty(),
+            "the next one: nothing between"
+        );
+        assert_eq!(
+            names(roll.passed(&song(6).id, 1)),
+            ["Faixa 6", "Faixa 7"],
+            "its second time"
+        );
+        // Not after the one on: nothing is marked.
+        assert!(roll.passed(&song(4).id, 0).is_empty());
+        assert!(roll.passed(&song(8).id, 1).is_empty());
+        let unknown = Roll { at: None, ..roll };
+        assert!(unknown.passed(&song(8).id, 0).is_empty());
     }
 }

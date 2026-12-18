@@ -48,9 +48,12 @@ export function topTone(tones: Iterable<Tone>): Tone {
   return top;
 }
 
-/** Whoever needs you first, then the most recent. */
+/** The newest conversation first, as they started: an agent's step moves nobody (#316). */
+export const byStart = (sessions: readonly SessionView[]): SessionView[] => [...sessions].sort((a, b) => b.started_at_ms - a.started_at_ms);
+
+/** Whoever needs you first, then the newest conversation. */
 export function byUrgency(sessions: SessionView[], tone: (s: SessionView) => Tone): SessionView[] {
-  return [...sessions].sort((a, b) => RANK[tone(b)] - RANK[tone(a)] || b.last_event_ms - a.last_event_ms);
+  return byStart(sessions).sort((a, b) => RANK[tone(b)] - RANK[tone(a)]);
 }
 
 /**
