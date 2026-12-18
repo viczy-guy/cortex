@@ -80,7 +80,7 @@ import { setAnalyses } from "./github/analysis";
 import { whoButton, whoPanel } from "./github/people";
 import { endedByDay } from "./github/ended";
 import { endedRows, ownRows, type PullActions, quietRows, reviewRows } from "./github/pulls";
-import { agentIcon, agentKnown, agentTag, byStart, byUrgency, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
+import { agentIcon, agentKnown, agentName, agentTag, byStart, byUrgency, rank, sessionKey, sessionTone, type Tone, topTone } from "./notch";
 import { greet, livelyMascot, onGaze, poke, react, setBusy, setLively, setReading, stir } from "./mascot/lively";
 import { litColors, litNow, readingNow, refreshSigns, setWorkHooks, setWorkingLook, signsKey, workingLook, workNodes } from "./working";
 import { helperRows } from "./helpers/helpers";
@@ -1496,13 +1496,14 @@ function render(): void {
 
 /**
  * What turns forever (a spinner, the dots) keeps the page's beat: drawn anew,
- * it goes on from where it was instead of from its start (#316). Not what
- * keeps a beat of its own with a delay, as Music does, nor what is paused.
+ * it goes on from where it was instead of from its start (#316). A delay
+ * keeps its place in the beat (the dots one after another); a negative one
+ * is a beat of its own already (Music's `--beat`), and what is paused stays.
  */
 function onBeat(): void {
   for (const motion of root.getAnimations({ subtree: true })) {
     const timing = motion.effect?.getTiming();
-    if (timing?.iterations === Infinity && !timing.delay && motion.playState === "running" && motion.startTime !== 0) motion.startTime = 0;
+    if (timing?.iterations === Infinity && (timing.delay ?? 0) >= 0 && motion.playState === "running" && motion.startTime !== 0) motion.startTime = 0;
   }
 }
 
@@ -2035,10 +2036,14 @@ function stepsInPlace(): boolean {
     const age = row?.querySelector<HTMLElement>(".rev-age");
     const doing = row?.querySelector<HTMLElement>(".agent-doing");
     const trail = row?.querySelector<HTMLElement>(".agent-trail") ?? null;
+    const tag = row?.querySelector<HTMLElement>(".tag");
     const words = agentWords(session);
-    if (!age || !doing || (trail === null) !== (words.trail === "")) return false;
+    if (!age || !doing || !tag || (trail === null) !== (words.trail === "")) return false;
     changes.push([age, waited(new Date(session.last_event_ms).toISOString())], [doing, words.doing]);
     if (trail) changes.push([trail, words.trail]);
+    const label = `${agentName(session.key.agent)} · ${sessionLabel(session)}`;
+    tag.title = label;
+    tag.setAttribute("aria-label", label);
   }
   for (const [node, text] of changes) if (node.textContent !== text) node.textContent = text;
   return true;
@@ -2305,7 +2310,8 @@ function agentItems(count: number): HTMLElement[] {
     ...byUrgency(snapshot.sessions, toneOf).map((session) => {
       const tone = toneOf(session);
       const ago = waited(new Date(session.last_event_ms).toISOString());
-      const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(session));
+      // Its words change in place (#316): the click takes the session as it is then.
+      const row = agentRow(session, agentTag(session, tone, sessionLabel(session)), tone, ago, () => acknowledgeSession(snapshot.sessions.find((s) => sessionKey(s) === sessionKey(session)) ?? session));
       row.dataset.session = sessionKey(session);
       if (session.key.session_id === just) row.classList.add("agent-just");
       const lights = isLit(sessionKey(session)) ? " lit" : "";

@@ -289,8 +289,10 @@ impl Deck {
             _ => Vec::new(),
         };
         let said = self.ask(Some(ask));
-        if let (Ask::Skip { to, .. }, Said::Answer(answer)) = (ask, &said) {
-            if answer.playing.track.as_ref().is_some_and(|on| on.id == *to) {
+        if let (Ask::Skip { to, by, .. }, Said::Answer(answer)) = (ask, &said) {
+            // Counted on another order than the one shown: which it went over is not known.
+            let same = over.len() + 1 == usize::from(*by);
+            if same && answer.playing.track.as_ref().is_some_and(|on| on.id == *to) {
                 self.player.skipped_over(to, over);
             }
         }

@@ -38,7 +38,8 @@ const PAUSED_MS = 10 * 60 * 1000;
 export function setMusic(now: MusicView, seen = false): void {
   const other = now.now.track?.id !== view.now.track?.id;
   told = now;
-  if (wanted && (now.now.playing === wanted.playing || Date.now() > wanted.until)) wanted = null;
+  // Closed, refused or another song meanwhile: what it tells stands.
+  if (wanted && (now.now.playing === wanted.playing || Date.now() > wanted.until || !now.running || now.access !== "allowed" || other)) wanted = null;
   view = shown();
   if (!seen || !other || !now.now.track) return;
   window.clearTimeout(asking);
