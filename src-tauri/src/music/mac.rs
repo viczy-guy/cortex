@@ -17,8 +17,8 @@ use tauri_nspanel::objc2_app_kit::{
     NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceDidUnhideApplicationNotification,
 };
 use tauri_nspanel::objc2_foundation::{
-    NSDistributedNotificationCenter, NSNotification, NSNotificationSuspensionBehavior, NSNumber,
-    NSString,
+    NSArray, NSDistributedNotificationCenter, NSNotification, NSNotificationSuspensionBehavior,
+    NSNumber, NSString,
 };
 
 use super::Msg;
@@ -108,13 +108,53 @@ pub fn hold(long: Duration) {
         let it = open_one().filter(|it| it.isHidden() || !it.isActive())?;
         let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         Some(Before {
-            hidden: it.isHidden(),
+            // Open with no window in sight (closed, or on another desktop), it comes with one: it goes away again (#316).
+            hidden: it.isHidden() || !shows_a_window(it.processIdentifier()),
             front: front.processIdentifier(),
             until: Instant::now() + long,
             came: false,
         })
     });
     *before() = now;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *mut NSArray;
+}
+
+/// Whether one of its windows is on the screen now, a window and not one of
+/// its bars.
+fn shows_a_window(pid: i32) -> bool {
+    // kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements.
+    const ON_SCREEN: u32 = 1 | 16;
+    // SAFETY: a "Copy" function: the array is ours, and a CFArray of
+    // CFDictionary is an NSArray of NSDictionary.
+    let Some(all) = (unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(ON_SCREEN, 0)) })
+    else {
+        return false;
+    };
+    let number = |window: &AnyObject, key: &str| -> f64 {
+        let key = NSString::from_str(key);
+        // SAFETY: each entry is an NSDictionary; what it holds is checked to be a number.
+        let value: *mut AnyObject = unsafe { msg_send![window, objectForKey: &*key] };
+        // SAFETY: from the dictionary, alive as long as it is.
+        unsafe { value.as_ref() }
+            .and_then(|value| value.downcast_ref::<NSNumber>())
+            .map_or(0.0, NSNumber::doubleValue)
+    };
+    let bounds = |window: &AnyObject| -> f64 {
+        let key = NSString::from_str("kCGWindowBounds");
+        // SAFETY: as above; the bounds are an NSDictionary too.
+        let value: *mut AnyObject = unsafe { msg_send![window, objectForKey: &*key] };
+        unsafe { value.as_ref() }.map_or(0.0, |value| number(value, "Height"))
+    };
+    (0..all.count()).any(|at| {
+        let window = all.objectAtIndex(at);
+        number(&window, "kCGWindowOwnerPID") as i32 == pid
+            && number(&window, "kCGWindowLayer") == 0.0
+            && bounds(&window) > 100.0
+    })
 }
 
 /// What is held goes on for `long` from now; with none, it is let go.

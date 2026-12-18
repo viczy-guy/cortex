@@ -46,7 +46,8 @@ follows [Semantic Versioning](https://semver.org).
   app of your own on Spotify's site; Ferlo can only read what plays, what
   comes next and your lists, and the key stays in the Mac's Keychain (#315).
   Play and pause change on the click, and the songs a click skips over stay
-  in the list, fainter, instead of leaving it (#316).
+  in the list, fainter, instead of leaving it. A song picked in Ferlo no
+  longer leaves Spotify's window open when it had none in sight (#316).
 - **Smooth:** on the Mac the island moves at the screen's own rate (up to 240
   frames a second, not 60). An agent's step no longer redraws the whole
   island: elsewhere nothing moves, and in Agents only its row's words change.
