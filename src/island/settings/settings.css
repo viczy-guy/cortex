@@ -1,0 +1,69 @@
+/* ---- Settings inside the island (#311): its list; the pages are src/settings's ---- */
+
+.main--settings { --hue: var(--steel-300); }
+.main--settings [hidden] { display: none; }
+.set-above { display: flex; flex-direction: column; gap: 10px; }
+.set-list { display: flex; flex-direction: column; gap: 10px; }
+.set-window { flex: none; }
+.set-failed { margin: 0; color: var(--tone-red); font-size: var(--text-sm); }
+.set-failed:empty { display: none; }
+
+/* Each card's own color, on its icon. */
+.main--settings [data-card="personal"] { --hue: var(--pink-400); }
+.main--settings [data-card="general"] { --hue: var(--steel-300); }
+.main--settings [data-card="tasks"] { --hue: var(--emerald-400); }
+.main--settings [data-card="agents"] { --hue: var(--orange-300); }
+.main--settings [data-card="reviewer"] { --hue: var(--teal-300); }
+.main--settings [data-card="github"] { --hue: var(--tone-blue); }
+.main--settings [data-card="cleanup"] { --hue: var(--pink-400); }
+.main--settings [data-card="music"] { --hue: var(--music); }
+.main--settings [data-card="suggestion"] { --hue: var(--amber-400); }
+
+/* How things are. */
+.set-status { display: flex; flex-wrap: wrap; gap: 4px 14px; min-height: 18px; }
+.btn.set-state { padding: 0; border: 0; background: none; color: var(--text-dim); font: 500 var(--text-sm) / 18px var(--font); }
+.set-state::before { content: "●"; margin-right: 5px; color: var(--text-faint); }
+.set-state--ok::before { color: var(--tone-green); }
+.btn.set-state--warn, .set-state--warn::before { color: var(--tone-amber); }
+.btn.set-state:hover { color: var(--text); filter: none; }
+
+.set-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 7px; }
+.btn:is(.set-card, .set-hit) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
+  font: 13px var(--font);
+  text-align: left;
+}
+.btn:is(.set-card, .set-hit):hover { background: var(--fill-hover); filter: none; }
+.btn:is(.set-card, .set-hit, .set-state):focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.set-words { display: flex; flex-direction: column; min-width: 0; }
+.set-words > b { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+:is(.set-words, .set-hit) > small { overflow: hidden; color: var(--text-dim); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.set-tag { padding: 1px 7px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--experimental) 16%, transparent); color: var(--experimental); font-size: 10px; font-weight: 700; }
+
+.set-found { display: flex; flex-direction: column; gap: 6px; }
+.set-found:empty { display: none; }
+.set-hit > b { flex: none; max-width: 60%; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.set-hit > small { flex: 1; min-width: 0; }
+.set-go { color: var(--text-faint); }
+.set-none { margin: 4px 2px; color: var(--text-dim); font-size: var(--text-sm); }
+.set-none > b { color: var(--text); font-weight: 600; }
+
+/* A page, in the island's room. */
+.set-page { display: flex; flex-direction: column; gap: 8px; font-size: var(--text-md); }
+.set-page > .btn.set-back { align-self: flex-start; padding: 0; color: var(--brand); font-weight: 600; }
+.set-page > .page { gap: 18px; max-width: none; margin: 0; padding: 0 2px 20px 0; }
+.set-page .part { gap: 18px; }
+.set-page .page-title h1 { font-size: 21px; font-weight: 750; }
+.set-page .part--under > .page-title h1 { font-size: 17px; }
+/* Where a search led (settings.ts's FOUND_MS). */
+.set-page .found { animation: found 1.8s ease both; }
+@keyframes found { 0%, 45% { box-shadow: 0 0 0 2px var(--brand); } 100% { box-shadow: 0 0 0 2px transparent; } }

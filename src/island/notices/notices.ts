@@ -5,12 +5,13 @@
  * their sessions. View helpers only.
  */
 
-import { button, el } from "../../shared/dom";
+import { el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import type { GithubNotice, Plan, PullRequest, SessionView } from "../../shared/ipc";
+import type { Crash, GithubNotice, Plan, PullRequest, SessionView } from "../../shared/ipc";
 import { agentIcon, agentName, atlantisIcon, prIcon, sessionKey, type Tone } from "../notch";
 import { planSay } from "../atlantis/plans";
 import { face } from "../github/faces";
+import { riskLine } from "../github/analysis";
 import { listed, words } from "../github/reviews";
 
 export interface ViewNotice {
@@ -32,6 +33,9 @@ export interface ViewNotice {
   github?: GithubNotice;
   /** A reply's box kept once its notice moved on (#261): the account the reply goes as. */
   replier?: string;
+  /** A conversation asked from the island: its folder and its id, as the day keeps them (#305). */
+  where?: string;
+  conversation?: string;
   /** The same notice made again, in the language shown now (#154). */
   again: () => ViewNotice;
 }
@@ -144,18 +148,29 @@ const ACTS: Record<GithubNotice["kind"], "say.review" | "box.open" | "box.see" |
   merged_unapplied: "box.open",
 };
 
-const act = (notice: ViewNotice): string => t(notice.github ? ACTS[notice.github.kind] : notice.tone === "red" ? "box.seeError" : "box.see");
+/** Ferlo stopped by itself (#305): said until you mark it done or tell it. */
+export const CRASH = "crash";
+export function crashNotice(crash: Crash): ViewNotice {
+  const when = new Date(crash.at_ms).toLocaleString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return { key: CRASH, tone: "amber", say: t("crash.say"), detail: t("crash.detail", when), again: () => crashNotice(crash) };
+}
+
+/** Told by Atlantis: its place is its pull request's card there. */
+export const isAtlantis = (notice: ViewNotice): boolean => notice.github !== undefined && ATLANTIS.has(notice.github.kind);
+
+/** What a click on it leads to, in a word: "Review", "See the error". */
+export const act = (notice: ViewNotice): string => t(notice.github ? ACTS[notice.github.kind] : notice.tone === "red" ? "box.seeError" : "box.see");
 
 /** Who: the agents' icons, GitHub's or Atlantis's, each once. */
 function signs(notices: ViewNotice[]): HTMLElement {
   const node = el("span", "say-sign");
   const shown = new Set<string>();
   for (const notice of notices) {
-    const atlantis = notice.github !== undefined && ATLANTIS.has(notice.github.kind);
-    const who = notice.agent ?? (atlantis ? "atlantis" : "github");
+    const atlantis = isAtlantis(notice);
+    const who = notice.agent ?? (atlantis ? "atlantis" : notice.github ? "github" : "ferlo");
     if (shown.has(who) || shown.size === 3) continue;
     shown.add(who);
-    node.append(notice.agent ? agentIcon(notice.agent) : atlantis ? atlantisIcon() : prIcon());
+    node.append(notice.agent ? agentIcon(notice.agent) : atlantis ? atlantisIcon() : notice.github ? prIcon() : el("span", "error-mark", "!"));
   }
   return node;
 }
@@ -200,6 +215,11 @@ export function sayLine(phrase: Phrase, pull: PullLookup): HTMLElement[] {
     const where = kind === "done" ? words([...new Set(phrase.notices.map((n) => n.detail).filter(Boolean))]) : listed(phrase.notices.map((n) => n.github?.number ?? 0));
     return [signs(phrase.notices), text(el("b", undefined, t(GROUPS[kind] ?? "group.done", phrase.notices.length)), where), go];
   }
+  return [...noticeLine(first, pull), go];
+}
+
+/** One notice's line: who · what happened · where; `whole`, with its pull request's title, where there is room. */
+export function noticeLine(first: ViewNotice, pull: PullLookup, whole = false): HTMLElement[] {
   // A review says who asks, an approval who gave it, a failure which pull
   // request: GitHub's own facts.
   const github = first.github;
@@ -209,7 +229,11 @@ export function sayLine(phrase: Phrase, pull: PullLookup): HTMLElement[] {
   // A team's request names nobody who asks: the notice's own place names who opened it, whose photo leads.
   const where = found && (github?.kind !== "review" || asks) ? pullWhere(found) : first.detail;
   const who = facedBy(first, pull);
-  return [who ? photo(who) : signs([first]), text(say, where), go];
+  // The risk and why, once Claude read it (#305), says more than its title.
+  const risk = github?.kind === "review" ? riskLine(github.url) : "";
+  // The approval's own words already hold the title.
+  const title = risk ? risk : whole && github && (github.kind !== "approved" || github.by) ? github.title : "";
+  return [who ? photo(who) : signs([first]), text(say, title ? `${where} · ${title}` : where)];
 }
 
 /** The kinds whose notice names a person (#90), who Rust says; Atlantis and the agents keep their signs. */
@@ -248,16 +272,6 @@ const AWAY_COUNTS: [ViewNotice["tone"], "away.red" | "away.amber" | "away.blue" 
   ["atlantis", "away.atlantis"],
   ["green", "away.green"],
 ];
-
-/**
- * The pink summary (#157): what came while nobody was looking, one count per
- * color, the most urgent first, and the two ways out.
- */
-export function awayLine(notices: ViewNotice[], seeAll: () => void, dismiss: () => void): HTMLElement[] {
-  const actions = el("span", "away-buttons");
-  actions.append(button("btn-pink", t("away.seeAll"), seeAll), button("btn-neutral", t("away.dismiss"), dismiss));
-  return [text(el("b", undefined, t("away.title")), ""), toneCounts(notices), actions];
-}
 
 /** One count per color, the most urgent first: "● 2 ● 1". */
 function toneCounts(notices: ViewNotice[]): HTMLElement {

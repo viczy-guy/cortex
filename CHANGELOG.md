@@ -6,6 +6,134 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- **The new island.** Closed, it says only what waits for you, one thing at
+  a time, with one number. The pointer over it peeks at the first two; a
+  click opens it, wider, with a sidebar: Home, Agents, PRs, Atlantis, the
+  Terminal and Settings. The line beside the sidebar makes it wider, or only icons
+  (#305).
+- **Home:** what waits for you, each line one click from its exact place,
+  and × to mark it done, with Undo; then what happened today and yesterday,
+  kept on this computer only: a title, a time and where it leads. With the
+  keyboard, J and K walk the lines and E marks one done (#305).
+- **Tasks and reminders:** write one your way ("meeting with Ana tomorrow at
+  2pm, important", "every Monday at 10am review the board") and Ferlo reads
+  the day, the hour, the urgency and the repeat, with no AI. See them as a
+  list or as an agenda; a click opens one, with a description, steps and what
+  it is tied to: a pull request, a plan, a conversation. At its time the
+  island grows into a reminder, with Open, Put off and Done: a normal one
+  shows for a moment, an important one stays, an urgent one rings again until
+  you answer. They are in `Tarefas.md`, on this computer only (#307).
+- **JiraBot:** ask about your Jira cards and your Confluence pages in the
+  island, with your own account, through the Atlassian connector of your
+  Claude account. It reads freely. To comment, move, edit or create a card,
+  it first shows you exactly what would go, on one card with No, Edit and
+  Allow; until then nothing is changed. It deletes nothing. Copy any message,
+  and rewrite one of yours to ask again in its place. Its face is beside the
+  Terminal in Agents, too (#309). While it works, its face is on the closed
+  island, reading, with what it does now; when it is done it comes out with a
+  balloon of its own and a sound no other notice has (#313).
+- **Music:** the Spotify on your Mac, on the island. What plays is at the
+  sidebar's foot, with pause and next; Music has the cover, the place in the
+  song, the volume, shuffle, what played lately, and repeat: off, the list, or
+  only this song. Three bars move on the closed island while it plays. Pressing
+  play opens Spotify with no window, and it can close by itself after ten
+  minutes paused, to give its memory back. The Mac asks you once (#314).
+  Signed in to Spotify once, in Settings, there is what comes next too: a list
+  that rolls, with each song's cover, from what played to the end of the
+  playlist, and a click goes to any of them. It asks for Premium and a free
+  app of your own on Spotify's site; Ferlo can only read what plays, what
+  comes next and your lists, and the key stays in the Mac's Keychain (#315).
+  Play and pause change on the click, and the songs a click skips over stay
+  in the list, fainter, instead of leaving it. A song picked in Ferlo no
+  longer leaves Spotify's window open when it had none in sight (#316).
+- **Smooth:** on the Mac the island moves at the screen's own rate (up to 240
+  frames a second, not 60). An agent's step no longer redraws the whole
+  island: elsewhere nothing moves, and in Agents only its row's words change.
+  Agents keep their places (whoever waits for you on top, then the newest
+  conversation), and spinners go on turning instead of starting over (#316).
+- **Cleanup:** what takes your disk and your memory, in the sidebar. Build
+  folders, `node_modules` of idle projects and caches go to the Trash once
+  you confirm the list; what cannot be undone (Docker's unused images,
+  emptying the Trash) is never marked for you and is asked twice. What an
+  agent left running can be stopped, and any open app quit, never by force.
+  Nothing goes by itself (#310). Disk and Memory are two buttons, each with
+  its own below, and Ferlo can warn you: memory at its limit, disk almost
+  full, something an agent left running. Each has its switch (#312).
+- **Settings inside the island:** every setting in its own section, with how
+  things are on top and a search that leads to the very setting. They are the
+  same pages as before, now by subject: Personalization, General, Tasks and
+  agenda, Agents, Reviewer, GitHub, Cleanup, Music and Suggestions; "Open in a
+  window" is still there. What leaves you less protected (disconnecting
+  Claude Code, quitting) is asked by the system itself, in its own window.
+  Cleanup's has two new lists: the folders where it looks for projects, and
+  the ones it never enters (#311).
+- **The analysis of a pull request:** when someone asks for your review,
+  Claude Code can read it first and say the risk, why, and what to look at,
+  with file and line. Off until you turn it on (PRs offers it once, or
+  Settings → Reviewer): it uses your Claude Code account, once per commit. It
+  has no tools, warns in red about a text trying to influence it, and never
+  says whether to approve: that stays your click (#266, #305).
+- **PRs open in place:** a click on a pull request's row shows its checks,
+  what was said on it, Reply…, Approve… and Request changes…, without
+  leaving the island (#305).
+- **A pull request at a glance:** who asks by their photo, its robots beside
+  the title, its state in color, and a purple ✓ with the hour on the ones
+  that merged. Today's stay in the list; the ones before, behind a click (#305).
+- **Who notifies you:** for each person and robot, choose Notify, List only
+  or Hide, in PRs → Who notifies you (with a search) or in "⋯" on their pull
+  request. New people notify; new robots, such as the ones that update
+  dependencies, only stand in the list. A mention always reaches you (#308).
+- **The robots on a pull request:** the checks, Cursor, a code analysis and
+  Atlantis, each with its own image in a ring that says how it is: running,
+  failed, a comment still open, done. Open the pull request to see what each
+  one says, with Cursor's comment and the line of code it is about, without
+  going to GitHub (#308).
+
+- **When Ferlo stops by itself**, it keeps when, which version and where in
+  its code, only on this computer and without the error's words. At the next
+  launch Home says so, and a click writes it in a suggestion for you to read
+  and send (#305).
+
+### Changed
+
+- The island's cards are nearly black with a thin line around them, and the
+  Atlantis timeline is larger, in Atlantis's light blue while it runs (#305).
+- Atlantis on a pull request is one of its robots now, instead of a line of
+  text: a click says what the plan creates, changes and destroys, with Run
+  plan and Apply…, which still asks first (#308).
+- The island's Terminal has its own place in the sidebar, as tall as the
+  island, with a green dot while it runs (#305).
+- Lighter: the Terminal's code is read only when you open it, the open island
+  is drawn again only when what it shows changed, and the mascot's eyes rest
+  while nobody is there (#305).
+- On a permission, **Always** moved into "⋯ Always…", which says exactly what
+  it would allow before you allow it; Allow is now "Allow once" (#305).
+- Opening a review request, a failure or changes asked on GitHub no longer
+  clears it: it waits until it is over, or until you mark it done. What you
+  marked done stays done after a restart (#305).
+- Settings → Island no longer orders the tabs: the sidebar has one order
+  (#305).
+
+### Fixed
+
+- An agent that waits for you is no longer forgotten after 30 minutes, and one
+  that finished no longer tells it twice: the reminder Claude Code sends a
+  minute later, like a sign-in done or a usage limit lifted, is not "waiting
+  for you" (#305).
+- A click on the island (Allow, a pull request) is no longer lost when an
+  agent takes a step while you press (#305).
+- On macOS, an island left blank after the computer slept comes back by itself
+  (#305).
+- A command that prints without end in the island's Terminal no longer fills
+  the memory: it waits for the screen, as in any terminal (#305).
+- Looking for Claude Code and Codex gives up after 5 seconds when your shell
+  hangs at login, and tries again later instead of saying "not found" until a
+  restart (#305).
+- The same agent finishing again within 10 minutes rings as usual, not with
+  the quiet "tic" (#305).
+
 ## [0.12.1] - 2026-12-14
 
 ### Fixed

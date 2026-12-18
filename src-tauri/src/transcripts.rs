@@ -268,7 +268,7 @@ fn reveals(folder: &Path) -> bool {
 }
 
 /// Finder shows it selected in the folder it is in (`open -R`).
-fn reveal(folder: &str) -> Result<(), String> {
+pub(crate) fn reveal(folder: &str) -> Result<(), String> {
     let mut child = std::process::Command::new("open")
         .args(["-R", folder])
         .stdin(Stdio::null())

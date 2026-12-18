@@ -1,8 +1,8 @@
 /**
- * Settings → Notices & sounds: the sounds on or off; how they sound, the
- * family and the volume (#259); what each color means (#78, #131), each with
- * its sound to try; when they play, for what and the quiet hours (#259); and
- * notices alike joining until you look (#258).
+ * Settings → Personalization → Notices & sounds: the sounds on or off; how
+ * they sound, the family and the volume (#259); what each color means (#78,
+ * #131), each with its sound to try; when they play, for what and the quiet
+ * hours (#259); and notices alike joining until you look (#258).
  */
 
 import { button, el } from "../../shared/dom";
@@ -17,7 +17,7 @@ const TONES = ["green", "atlantis", "blue", "amber", "red", "pink"] as const;
 
 let draw: () => void = () => undefined;
 
-export function noticesPage(page: HTMLElement): void {
+export function noticesPart(page: HTMLElement): void {
   const soundsError = errorLine();
   const sounds = switchRow(t("block.sounds"), t("notices.soundsNote"), (on) => void apply(() => api.islandSetSound(on), soundsError, draw));
 
@@ -45,9 +45,10 @@ export function noticesPage(page: HTMLElement): void {
   const how = section(t("notices.how"));
   how.append(group(stackRow(el("div", "row-title", t("notices.family")), families.el, el("p", "choice-about", t("notices.familyAbout"))), row(t("notices.volume"), t("notices.volumeNote"), volume, volumeValue).root, howError));
 
-  const tones = TONES.map((tone) => {
+  // The bots' own sound (#313) after the colors'.
+  const tones = ([...TONES, "bot"] as const).map((tone) => {
     const name = t(`tone.${tone}`);
-    const swatch = el("span", `row-icon tone-${tone}`);
+    const swatch = el("span", `row-icon tone-${tone === "bot" ? "blue" : tone}`);
     swatch.append(el("i"));
     const play = button("btn-ghost", t("colors.play"), () => playSound(tone, true));
     play.prepend(icon("M5 3.5v9l7-4.5z", "icon icon-play"));

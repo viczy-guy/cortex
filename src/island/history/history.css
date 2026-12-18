@@ -33,8 +33,8 @@
 
 /* A conversation's history: its head, its messages (they scroll on their
    own, the newest at the end), then what goes on with it. */
-/* The panel holds still: the messages give way so the head and what goes on stay in sight. */
-.tab-list:has(> .hist-log) { min-height: 0; }
+/* The section holds still: the messages give way so the head and what goes on stay in sight. */
+.main > .hist-log { flex: 1 1 auto; }
 .hist-head, .hist-foot { flex: none; }
 .hist-head { display: flex; flex-direction: column; gap: 4px; }
 /* Quiet, as links: "‹ All", "Show the earlier ones", "Now". */
@@ -75,7 +75,7 @@
 @keyframes hist-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .hist-spin { animation: none; } }
 .hist-foot { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-faint); }
-.hist-command { padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface-inset-soft); box-shadow: inset 0 0 0 1px var(--line-faint); color: var(--text-dim); font: var(--text-xs) / 1.5 var(--font-mono); overflow-wrap: anywhere; user-select: text; }
+.hist-command { padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface-inset-soft); box-shadow: inset 0 0 0 1px var(--line-faint); color: var(--text-dim); font: var(--text-xs) / 1.5 var(--font-mono); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .hist-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hist-gap { flex: 1; }
 /* One the island started goes on here (#263): the box's field and choices, in its agent's color. */
@@ -101,9 +101,9 @@
 .conv-hint { color: var(--text-faint); font-size: var(--text-xs); }
 .conv-delete:not(:disabled) { color: var(--tone-red); }
 .convs-foot { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 2px 2px; background: var(--notch); }
-.convs-foot > .conv-menu { margin: 0; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-card); }
+.convs-foot > .conv-menu { margin: 0; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-raised); }
 .convs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .convs-leaving, .convs-note { color: var(--text-dim); font-size: var(--text-xs); }
 .convs-left { color: var(--text-faint); }
 /* What takes the keys is brought into view above the foot, not under it. */
-.panel:has(.convs-foot) { scroll-padding-bottom: 56px; }
+.main:has(.convs-foot) { scroll-padding-bottom: 56px; }

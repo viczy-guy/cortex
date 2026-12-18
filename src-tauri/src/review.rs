@@ -156,6 +156,7 @@ pub(crate) fn asked() -> PullRequest {
         updated_at: String::new(),
         plan: None,
         head: String::new(),
+        head_oid: String::new(),
         requested_at: None,
         requested_by: Some("ana".into()),
         node_id: "PR_kwDOA1b2c35Rja3q".into(),
@@ -169,7 +170,7 @@ pub(crate) fn asked() -> PullRequest {
         merged_at: None,
         merged_by: None,
         base: None,
-        you_approved: false,
+        ..PullRequest::default()
     }
 }
 

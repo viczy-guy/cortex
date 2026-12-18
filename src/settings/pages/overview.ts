@@ -2,17 +2,18 @@
  * Settings → Overview (#151, #244): how Ferlo is now and what is left for it
  * to be complete. The steps (Claude Code, the mascot, the updates question,
  * GitHub) with the mascot beside a progress bar; then a tile per subject,
- * each opening its page. What a new install's first steps on the island
+ * each opening its page. Only in the window (#311): the island's own list
+ * says how things are on a line. What a new install's first steps on the island
  * leave stays here (#264).
  */
 
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import { api } from "../../shared/ipc";
+import { api, type SettingsPage } from "../../shared/ipc";
 import { mascotName } from "../../shared/mascots";
 import { badge, errorLine, group, pageTitle, row, section, setBadge, setText, type Tone } from "../../shared/ui/kit";
 import { momentMascot, setHappy } from "../../shared/mascot-moments";
-import { apply, go, type PageId, S } from "../state";
+import { apply, go, S } from "../state";
 import { previewHooks } from "./agents";
 import { updatesBadge, updatesLabel } from "./general";
 import { githubLabel, turnOnGithub } from "./github";
@@ -36,7 +37,7 @@ export function stepsLeft(): number {
   return (S.hooks?.installed ? 0 : 1) + (updatesLeft() ? 1 : 0) + (S.github?.state === "ok" ? 0 : 1);
 }
 
-export function overviewPage(page: HTMLElement): void {
+export function overviewPart(page: HTMLElement): void {
   const hero = el("div", "hero");
   const figure = momentMascot("hero");
   const words = el("div", "hero-text");
@@ -92,7 +93,7 @@ export function overviewPage(page: HTMLElement): void {
 
   // A tile per subject.
   const tiles = el("div", "tiles");
-  const tile = (id: PageId, name: string): { value: HTMLElement; state: HTMLElement } => {
+  const tile = (id: SettingsPage, name: string): { value: HTMLElement; state: HTMLElement } => {
     const node = el("button", "tile-card");
     node.type = "button";
     const value = el("strong", undefined, "…");

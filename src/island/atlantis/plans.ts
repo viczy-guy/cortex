@@ -16,8 +16,6 @@ const CHIPS: PlanOp[] = ["add", "change", "replace", "destroy"];
 /** An apply's three numbers, as Terraform says them (#248). */
 const DONE = { add: "plan.done.add", change: "plan.done.change", destroy: "plan.done.destroy" } as const;
 type Done = Record<keyof typeof DONE, number>;
-/** And a plan's, before it applies (#255). */
-const TO = { add: "plan.to.add", change: "plan.to.change", destroy: "plan.to.destroy" } as const;
 
 /**
  * The commonest AWS types by a name people say (Portuguese keeps the words
@@ -146,7 +144,7 @@ export function sentence(plan: Plan): string {
 }
 
 /** The alerts the core found, in words; the first two are the serious ones. */
-export function alerts(plan: Plan): { hot: boolean; text: string; partial?: true }[] {
+export function alerts(plan: Plan): { hot: boolean; text: string; partial?: true; calm?: true }[] {
   return plan.alerts.map((alert) => {
     switch (alert) {
       case "data":
@@ -158,7 +156,7 @@ export function alerts(plan: Plan): { hot: boolean; text: string; partial?: true
       case "partial":
         return { hot: false, text: t("alert.partial"), partial: true };
       case "no_detail":
-        return { hot: false, text: t("alert.noDetail") };
+        return { hot: false, text: t("alert.noDetail"), calm: true };
     }
   });
 }
@@ -184,14 +182,6 @@ function applied(plan: Plan): Done {
 /** A plan's three numbers as Terraform prints them: a replacement adds one and destroys one. */
 export const printed = (plan: Plan): Done => ({ add: plan.add + plan.replace, change: plan.change, destroy: plan.destroy + plan.replace });
 
-/** A plan's three numbers in its notice's box (#255): "+2 to add ~1 to change −0 to destroy", a zero dimmed. */
-export function planCounts(plan: Plan): HTMLElement {
-  const counts = printed(plan);
-  const chips = el("span", "plan-chips");
-  for (const op of keys(TO)) chips.append(el("span", `plan-chip plan-chip--${op}${counts[op] > 0 ? " on" : ""}`, `${SIGNS[op]}${t(TO[op], counts[op])}`));
-  return chips;
-}
-
 /** One tag per account a plan touches; production in red. */
 export function envTags(plan: Plan): HTMLElement {
   const envs = el("span", "atl-envs");
@@ -207,14 +197,33 @@ export function appliedLine(plan: Plan): HTMLElement {
   return line;
 }
 
+/** One alert, in its weight: red, amber, or plain words when nothing is wrong. */
+export const alertLine = ({ hot, calm, text }: ReturnType<typeof alerts>[number]): HTMLElement => el("div", `plan-alert${hot ? " plan-alert--hot" : calm ? " plan-alert--calm" : ""}`, text);
+
 /** A plan's summary (#161), inside its Atlantis card (#173): the sentence, the alerts and the Resumo of the pull request at `url`. */
 export function planSummary(plan: Plan, url: string, only?: (project: string) => HTMLElement | null): HTMLElement[] {
   const parts: HTMLElement[] = [el("div", "plan-sum", sentence(plan))];
   const list = resumo(plan, url, only);
   // A partial list says so at its end.
-  for (const alert of alerts(plan).filter((a) => !(list && a.partial))) parts.push(el("div", `plan-alert${alert.hot ? " plan-alert--hot" : ""}`, alert.text));
+  for (const alert of alerts(plan).filter((a) => !(list && a.partial))) parts.push(alertLine(alert));
   if (list) parts.push(list);
   return parts;
+}
+
+/** What a plan does at a glance (#308): "+8 · 2 SQS queues · 2 alarms", a line for each of its actions; what goes, in red. */
+export function planRows(plan: Plan): HTMLElement[] {
+  const ops = CHIPS.filter((op) => plan[op] > 0);
+  if (ops.length === 0) return [el("p", "belt-note", t("plan.noChanges"))];
+  const rows = el("div", "plan-rows");
+  for (const op of ops) {
+    const kinds = new Map<string, number>();
+    for (const group of plan.groups.filter((g) => g.op === op)) kinds.set(group.kind, (kinds.get(group.kind) ?? 0) + group.count);
+    const named = [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([kind, n]) => `${n} ${kindName(kind, n)}`);
+    const rest = kinds.size - named.length;
+    const what = named.length > 0 && !plan.partial ? `${named.join(" · ")}${rest > 0 ? ` ${t("plan.more", rest)}` : ""}` : t("plan.resources", plan[op]);
+    rows.append(el("b", `plan-op--${op}`, `${SIGNS[op]}${plan[op]}`), el("span", undefined, what));
+  }
+  return [rows];
 }
 
 /** The actions of the Resumo, in the order a plan is read: what goes, in red, last. */
@@ -256,11 +265,4 @@ export function resumo(plan: Plan, url: string, only?: (project: string) => HTML
   if (plan.projects > 1 && plan.unchanged > 0) list.append(el("li", "plan-project", t("plan.unchanged", plan.unchanged)));
   if (plan.partial) list.append(el("li", "plan-project", t("alert.partial")));
   return list;
-}
-
-/** What an applied run did, in words: "2 created, 1 changed"; the zeros left out. */
-export function doneWords(plan: Plan): string {
-  const done = applied(plan);
-  const said = keys(DONE).filter((op) => done[op] > 0).map((op) => t(DONE[op], done[op]));
-  return said.length > 0 ? said.join(", ") : t("plan.nothingDone");
 }

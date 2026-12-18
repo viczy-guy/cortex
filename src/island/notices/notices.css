@@ -1,11 +1,11 @@
-/* ---- Notices (#131): a phrase for a few seconds, a list on hover ------- */
+/* ---- Notices (#131): a phrase for a few seconds ------------------------- */
 
 .notch--say {
   justify-content: flex-start;
   padding: 0 14px 0 10px;
 }
 /* A phrase widens the island (#258): a group's numbers are read, not cut. */
-.island:has(> .notch--say, .say-row) { max-width: 540px; }
+.island:has(.notch--say, .say-row) { max-width: 540px; }
 
 .say-text {
   display: flex;
@@ -57,6 +57,8 @@
   flex: none;
 }
 .say-sign > .pr-icon { width: 14px; height: 14px; color: var(--text-dim); }
+.say-sign > .side-icon { width: 18px; height: 18px; border-radius: 6px; }
+.say-sign > .side-icon > svg { width: 12px; height: 12px; }
 .say-sign > .atl-icon { width: 14px; height: 14px; color: var(--tone-atlantis); }
 /* Who did it, 14 pt (#90): their photo, or their initial without one. */
 .say-face {
@@ -90,34 +92,6 @@
   .say-pulse { animation: none; }
 }
 
-/* The number in the mascot's corner (#258): the notices that came since you
-   looked, in the most urgent one's color; opening the island clears it. */
-.mascot-seat {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-}
-.say-count {
-  position: absolute;
-  top: -5px;
-  right: -8px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: var(--radius-full);
-  background: var(--count);
-  box-shadow: 0 0 0 1.5px var(--notch);
-  color: var(--mascot-ink);
-  font: 800 9px / 14px var(--font);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-.say-count.tone-green { --count: var(--tone-green); }
-.say-count.tone-atlantis { --count: var(--tone-atlantis); }
-.say-count.tone-blue { --count: var(--tone-blue); }
-.say-count.tone-amber { --count: var(--tone-amber); }
-.say-count.tone-red { --count: var(--tone-red); }
-
 /* Beside the camera the phrase gets a row of its own under it. */
 .say-row {
   display: flex;
@@ -128,7 +102,7 @@
   padding: 0 12px 9px;
 }
 
-/* While you were away (#157): one count per color and the two ways out. */
+/* "4 new notices": one count per color. */
 .away-counts {
   display: flex;
   align-items: center;
@@ -144,16 +118,6 @@
   font-weight: 600;
 }
 .away-count .notice-dot { width: 7px; height: 7px; }
-.away-buttons {
-  display: flex;
-  gap: 6px;
-  margin-left: auto;
-  padding-left: 6px;
-  flex: none;
-}
-.away-buttons .btn { padding: 2px 10px; font-size: var(--text-xs); }
-.btn-pink { background: var(--btn-pink-bg); color: var(--tone-pink); }
-
 .notice-dot {
   width: 8px;
   height: 8px;

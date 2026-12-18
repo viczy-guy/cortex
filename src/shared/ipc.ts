@@ -223,6 +223,13 @@ export interface HooksInstalled {
   backup_path: string | null;
 }
 
+/** When Ferlo stopped by itself, which version and where in its code (#305). */
+export interface Crash {
+  at_ms: number;
+  version: string;
+  place: string;
+}
+
 export const RULES_EVENT = "cortex://rules";
 export const HOOKS_EVENT = "cortex://hooks";
 
@@ -284,12 +291,12 @@ export interface IslandPrefs {
   box_layout: BoxLayout;
   /** The open island's size dragged by its grip (#221); `null` is as it comes. */
   size: [number, number] | null;
+  /** The open island's sidebar, in points. */
+  side: number;
   /** How the closed island shows an agent at work (#226). */
   working: WorkingLook;
   /** The mascot's size on the island (#254). */
   mascot_size: MascotSize;
-  /** The open island's tabs, in the order they are shown (#255). */
-  tabs: IslandTab[];
   /** Notices alike join until you look (#258). */
   join_notices: boolean;
   /** The notices' sounds (#259): the family, the volume (0 to 100), which notices ring and the quiet hours. */
@@ -297,6 +304,20 @@ export interface IslandPrefs {
   sound_volume: number;
   sound_for: SoundScope;
   quiet_hours: boolean;
+  /** Tasks (#307): minutes before a meeting, minutes between an urgent reminder's sounds, and whether it sounds in the quiet hours. */
+  task_lead: number;
+  task_again: number;
+  task_quiet: boolean;
+  /** Cleanup's warnings (#312), and under how many GB free the disk is told. */
+  warn_memory: boolean;
+  warn_disk: boolean;
+  warn_left: boolean;
+  warn_disk_under: number;
+  /** The music (#314): on the island, its bars on the closed one, Spotify opened with its window, and closed after ten minutes paused. */
+  music: boolean;
+  music_bars: boolean;
+  music_window: boolean;
+  music_closes: boolean;
 }
 /** As `cortex_core::prefs::SOUND_FAMILIES` (#259): glass, wood, or today's notes once. */
 export type SoundFamily = "glass" | "wood" | "once";
@@ -316,12 +337,11 @@ export const NOTICE_SWITCH: Partial<Record<GithubNotice["kind"], NoticeSwitch>> 
   merged: "merged",
   merged_unapplied: "merged",
 };
-/** The open island's tabs (#255), as `cortex_core::prefs::ISLAND_TABS`. */
+/** The open island's sections What's new can point at, as `cortex_core::prefs::ISLAND_TABS`; "notices" is Home. */
 export type IslandTab = "notices" | "agents" | "prs" | "atlantis";
-/** Settings' pages, in the sidebar's order: each one a place to open Settings at (`SETTINGS_PLACES`). */
-export const SETTINGS_PAGES = ["overview", "agents", "skills", "island", "look", "notices", "github", "general", "about"] as const;
+/** Settings' parts: each one a place to open Settings at (`SETTINGS_PLACES`). Its cards hold them (`CARDS`, src/settings/parts.ts). */
+export const SETTINGS_PAGES = ["overview", "notices", "island", "look", "general", "skills", "about", "tasks", "agents", "reviewer", "github", "cleanup", "music", "suggestion"] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
-/** Every tab, in the factory order, as `cortex_core::prefs::ISLAND_TABS`. */
 export const ISLAND_TABS: readonly IslandTab[] = ["notices", "agents", "prs", "atlantis"];
 /** What an agent has installed (#227), by name and what for: only shown. */
 export interface ExtensionItem {
@@ -481,7 +501,23 @@ export interface Reviewer {
   model: "same" | "fast";
   /** Up to 300 characters: changes what it comments on, never what it may do. */
   instruction: string;
+  /** It reads the pull requests that ask for your review (#305); `null`: not answered yet, so off. */
+  pulls: boolean | null;
+  pulls_model: "same" | "fast";
 }
+/** What Claude said of a pull request (#305): an opinion, and never whether to approve. */
+export interface Analysis {
+  risk: "low" | "medium" | "high";
+  why: string;
+  summary: string;
+  points: { file: string; line: number | null; text: string }[];
+  /** It has a text speaking to an AI: the risk is high. */
+  talks_to_ai: boolean;
+  /** How many of its files were read, of how many. */
+  read: number;
+  files: number;
+}
+export type AnalysisView = { url: string } & ({ state: "reading" } | { state: "done"; analysis: Analysis } | { state: "failed"; error: string });
 /** A model as the agent's own CLI lists it (#219): `id` "" is its default. */
 export interface ModelInfo {
   id: string;
@@ -538,9 +574,267 @@ export interface RequestsView {
   reviewer: Reviewer;
 }
 export const REQUESTS_EVENT = "cortex://requests";
+/** Where each analysis of a pull request is (#305). */
+export const ANALYSIS_EVENT = "analysis";
 export const REQUEST_REVIEW_EVENT = "cortex://request-review";
 export const REQUEST_DONE_EVENT = "cortex://request-done";
 export const REQUEST_UNANSWERED_EVENT = "cortex://request-unanswered";
+/** One thing that happened (#305): its title, its time and where it leads; never a conversation's words. */
+export interface DayEntry {
+  key: string;
+  at_ms: number;
+  /** When Ferlo knew of it: new is by this. */
+  came_ms: number;
+  area: "agents" | "prs" | "infra";
+  tone: "green" | "blue" | "atlantis" | "amber" | "red";
+  say: string;
+  place: string;
+  agent?: string;
+  session?: string;
+  url?: string;
+}
+/** What Home keeps on disk, for two days at most. */
+export interface Day {
+  entries: DayEntry[];
+  /** What came after it is new. */
+  seen_ms: number;
+  /** The notices marked done, by their keys. */
+  done: string[];
+}
+/** A task (#307), as `cortex_core::tasks` keeps it: its days "2026-12-16", its hours "14:05", its moments "2026-12-16T14:05", where you are. */
+export interface Task {
+  id: string;
+  title: string;
+  note: string;
+  steps: { text: string; done: boolean }[];
+  links: TaskLink[];
+  priority: "normal" | "important" | "urgent";
+  day: string | null;
+  time: string | null;
+  /** Minutes before it the island tells. */
+  lead: number;
+  repeat: "daily" | "weekdays" | "weekly" | null;
+  done: string | null;
+  later: string | null;
+  told: string | null;
+}
+/** What a task is tied to: a pull request's address, or a conversation's agent and id. */
+export interface TaskLink {
+  kind: "pr" | "plan" | "session";
+  to: string;
+  label: string;
+}
+export type TaskWhen = "late" | "today" | "tomorrow" | "soon" | "none" | "done";
+export interface TasksView {
+  tasks: (Task & { when: TaskWhen })[];
+  /** The reminders not answered yet, by their ids, the most urgent first. */
+  due: string[];
+  agenda: { day: string; ids: string[] }[];
+  /** When any of it changes by itself. */
+  next: string;
+  added: { id: string; moved: boolean } | null;
+}
+/** The Jira bot's conversation (#309), as `cortex_core::jira` keeps it. */
+export interface JiraStep {
+  did: "card" | "cards" | "comments" | "moves" | "projects" | "page" | "pages";
+  /** The card's key, or the words it looked for; empty when neither. */
+  what: string;
+  /** `null` while it runs. */
+  ok: boolean | null;
+}
+export interface JiraLine {
+  /** An item of a list. */
+  item: boolean;
+  /** `url`: a page on a site of yours. */
+  pieces: { text: string; strong: boolean; code: boolean; url: string | null }[];
+}
+export interface JiraChange {
+  kind: "comment" | "move" | "edit" | "create";
+  /** The card, or a new one's project. */
+  key: string;
+  /** The site it goes to, when you have more than one. */
+  site: string | null;
+  /** Its name; empty when it was not read. */
+  title: string;
+  url: string | null;
+  /** The comment, or a new card's description. */
+  text: string | null;
+  /** `name` empty: where the card stands. `before` `null`: not read. */
+  rows: { name: string; before: string | null; after: string }[];
+  made: boolean | null;
+}
+export interface JiraItem {
+  id: number;
+  ask: string;
+  state: "reading" | "asking" | "changing" | "done" | "refused" | "stopped" | "failed";
+  steps: JiraStep[];
+  answer: JiraLine[];
+  changes: JiraChange[];
+  /** What it said once they were made. */
+  after: JiraLine[];
+  error: string | null;
+}
+export const JIRA_EVENT = "cortex://jira";
+/** A folder that could go to the Trash (#310), as `cortex_core::cleanup::Folder`. */
+export interface CleanupFolder {
+  kind: "xcode" | "rust" | "node" | "downloaded" | "apps";
+  path: string;
+  name: string;
+  place: string;
+  bytes: number;
+  used_ms: number | null;
+  busy: boolean;
+  marked: boolean;
+}
+/** Something an agent left running. */
+export interface CleanupLeft {
+  pid: number;
+  name: string;
+  folder: string | null;
+  agent: "claude" | "codex";
+  open: boolean;
+  since_ms: number;
+  bytes: number;
+}
+export interface CleanupView {
+  /** Grows with each change. */
+  turn: number;
+  mac: boolean;
+  measuring: boolean;
+  measured: boolean;
+  disk: { total: number; free: number } | null;
+  memory: { total: number; used: number; pressure: "normal" | "high" | "critical" } | null;
+  left: CleanupLeft[];
+  /** The open ones, the one that takes the most first; `stays`: not offered to quit. */
+  apps: { pid: number; name: string; bytes: number; stays: "ferlo" | "mac" | null }[];
+  folders: CleanupFolder[];
+  /** Why none is listed: the folders you chose could not be read. */
+  unread: string | null;
+  docker: number | null;
+  trash: number | null;
+  downloads: { count: number; bytes: number } | null;
+  /** What it tells by itself (#312), until it is over or put away; `left`, by its pid. */
+  warnings: { memory: boolean; disk: boolean; left: number[] };
+}
+/** One of Cleanup's warnings, as `cortex_core::cleanup::warn::About`. */
+export type CleanupWarning = keyof CleanupView["warnings"];
+/** As `cortex_core::cleanup::warn::DISK_UNDER`, in GB. */
+export const DISK_UNDER = [10, 20, 50] as const;
+/** What became of what you confirmed; `docker` and `trash`, null when not asked for. */
+export interface Cleaned {
+  count: number;
+  bytes: number;
+  busy: string[];
+  failed: string[];
+  docker: boolean | null;
+  trash: boolean | null;
+}
+export const CLEANUP_EVENT = "cortex://cleanup";
+
+export const MUSIC_EVENT = "cortex://music";
+export interface MusicTrack {
+  id: string;
+  name: string;
+  artist: string;
+  album: string;
+  /** 0 when Spotify did not say. */
+  ms: number;
+  /** Where its small cover is: `musicCovers` brings it. */
+  cover: string | null;
+}
+/** As `cortex_core::music::Repeat`. */
+export const REPEATS = ["off", "list", "one"] as const;
+export type MusicRepeat = (typeof REPEATS)[number];
+/** As `MusicView` in src-tauri's music.rs (#314). */
+export interface MusicView {
+  installed: boolean;
+  running: boolean;
+  /** Whether the Mac lets Ferlo ask things of Spotify. */
+  access: "allowed" | "ask" | "asking" | "denied";
+  /** The last thing asked of it had no answer. */
+  silent: boolean;
+  opening: boolean;
+  /** As of `at`. */
+  now: { playing: boolean; track: MusicTrack | null; position: number; at: number };
+  /** `null` until it was asked. */
+  volume: number | null;
+  shuffle: boolean | null;
+  repeat: MusicRepeat;
+  cover: string | null;
+  /** The song it is of, once it came or there is none. */
+  cover_of: string | null;
+  played: MusicTrack[];
+  /** Of those, the ones a skip went over (#316). */
+  skipped: string[];
+  bytes: number | null;
+}
+export type MusicAsk =
+  | { do: "play" | "pause" | "next" | "previous" }
+  | { do: "seek"; ms: number }
+  | { do: "volume"; level: number }
+  | { do: "repeat"; mode: MusicRepeat }
+  | { do: "shuffle"; on: boolean }
+  /** One that played; or one of `list`, which goes on from it. */
+  | { do: "track"; id: string; list?: string }
+  /** On to a song `by` places ahead, `past` times the same one on the way. */
+  | { do: "skip"; to: string; by: number; past: number };
+export type MusicChoice = "shown" | "bars" | "window" | "closes";
+
+export const MUSIC_SITE_EVENT = "cortex://music-site";
+/** Where Spotify's site sends you back to: what you register with your app there. `back` in cortex-core's music/site.rs. */
+export const MUSIC_BACK = "http://127.0.0.1:8888/callback";
+/** As `List` in cortex-core's music/site.rs. */
+export interface MusicList {
+  uri: string;
+  kind: "playlist" | "album" | "liked";
+  name: string | null;
+  total: number;
+  read: number;
+}
+/**
+ * As `Song` in cortex-core's music/roll.rs: asked for in its list, gone on to,
+ * or asked for alone. With no `id`, a file of yours: nobody else can ask for it.
+ */
+export interface RollSong extends MusicTrack {
+  by: "list" | "skip" | "alone";
+}
+/** What played, the song on (`at`) and what comes next. */
+export interface MusicRoll {
+  songs: RollSong[];
+  at: number | null;
+}
+/** As `SiteView` in src-tauri's music/site.rs (#315). */
+export interface MusicSite {
+  /** Your app there; not a secret. */
+  client: string | null;
+  link: "off" | "entering" | "on";
+  list: MusicList | null;
+  roll: MusicRoll;
+  /** You signed in before Ferlo asked to read what comes next. */
+  again: boolean;
+  loading: boolean;
+  problem: "single" | "own" | "refused" | "busy" | "offline" | "locked" | "over" | null;
+  /** What Spotify's site said of a refusal, in its words. */
+  said: string | null;
+}
+/** The folders you chose for Cleanup (#311), each from your home ("~/code"). */
+export interface CleanupFolders {
+  look: string[];
+  never: string[];
+}
+export type CleanupList = keyof CleanupFolders;
+/** What a click does to the tasks, as `cortex_core::tasks::Change` reads it. */
+export type TaskChange =
+  | { do: "add"; text: string }
+  | { do: "add_at"; text: string; day: string; time: string }
+  | { do: "edit" | "restore"; task: Task }
+  | { do: "when"; id: string; text: string }
+  | { do: "done"; id: string; done: boolean }
+  | { do: "later"; id: string; minutes: number }
+  | { do: "tomorrow" | "told" | "delete"; id: string };
+/** Settings' choices, as `MEETING_LEADS` and `URGENT_AGAIN` in cortex-core. */
+export const MEETING_LEADS = [0, 10, 30] as const;
+export const URGENT_AGAIN = [5, 10, 15] as const;
 /** A suggestion's kind (#250), as `cortex_core::suggestion::Kind` reads it. */
 export type SuggestionKind = "idea" | "broken" | "other";
 
@@ -555,9 +849,19 @@ export const api = {
   updatesInstall: () => invoke<void>("updates_install"),
   /** Settings only: the last install that failed, for "Report the problem" (#265). */
   updatesFailure: () => invoke<UpdateFailure | null>("updates_failure"),
+  /** The last time Ferlo stopped by itself, until it is seen (#305). */
+  crashLast: () => invoke<Crash | null>("crash_last"),
+  crashSeen: () => invoke<void>("crash_seen"),
   githubStatus: () => invoke<GithubStatus>("github_status"),
   /** The people's photos as `data:` URLs, by login in lower case (#90). */
   githubPhotos: () => invoke<Record<string, string>>("github_photos"),
+  /** Whether someone's pull requests tell you (#308), and whoever is new. */
+  githubTell: (person: Person) => invoke<void>("github_tell", { person }),
+  githubTellNew: (bots: boolean, tell: Tell) => invoke<void>("github_tell_new", { bots, tell }),
+  /** People by name or login, in the repositories of the pull requests in sight. */
+  githubFindPeople: (query: string) => invoke<{ login: string; name?: string }[]>("github_find_people", { query }),
+  /** What a robot wrote on a pull request, read now as `login`. */
+  githubRobotComments: (login: string, url: string, robot: string) => invoke<RobotComment[]>("github_robot_comments", { login, url, robot }),
   /** Approves the pull request asking `login` for its review, or asks for changes with `text` (#91): only on a click (ADR 0007). */
   githubReview: (login: string, url: string, id: string, verdict: "approve" | "request_changes", text: string) =>
     invoke<void>("github_review", { login, url, id, verdict, text }),
@@ -595,6 +899,8 @@ export const api = {
   islandFit: (width: number, height: number) => invoke<void>("island_fit", { width, height }),
   /** The grip let go (#221); `null` puts the size as it comes back. */
   islandSetSize: (size: [number, number] | null) => invoke<void>("island_set_size", { size }),
+  /** The sidebar's line let go. */
+  islandSetSide: (width: number) => invoke<void>("island_set_side", { width }),
   /** Opened by a click, the island stays open until a click outside (#173). */
   islandPin: (pinned: boolean) => invoke<void>("island_pin", { pinned }),
   islandCutout: () => invoke<IslandCutout | null>("island_cutout"),
@@ -606,8 +912,6 @@ export const api = {
   lookSetBoxLayout: (layout: BoxLayout) => invoke<void>("look_set_box_layout", { layout }),
   lookSetWorking: (look: WorkingLook) => invoke<void>("look_set_working", { look }),
   islandSetMascotSize: (size: MascotSize) => invoke<void>("island_set_mascot_size", { size }),
-  /** Every tab, in its new order; the factory order puts them back (#255). */
-  islandSetTabs: (tabs: IslandTab[]) => invoke<void>("island_set_tabs", { tabs }),
   /** Settings → Skills and plugins (#227). */
   /** `ask`: ask Claude Code again if it has not answered (the page shown). */
   agentsExtensions: (ask: boolean) => invoke<ExtensionsView>("agents_extensions", { ask }),
@@ -622,6 +926,58 @@ export const api = {
   conversationsHide: (items: Pick<ConversationListed, "agent" | "id">[], hidden: boolean) => invoke<void>("conversations_hide", { items, hidden }),
   /** To the system's Trash, each only when stopped (#262): Rust finds them by their ids. */
   conversationsTrash: (items: Pick<ConversationListed, "agent" | "id">[]) => invoke<TrashedOne[]>("conversations_trash", { items }),
+  /** What happened, and what was marked done (#305), as Ferlo's own file keeps it. */
+  dayLoad: () => invoke<Day>("day_load"),
+  daySave: (day: Day) => invoke<void>("day_save", { day }),
+  /** `now`: the moment where you are, for Rust keeps no time zone. */
+  tasksView: (now: string) => invoke<TasksView>("tasks_view", { now }),
+  tasksChange: (change: TaskChange, now: string) => invoke<TasksView>("tasks_change", { change, now }),
+  tasksShowFile: () => invoke<void>("tasks_show_file"),
+  tasksSetLead: (minutes: number) => invoke<void>("tasks_set_lead", { minutes }),
+  tasksSetAgain: (minutes: number) => invoke<void>("tasks_set_again", { minutes }),
+  tasksSetQuiet: (enabled: boolean) => invoke<void>("tasks_set_quiet", { enabled }),
+  cleanupView: () => invoke<CleanupView>("cleanup_view"),
+  /** `again`: the folders too, however lately they were measured. */
+  cleanupLook: (again: boolean) => invoke<void>("cleanup_look", { again }),
+  cleanupClean: (paths: string[], docker: boolean, trash: boolean) => invoke<Cleaned>("cleanup_clean", { paths, docker, trash }),
+  /** Whether it ended. */
+  cleanupStop: (pid: number, name: string) => invoke<boolean>("cleanup_stop", { pid, name }),
+  cleanupQuit: (pid: number, name: string) => invoke<boolean>("cleanup_quit", { pid, name }),
+  /** "trash", "downloads", or a folder that is listed. */
+  cleanupShow: (what: string) => invoke<void>("cleanup_show", { what }),
+  cleanupDownloads: () => invoke<void>("cleanup_downloads"),
+  /** Puts a warning away. */
+  cleanupWarned: (about: CleanupWarning) => invoke<void>("cleanup_warned", { about }),
+  cleanupWarn: (about: CleanupWarning, enabled: boolean) => invoke<void>("cleanup_warn", { about, enabled }),
+  cleanupWarnUnder: (gb: number) => invoke<void>("cleanup_warn_under", { gb }),
+  cleanupFolders: () => invoke<CleanupFolders>("cleanup_folders"),
+  /** In the system's own window; `null` when it was closed. */
+  cleanupFolderPick: (list: CleanupList) => invoke<CleanupFolders | null>("cleanup_folder_pick", { list }),
+  /** Out of "never", the system asks first: `null` on a no. */
+  cleanupFolderDrop: (list: CleanupList, folder: string) => invoke<CleanupFolders | null>("cleanup_folder_drop", { list, folder }),
+  musicView: () => invoke<MusicView>("music_view"),
+  /** Its section opened: how everything is, and its memory. */
+  musicLook: () => invoke<void>("music_look"),
+  musicDo: (ask: MusicAsk) => invoke<void>("music_do", { ask }),
+  /** "allow": the Mac asks you, or its settings open when you said no before. */
+  musicApp: (what: "open" | "quit" | "allow" | "list" | "site") => invoke<void>("music_app", { what }),
+  musicSet: (what: MusicChoice, on: boolean) => invoke<void>("music_set", { what, on }),
+  musicSite: () => invoke<MusicSite>("music_site"),
+  /** Your browser opens on Spotify's page; it ends once you answered there, or gave up. */
+  musicEnter: (client: string) => invoke<void>("music_enter", { client }),
+  musicLeave: () => invoke<void>("music_leave"),
+  /** The list that plays, read again if it changed; or `more` of it. */
+  musicList: (more: boolean) => invoke<void>("music_list", { more }),
+  /** The small covers at these addresses, 24 at most, in their order. */
+  musicCovers: (urls: string[]) => invoke<Array<string | null>>("music_covers", { urls }),
+  jiraView: () => invoke<JiraItem[]>("jira_view"),
+  /** `today`: where you are, as YYYY-MM-DD. `insteadOf`: the question you rewrote. */
+  jiraAsk: (text: string, model: string, today: string, insteadOf: number | null) => invoke<void>("jira_ask", { text, model, today, insteadOf }),
+  /** `texts`: the comments you changed, one per change. */
+  jiraAnswer: (id: number, allow: boolean, texts: (string | null)[]) => invoke<void>("jira_answer", { id, allow, texts }),
+  jiraStop: (id: number) => invoke<void>("jira_stop", { id }),
+  jiraClear: () => invoke<void>("jira_clear"),
+  jiraOpen: (url: string) => invoke<void>("jira_open", { url }),
   islandScreens: () => invoke<IslandScreen[]>("island_screens"),
   islandSetPosition: (position: IslandPosition) => invoke<void>("island_set_position", { position }),
   islandCenter: () => invoke<void>("island_center"),
@@ -650,10 +1006,11 @@ export const api = {
   openingShown: () => invoke<{ shown: boolean; first: boolean }>("opening_shown"),
   languageSet: (language: "en" | "pt" | null) => invoke<void>("language_set", { language }),
   awayNow: () => invoke<boolean>("away_now"),
-  /** `at`: the mini reviewer's block, from the box's "Adjust…"; the Overview or Personalization, from the first steps (#264). */
-  openSettings: (at?: "reviewer" | "problem" | SettingsPage) => invoke<void>("open_settings", { at: at ?? null }),
+  /** Settings in its window, `at` a part of it; the island has the same pages inside (#311). */
+  openSettings: (at?: "problem" | "crash" | SettingsPage) => invoke<void>("open_settings", { at: at ?? null }),
   /** The splash only: the island opens on a tab, as a click would (What's new's "See where it is", #265). */
   islandShow: (tab: IslandTab) => invoke<void>("island_show", { tab }),
+  /** The system asks first (#311): it is back here on a no. */
   quit: () => invoke<void>("quit"),
   snapshot: () => invoke<Snapshot>("snapshot"),
   /** `true` once answered and, for Always, its rule written down (#256). */
@@ -664,8 +1021,9 @@ export const api = {
   hooksStatus: () => invoke<HooksStatus>("hooks_status"),
   hooksPreview: () => invoke<HooksPreview>("hooks_preview"),
   hooksUninstallPreview: () => invoke<HooksPreview>("hooks_uninstall_preview"),
+  /** The system asks first (#311): `null` on a no. */
   hooksUninstall: (token: string) =>
-    invoke<HooksInstalled>("hooks_uninstall", { token }),
+    invoke<HooksInstalled | null>("hooks_uninstall", { token }),
   hooksInstall: (token: string) => invoke<HooksInstalled>("hooks_install", { token }),
   requestsView: () => invoke<RequestsView>("requests_view"),
   /** Answers the request's id; refused with a code: `untrusted:<folder>`, `missing-agent`, `busy`, `chat-busy`, `closing`, `invalid`. */
@@ -679,6 +1037,10 @@ export const api = {
   requestsSetReviewer: (reviewer: Reviewer) => invoke<Reviewer>("requests_set_reviewer", { reviewer }),
   requestsReviewerOn: (on: boolean) => invoke<Reviewer>("requests_reviewer_on", { on }),
   requestsDismissReview: (id: string) => invoke<boolean>("requests_dismiss_review", { id }),
+  analysisView: () => invoke<AnalysisView[]>("analysis_view"),
+  /** Only for one that failed: a commit is read once. */
+  analysisAgain: (url: string) => invoke<void>("analysis_again", { url }),
+  analysisTurn: (on: boolean) => invoke<Reviewer>("analysis_turn", { on }),
   /** "Explain" under a plan (#162), the run the card shows: refused with a code (`gone`, `busy`, `missing-agent`, `timeout`, `closing`) or the CLI's words. */
   explainPlan: (url: string, plannedAt: string) => invoke<Explanation>("explain_plan", { url, plannedAt }),
   /** The terminal (#86, ADR 0006, 13): your shell starts, or the agent going on with `resume` (#262; refused with `gone`, `no-folder` or `no-agent`); what it prints comes as bytes, its end as `{ exit }`. */
@@ -689,6 +1051,8 @@ export const api = {
   },
   /** Refused with `not-open`, `full` (the shell is not reading) or `invalid`. */
   terminalWrite: (id: number, data: string) => invoke<void>("terminal_write", { id, data }),
+  /** `bytes` more of what the shell printed are on screen: it waits when too many are not. */
+  terminalDrawn: (id: number, bytes: number) => invoke<void>("terminal_drawn", { id, bytes }),
   terminalResize: (id: number, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: number) => invoke<boolean>("terminal_close", { id }),
   /** The island (re)started: a terminal it no longer shows ends. */
@@ -833,8 +1197,64 @@ export interface PullRequest {
   /** Who approved it, and when the last of them did (ISO 8601). */
   approved_by?: string[];
   approved_at?: string;
+  /** One merged: when (ISO 8601). */
+  merged_at?: string;
   /** One you approved, merged (#260): the branch it went into. */
   base?: string;
+  /** Who opened it (#308): their name, and whether GitHub says it is a robot. */
+  author_name?: string;
+  author_bot?: boolean;
+  /** When it last changed on GitHub (ISO 8601). */
+  updated_at: string;
+  /** Whether it tells you, by what you chose of its author (#308). */
+  tell: Tell;
+  /** The robots at work on it, and the ones that wrote (#308). */
+  robots?: Robot[];
+}
+/** Whether someone's pull requests tell you, only stand in PRs, or hide (#308). */
+export type Tell = "notify" | "list" | "hide";
+export interface Person {
+  login: string;
+  name?: string;
+  bot: boolean;
+  tell: Tell;
+}
+/** Who may tell you (#308): whoever is not chosen yet follows the choice for new ones. */
+export interface People {
+  new_people: Tell;
+  new_bots: Tell;
+  chosen: Person[];
+}
+/** A robot on a pull request (#308): an app whose checks run on it, or that only wrote. */
+export interface Robot {
+  /** Its login. */
+  id: string;
+  name: string;
+  state: "running" | "failed" | "open" | "done" | "said";
+  /** Its checks that ended, of how many. */
+  done: number;
+  total: number;
+  /** When the first one still running started (ISO 8601). */
+  since?: string;
+  /** By name, the failing first, the first ones only. */
+  runs?: { name: string; state: Checks }[];
+  /** Its comments on the code: open, and resolved; when it last wrote (ISO 8601). */
+  open: number;
+  resolved: number;
+  said_at?: string;
+}
+/** A robot's comment, as plain text (#308). */
+export interface RobotComment {
+  title?: string;
+  severity?: "high" | "medium" | "low";
+  text: string;
+  file?: string;
+  line?: number;
+  /** The code up to the line it is about, which is the last. */
+  code?: string[];
+  url: string;
+  at?: string;
+  resolved: boolean;
 }
 /** Something on GitHub worth a notice (#131), most urgent first. */
 export interface GithubNotice {
@@ -895,7 +1315,11 @@ export interface GithubSummary {
   fetched_at_ms: number;
   /** Others' pull requests the user approved, lately merged (#260). */
   approved_merged: PullRequest[];
+  /** The ones that ask for your review, of whoever you hid (#308). */
+  hidden?: PullRequest[];
   notices: GithubNotice[];
+  /** The notices your choices keep quiet (#308): told again, they are no news. */
+  hushed?: string[];
   /** Runs going first, then locked plans, then what moved in the last hour (#173). */
   atlantis: Watched[];
   /** The notices turned off when it was read (#260). */
@@ -925,6 +1349,8 @@ export interface GithubStatus {
   task: GithubTask;
   /** The notices turned off in Settings (#260). */
   notices_off: NoticeSwitch[];
+  /** Who may tell you (#308). */
+  people: People;
 }
 export const GITHUB_DEVICE_URL = "https://github.com/login/device";
 export const GITHUB_CLI_URL = "https://cli.github.com/";

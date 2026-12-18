@@ -30,8 +30,6 @@ interface Step {
 
 /** By account and pull request (`stepKey`): the question open or closed, on its way, or what came of it. */
 const steps = new Map<string, Step>();
-/** The deck's line opened in place, as its own box (#91). */
-let openRow: string | null = null;
 let redraw = (): void => undefined;
 let keepOpen = (): void => undefined;
 
@@ -58,21 +56,11 @@ export function keepReviews(asked: ReadonlyMap<string, ReadonlyMap<string, strin
     steps.delete(key);
     dropField(fieldKey(key));
   }
-  if (openRow !== null && ![...asked.values()].some((urls) => urls.has(openRow ?? ""))) openRow = null;
 }
 
 /** Another account shown for the same request, or another pull request at its address, never takes over a question, nor its words. */
 const stepKey = (login: string, url: string, id: string): string => `${login.toLowerCase()} ${url} ${id}`;
 const fieldKey = (key: string): string => `changes:${key}`;
-
-/** The deck's line for `url`: opened in place, or closed again. */
-export function toggleRow(url: string): void {
-  openRow = openRow === url ? null : url;
-  if (openRow) keepOpen();
-  redraw();
-}
-
-export const rowOpen = (url: string): boolean => openRow === url;
 
 /** Approve… and Request changes…, as `login`, for the box's buttons. */
 export function verdictButtons(pull: PullRequest, login: string): HTMLElement[] {

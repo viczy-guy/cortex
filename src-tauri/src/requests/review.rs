@@ -103,38 +103,7 @@ pub(crate) fn run_once(
     prompt: &str,
     wait: Duration,
 ) -> Result<(String, String), String> {
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .current_dir(folder)
-        .env("PATH", agent_path())
-        .env_remove(core::ENV_VAR)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(debug_assertions)]
-    if let Some(home) = std::env::var_os("CORTEX_DEV_AGENT_HOME") {
-        command.env("HOME", home);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    crate::github::no_console(&mut command);
-    let state = app.state::<RequestsState>();
-    let mut child = {
-        let mut inner = state.lock();
-        // Nor "Explain" while an update installs (#265); a review does: it
-        // is its conversation's, which the update accepted to cut.
-        let explain = !core::is_request_id(key);
-        if inner.closing || (explain && app.state::<crate::updates::UpdateState>().installing()) {
-            return Err(CLOSING.into());
-        }
-        let child = command.spawn().map_err(|e| e.to_string())?;
-        inner.once.insert(key.to_owned(), child.id());
-        child
-    };
+    let mut child = spawn_once(app, key, program, folder, args, &[])?;
     if let Some(mut stdin) = child.stdin.take() {
         let prompt = prompt.to_owned();
         std::thread::spawn(move || {
@@ -166,11 +135,7 @@ pub(crate) fn run_once(
             }
         }
     };
-    let closing = {
-        let mut inner = state.lock();
-        inner.once.remove(key);
-        inner.closing
-    };
+    let closing = once_ended(app, key);
     ended?;
     // Killed by Ferlo quitting: that, not what it managed to print.
     if closing {
@@ -183,6 +148,57 @@ pub(crate) fn run_once(
         .and_then(|t| join_within(t, DRAIN))
         .unwrap_or_default();
     Ok((output, said))
+}
+
+/// The process of [`run_once`], or of the Jira bot: started under the lock.
+/// Its end goes to [`once_ended`].
+pub(crate) fn spawn_once(
+    app: &AppHandle,
+    key: &str,
+    program: &Path,
+    folder: &Path,
+    args: &[String],
+    vars: &[(&str, &str)],
+) -> Result<std::process::Child, String> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(folder)
+        .env("PATH", agent_path())
+        .env_remove(core::ENV_VAR)
+        .envs(vars.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(debug_assertions)]
+    if let Some(home) = std::env::var_os("CORTEX_DEV_AGENT_HOME") {
+        command.env("HOME", home);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    crate::github::no_console(&mut command);
+    let state = app.state::<RequestsState>();
+    let mut inner = state.lock();
+    // Nor "Explain" while an update installs (#265); a review does: it
+    // is its conversation's, which the update accepted to cut.
+    let explain = !core::is_request_id(key);
+    if inner.closing || (explain && app.state::<crate::updates::UpdateState>().installing()) {
+        return Err(CLOSING.into());
+    }
+    let child = command.spawn().map_err(|e| e.to_string())?;
+    inner.once.insert(key.to_owned(), child.id());
+    Ok(child)
+}
+
+/// It ended; whether Ferlo is quitting.
+pub(crate) fn once_ended(app: &AppHandle, key: &str) -> bool {
+    let state = app.state::<RequestsState>();
+    let mut inner = state.lock();
+    inner.once.remove(key);
+    inner.closing
 }
 
 /// A reader found no answer: the CLI's own last words, when it said any.

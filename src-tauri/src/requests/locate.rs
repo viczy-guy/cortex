@@ -79,14 +79,35 @@ pub(crate) fn agent_path() -> std::ffi::OsString {
 
 /// The `PATH` of your login shell: an app opened from the Finder or the
 /// Dock gets a bare one, and an agent's CLI may need what your shell finds.
+/// Read once; a shell that did not answer (a slow login) is asked again later.
 fn login_path() -> Option<&'static str> {
-    static PATH: OnceLock<Option<String>> = OnceLock::new();
-    PATH.get_or_init(read_login_path).as_deref()
+    const AGAIN: Duration = Duration::from_secs(60);
+    static PATH: OnceLock<String> = OnceLock::new();
+    static TRIED: Mutex<Option<Instant>> = Mutex::new(None);
+    if PATH.get().is_none() {
+        let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
+        if PATH.get().is_none() && tried.is_none_or(|at| at.elapsed() >= AGAIN) {
+            if let Some(path) = read_login_path() {
+                let _ = PATH.set(path);
+            }
+            *tried = Some(Instant::now());
+        }
+    }
+    PATH.get().map(String::as_str)
 }
 
 #[cfg(unix)]
 fn read_login_path() -> Option<String> {
     let shell = std::env::var("SHELL").ok().filter(|s| s.starts_with('/'))?;
+    // A login shell that hangs must not hang a request: 5 s at most.
+    path_from(&shell, Duration::from_secs(5))
+}
+
+/// What a login shell says its `PATH` is, waiting at most `give_up` in all.
+#[cfg(unix)]
+pub(super) fn path_from(shell: &str, give_up: Duration) -> Option<String> {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    const MAX: usize = 32 * 1024;
     let mut child = Command::new(shell)
         .args(["-l", "-c", "printf %s \"$PATH\""])
         .stdin(Stdio::null())
@@ -94,28 +115,39 @@ fn read_login_path() -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    // A login shell that hangs must not hang a request: 5 s at most.
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() < Duration::from_secs(5) => {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+    let mut out = child.stdout.take()?;
+    // Read apart: what your login files left running may hold the output open
+    // long after the shell is gone, and then its end never comes.
+    let (said, heard) = channel();
+    std::thread::spawn(move || {
+        let mut piece = [0u8; 4096];
+        while let Ok(n) = out.read(&mut piece) {
+            if n == 0 || said.send(piece[..n].to_vec()).is_err() {
+                break;
             }
         }
+    });
+    let started = Instant::now();
+    let mut bytes = Vec::new();
+    let mut ended = false;
+    let whole = loop {
+        match heard.recv_timeout(Duration::from_millis(50)) {
+            Ok(piece) => bytes.extend(piece),
+            Err(RecvTimeoutError::Disconnected) => break true,
+            // Gone, and nothing more since: that was all of it.
+            Err(RecvTimeoutError::Timeout) if ended => break true,
+            Err(RecvTimeoutError::Timeout) => ended = !matches!(child.try_wait(), Ok(None)),
+        }
+        if started.elapsed() >= give_up || bytes.len() > MAX {
+            break false;
+        }
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    if !whole {
+        return None;
     }
-    let mut text = String::new();
-    child
-        .stdout
-        .take()?
-        .take(32 * 1024)
-        .read_to_string(&mut text)
-        .ok()?;
+    let text = String::from_utf8(bytes).ok()?;
     let usable = !text.is_empty() && !text.contains(['\n', '\0']) && text.contains('/');
     usable.then_some(text)
 }

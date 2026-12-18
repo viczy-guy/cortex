@@ -78,7 +78,7 @@ export function explanation(url: string, plan: Plan): HTMLElement | null {
 }
 
 /** Words for what Ferlo itself reports; anything else is the CLI's own. */
-function errorText(error: string): string {
+export function errorText(error: string): string {
   switch (error) {
     case "gone":
       return t("explain.err.gone");

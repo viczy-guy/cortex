@@ -206,6 +206,54 @@ pub fn set_menu_bar_language(app: &AppHandle, lang: &str) {
     }
 }
 
+/// WebKit's name for its hold near 60 frames a second.
+const NEAR_60_FPS: &[u8] = b"PreferPageRenderingUpdatesNear60FPSEnabled";
+
+/// The island eases at the screen's own rate (#316). WebKit holds a page near
+/// 60 frames a second, so on a 120 or 240 Hz screen an opening steps where the
+/// same page in a browser glides. The switch is WebKit's own (Safari lists it
+/// in its feature flags) but not public: it is looked up by name, and on a
+/// WebKit without it nothing changes.
+pub fn island_at_screen_rate(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("island") else {
+        return;
+    };
+    let _ = window.with_webview(|webview| {
+        let view = webview.inner().cast::<AnyObject>();
+        // SAFETY: `inner()` is the island's live WKWebView and this closure
+        // runs on the main thread; each private selector is asked for before
+        // it is sent.
+        unsafe {
+            let listed: bool =
+                msg_send![class!(WKPreferences), respondsToSelector: sel!(_features)];
+            let configuration: *mut AnyObject = msg_send![view, configuration];
+            let preferences: *mut AnyObject = msg_send![configuration, preferences];
+            if !listed || preferences.is_null() {
+                return;
+            }
+            let settable: bool =
+                msg_send![preferences, respondsToSelector: sel!(_setEnabled:forFeature:)];
+            let all: *mut AnyObject = msg_send![class!(WKPreferences), _features];
+            if !settable || all.is_null() {
+                return;
+            }
+            let count: usize = msg_send![all, count];
+            for at in 0..count {
+                let feature: *mut AnyObject = msg_send![all, objectAtIndex: at];
+                let key: *mut AnyObject = msg_send![feature, key];
+                let name: *const std::ffi::c_char = if key.is_null() {
+                    std::ptr::null()
+                } else {
+                    msg_send![key, UTF8String]
+                };
+                if !name.is_null() && std::ffi::CStr::from_ptr(name).to_bytes() == NEAR_60_FPS {
+                    let _: () = msg_send![preferences, _setEnabled: false, forFeature: feature];
+                }
+            }
+        }
+    });
+}
+
 /// Whether WebKit still draws the island. A GPU process that stops answering
 /// is given up by WebKit but can linger: the page runs on, the window stays
 /// empty, and nothing tells the page (#115). WebKit then refuses a snapshot,

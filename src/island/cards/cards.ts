@@ -34,14 +34,19 @@ export function stateLabel(state: SessionView["state"]): string {
  * does in its color, and what was asked, or its last steps. A click puts its
  * color back to gray, as the old session card did.
  */
+/** What a session does now, and the line under it: its prompt, or its last steps. */
+export function agentWords(session: SessionView): { doing: string; trail: string } {
+  // Stopped with helpers still at work, it is not done: it waits on them (#257).
+  const doing = waitingOn(session) ?? ((session.state === "working" || session.state === "thinking") && session.current ? fromRust(session.current) : stateLabel(session.state));
+  const steps = session.ticker.slice(-3).map((step) => fromRust(step.label));
+  return { doing, trail: session.prompt ? `“${session.prompt}”` : steps.length > 0 ? `↳ ${steps.join(" · ")}` : "" };
+}
+
 export function agentRow(session: SessionView, tag: HTMLElement, tone: string, ago: string, seen: () => void): HTMLElement {
   const row = el("button", `rev-row agent-row tone-${tone}`);
   row.type = "button";
   const folder = session.cwd?.split(/[\\/]/).filter(Boolean).at(-1) ?? session.key.agent;
-  // Stopped with helpers still at work, it is not done: it waits on them (#257).
-  const doing = waitingOn(session) ?? ((session.state === "working" || session.state === "thinking") && session.current ? fromRust(session.current) : stateLabel(session.state));
-  const steps = session.ticker.slice(-3).map((step) => fromRust(step.label));
-  const trail = session.prompt ? `“${session.prompt}”` : steps.length > 0 ? `↳ ${steps.join(" · ")}` : "";
+  const { doing, trail } = agentWords(session);
   row.append(tag, el("span", "rev-title", folder), el("span", "rev-age", ago), el("span", "rev-sub agent-doing", doing));
   if (trail) row.append(el("span", "rev-sub agent-trail", trail));
   row.addEventListener("click", (event) => {
@@ -64,9 +69,22 @@ const WANTS = new Map<string, "card.wantsRun" | "card.wantsEdit" | "card.wantsWr
 
 /**
  * A permission (#256): who asks for what, in words, and where; what runs;
- * the risks Rust found to be facts; one filled button, Allow, with Deny
- * beside it and Always far to the left, as it counts for good.
+ * the risks Rust found to be facts; one filled button, Allow once, with Deny
+ * beside it. Always counts for good: it is a click away, far to the left,
+ * and says exactly what it would allow.
  */
+let moreOpen: string | null = null;
+
+/** A card as a line: who wants what, and where. */
+export function cardLine(approval: PendingApproval): HTMLElement[] {
+  const wants = WANTS.get(approval.tool_name);
+  const asks = approval.questions.length > 0 ? t("island.asks") : wants ? t(wants) : t("card.wantsTool", approval.tool_name);
+  const folder = approval.folder?.split(/[\\/]/).filter(Boolean).at(-1);
+  const words = el("span", "say-text");
+  words.append(el("b", undefined, `${agentName(approval.session.agent)} ${asks}`), el("small", undefined, [folder, approval.detail].filter(Boolean).join(" · ")));
+  return [agentIcon(approval.session.agent), words];
+}
+
 export function approvalCard(approval: PendingApproval, mascot: Mascot, rerender: () => void): HTMLElement {
   const id = approval.request_id;
   const card = el("div", "card approval permission");
@@ -120,14 +138,23 @@ export function approvalCard(approval: PendingApproval, mascot: Mascot, rerender
   const actions = el("div", "actions");
   const rule = approval.always_rule;
   if (rule) {
-    const always = button("btn-neutral card-always", alwaysLabel(rule), settled(id, () =>
-      void api.respond(id, "always").then((holds) => {
-        // Only a rule written down: not for a card gone meanwhile, nor one the disk refused.
-        if (holds) ruleSaved(rule, rerender);
-      }),
-    ));
-    always.title = alwaysScope(rule);
-    actions.append(always);
+    const open = moreOpen === id;
+    if (open) {
+      const always = button("card-rule", "", settled(id, () =>
+        void api.respond(id, "always").then((holds) => {
+          // Only a rule written down: not for a card gone meanwhile, nor one the disk refused.
+          if (holds) ruleSaved(rule, rerender);
+        }),
+      ));
+      always.append(el("b", undefined, alwaysLabel(rule)), el("small", undefined, alwaysScope(rule)));
+      card.append(always);
+    }
+    const more = button("btn-neutral card-always", t("card.more"), () => {
+      moreOpen = open ? null : id;
+      rerender();
+    });
+    more.setAttribute("aria-expanded", String(open));
+    actions.append(more);
   }
   actions.append(button("btn-neutral card-deny", t("card.deny"), settled(id, () => void api.respond(id, "deny"))));
   actions.append(button("btn-allow", t("card.allow"), settled(id, () => void api.respond(id, "allow"))));
@@ -137,7 +164,7 @@ export function approvalCard(approval: PendingApproval, mascot: Mascot, rerender
 }
 
 /** Its buttons light up once a click on them counts (`SETTLE_MS`, #242), however often the card is drawn again. */
-function lightUp(card: HTMLElement, id: string): void {
+export function lightUp(card: HTMLElement, id: string): void {
   if (!shownAt.has(id)) shownAt.set(id, performance.now());
   const left = SETTLE_MS - (performance.now() - (shownAt.get(id) ?? 0));
   if (left <= 0) card.classList.add("card--ready");
@@ -232,7 +259,7 @@ window.addEventListener("mouseup", () => window.setTimeout(() => { press = null;
  * and a second button pressed meanwhile is no new press. The mouse event
  * then gives its click count, on the same card only.
  */
-function notePresses(card: HTMLElement, id: string): void {
+export function notePresses(card: HTMLElement, id: string): void {
   card.addEventListener("pointerdown", (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     const control = event.target instanceof Element && event.target.closest(CONTROLS) !== null;
@@ -244,7 +271,7 @@ function notePresses(card: HTMLElement, id: string): void {
 }
 
 /** `act`, for a click that answers the card (`answers`); any other is dropped. */
-function settled(id: string, act: () => void): () => void {
+export function settled(id: string, act: () => void): () => void {
   if (!shownAt.has(id)) shownAt.set(id, performance.now());
   return () => {
     const from = press?.id === id ? press : null;
@@ -275,6 +302,7 @@ export function pruneSelections(liveRequestIds: Set<string>): void {
   for (const id of shownAt.keys()) {
     if (!liveRequestIds.has(id)) shownAt.delete(id);
   }
+  if (moreOpen && !liveRequestIds.has(moreOpen)) moreOpen = null;
 }
 
 export function questionCard(approval: PendingApproval, rerender: () => void): HTMLElement {

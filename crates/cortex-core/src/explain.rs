@@ -32,12 +32,19 @@ pub struct Explanation {
 /// `claude -p` for "Explain": no tools at all, no MCP servers, no hooks,
 /// nothing kept as a session, the answer in [`EXPLAIN_SCHEMA`].
 pub fn explain_args() -> Vec<String> {
-    [
+    answer_args(EXPLAIN_SCHEMA, "")
+}
+
+/// The same for any question about a text from GitHub (an analysis asks the
+/// same way, #305): the answer in `schema`, from `model` (empty: the one
+/// Claude Code is set to).
+pub(crate) fn answer_args(schema: &str, model: &str) -> Vec<String> {
+    let mut args = [
         "-p",
         "--output-format",
         "json",
         "--json-schema",
-        EXPLAIN_SCHEMA,
+        schema,
         "--tools",
         "",
         "--strict-mcp-config",
@@ -48,7 +55,11 @@ pub fn explain_args() -> Vec<String> {
         "manual",
     ]
     .map(String::from)
-    .to_vec()
+    .to_vec();
+    if !model.is_empty() {
+        args.extend(["--model".into(), model.to_owned()]);
+    }
+    args
 }
 
 /// A plan that changes something, once planned (planned, applying,
@@ -166,8 +177,8 @@ pub fn explain_prompt(plan_text: &str, portuguese: bool, nonce: &str) -> String 
     )
 }
 
-/// The answer (`--output-format json` with the schema), or why it failed.
-pub fn read_explanation(output: &str) -> Result<Explanation, String> {
+/// The answer in the schema's shape (`--output-format json`), or why it failed.
+pub(crate) fn answer(output: &str) -> Result<Value, String> {
     let value: Value = serde_json::from_str(output.trim()).map_err(|_| "no answer".to_owned())?;
     if value.get("is_error") == Some(&Value::Bool(true)) {
         let said = value
@@ -182,9 +193,15 @@ pub fn read_explanation(output: &str) -> Result<Explanation, String> {
             .take(300)
             .collect());
     }
-    let answer = value
+    value
         .get("structured_output")
-        .ok_or_else(|| "no answer".to_owned())?;
+        .cloned()
+        .ok_or_else(|| "no answer".to_owned())
+}
+
+/// The three answers, or why there are none.
+pub fn read_explanation(output: &str) -> Result<Explanation, String> {
+    let answer = answer(output)?;
     let field = |key: &str| -> Result<String, String> {
         let text = answer
             .get(key)

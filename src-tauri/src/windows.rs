@@ -7,25 +7,28 @@ use crate::{language, prefs, state, updates};
 #[cfg(target_os = "macos")]
 use crate::{macos, server};
 
-/// The places Settings can be opened at, besides where it was left: the mini
-/// reviewer's block (#86), from the box's "Adjust…", the suggestion box in
-/// About (#250), from the menu-bar item, and the Overview and Personalization,
-/// from the island's first steps (#264).
-/// "problem": a suggestion with the failed update written in it (#265); any
-/// page's name opens that page (What's new's "See where it is", #265).
-pub(crate) const SETTINGS_PLACES: [&str; 12] = [
-    "reviewer",
-    "suggestion",
+/// The places Settings can be opened at, besides where it was left: any of
+/// its parts (`SETTINGS_PAGES` in src/shared/ipc.ts), as What's new's "See
+/// where it is" (#265) and the menu-bar item's suggestion (#250) do.
+/// "problem": a suggestion with the failed update written in it (#265);
+/// "crash": with when and where Ferlo stopped by itself (#305).
+pub(crate) const SETTINGS_PLACES: [&str; 16] = [
     "problem",
+    "crash",
     "overview",
-    "agents",
-    "skills",
+    "notices",
     "island",
     "look",
-    "notices",
-    "github",
     "general",
+    "skills",
     "about",
+    "tasks",
+    "agents",
+    "reviewer",
+    "github",
+    "cleanup",
+    "music",
+    "suggestion",
 ];
 /// An open Settings window hears where to go.
 pub(crate) const SETTINGS_AT_EVENT: &str = "cortex://settings-at";
@@ -146,6 +149,29 @@ pub(crate) static CHECKING_ISLAND: std::sync::atomic::AtomicBool =
 /// Cortex is not running.
 #[cfg(target_os = "macos")]
 pub(crate) fn check_island(app: AppHandle, delay: std::time::Duration) {
+    check_island_unless(app, delay, |_| false);
+}
+
+/// Somebody is back (awake, unlocked, at the mouse): a GPU process lost in the
+/// meantime leaves the island empty (#305). Not started over while something
+/// of the island's runs (a conversation, the Terminal): it would end with it,
+/// and the next return looks again.
+#[cfg(target_os = "macos")]
+pub(crate) fn check_island_on_return(app: AppHandle) {
+    check_island_unless(app, std::time::Duration::from_secs(5), |app| {
+        !app.state::<crate::requests::RequestsState>()
+            .live()
+            .is_empty()
+            || !crate::terminal::shells(app).is_empty()
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn check_island_unless(
+    app: AppHandle,
+    delay: std::time::Duration,
+    at_work: fn(&AppHandle) -> bool,
+) {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
     if CHECKING_ISLAND.swap(true, Ordering::AcqRel) {
@@ -177,6 +203,10 @@ pub(crate) fn check_island(app: AppHandle, delay: std::time::Duration) {
             return;
         }
         if app.state::<updates::UpdateState>().installing() {
+            return;
+        }
+        if at_work(&app) {
+            eprintln!("cortex: the island is not drawn; left as it is, with work of its own going");
             return;
         }
         eprintln!("cortex: WebKit stopped drawing the island; restarting");

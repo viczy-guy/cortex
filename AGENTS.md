@@ -12,7 +12,8 @@ permissions and answer questions. Read `docs/SPEC.md` before changing behavior.
 - `src-tauri/` — the Tauri shell (`cortex-app`): socket server, state, file I/O,
   OS integration, commands.
 - `src/` — the island UI (strict TypeScript, no framework). `src/shared/ipc.ts`
-  is the only place the UI calls Rust.
+  is the only place the UI calls Rust. Settings' pages (`src/settings/parts.ts`)
+  are the same in its window and in the island: their CSS holds under `.kit` only.
 - `docs/` — `SPEC.md` (how it behaves), `PROTOCOL.md` (for other agents to
   talk to Ferlo), `adr/` (decisions); `docs/visao/` is the product vision and
   phases, in Portuguese; `ROADMAP.md`, what is planned.
@@ -30,16 +31,20 @@ permissions and answer questions. Read `docs/SPEC.md` before changing behavior.
   `npm run check` fails when a table misses a key. Atlantis resource names
   are in `KINDS` (`src/island/atlantis/plans.ts`), both languages too. Rust draws only
   the menu-bar item, the Settings title, a suggestion's kind in its issue
-  title and a review's last line (`src-tauri/src/language.rs`); a
+  title, a review's last line and the questions the system asks
+  (`src-tauri/src/language.rs`); a
   fixed message it sends to the UI gets its Portuguese in `FROM_RUST` or
   `FROM_RUST_PATTERNS` (`src/shared/i18n/index.ts`), shown through `fromRust()`.
 - **Hook payloads are untrusted**: validate in Rust; the UI sets dynamic data
   with `textContent` only (use `el()` from `src/shared/dom.ts`), never innerHTML
   (ESLint rejects it).
 - **Never write to the user's files** (e.g. `~/.claude/settings.json`) outside
-  the reviewed installer flow in `src-tauri/src/hooks.rs`. The one other
-  change: a stopped conversation the user deletes is moved to the system's
-  Trash (`src-tauri/src/transcripts/tidy.rs`, #262).
+  the reviewed installer flow in `src-tauri/src/hooks.rs`. The two other
+  changes move to the system's Trash, once the user confirmed: a stopped
+  conversation (`src-tauri/src/transcripts/tidy.rs`, #262), and what can be
+  made again, in Cleanup (`src-tauri/src/cleanup.rs`, #310).
+- **What leaves the user less protected is asked by the system**
+  (`src-tauri/src/question.rs`, #311), never only by a page.
 - Platform code is `cfg`-gated and must compile on macOS, Linux and Windows.
 - Don't restyle or restructure what you were not asked to touch. Keep diffs small.
 - Comments state constraints the code can't show — not what the next line does.

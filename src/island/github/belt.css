@@ -1,0 +1,63 @@
+/* ---- The belt of a pull request (#308): Atlantis and the robots --------- */
+
+.robot { position: relative; display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; --ring: var(--tone-green); }
+.robot::before { content: ""; position: absolute; inset: 0; border: 2px solid color-mix(in srgb, var(--ring) 70%, transparent); border-radius: 50%; }
+.robot--bad { --ring: var(--tone-red); }
+.robot--left { --ring: var(--tone-amber); }
+.robot--run::before { border-color: var(--ring-track); border-top-color: var(--ring-head); animation: atl-spin var(--spin) linear infinite; }
+.robot-face { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; object-fit: cover; font-size: 10px; }
+.robot .atl-icon { width: 16px; height: 16px; color: var(--tone-atlantis); }
+
+.belt { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.belt-stop { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: var(--text-sm) var(--font); text-align: left; cursor: pointer; }
+.belt-stop:hover { background: var(--fill-hover); }
+.belt-stop.on { background: var(--btn-neutral-bg); }
+.belt-words { display: flex; flex-direction: column; min-width: 0; }
+.belt-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.belt-words small { color: var(--text-dim); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.belt-words .belt-hot { color: var(--tone-red); }
+.belt-words .belt-left { color: var(--tone-amber); }
+.belt-prod { color: var(--plan-destroy); font: 700 var(--text-xs) var(--font); text-transform: uppercase; }
+
+/* Beside a closed row's title: only the images; between them, the click is the row's. */
+.belt-mini { position: relative; z-index: 1; display: inline-flex; flex: none; gap: 4px; pointer-events: none; }
+.belt-mini-stop { display: grid; pointer-events: auto; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
+.belt-mini-stop:hover { filter: brightness(1.4); }
+.belt-mini .robot { width: 18px; height: 18px; }
+.belt-mini .robot::before { border-width: 1.5px; }
+.belt-mini .robot-face { width: 12px; height: 12px; font-size: 8px; }
+.belt-mini .robot .atl-icon { width: 11px; height: 11px; }
+
+.belt-panel, .who { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 4%, transparent); font-size: var(--text-sm); }
+.belt-panel p { margin: 0; overflow-wrap: anywhere; }
+.belt-head { display: flex; align-items: center; gap: 8px; }
+.belt-when { flex: 1; color: var(--text-dim); font-size: var(--text-xs); }
+.belt-x { padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-dim); font: var(--text-md) var(--font); cursor: pointer; }
+.belt-x:hover { background: var(--fill-hover); color: var(--text); }
+.belt-note { margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
+.belt-more { align-self: start; }
+.belt-said { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 2px solid var(--tone-amber); }
+.belt-said p { line-height: 1.45; white-space: pre-line; }
+.belt-said--done { border-color: var(--border); opacity: .7; }
+.belt-said-head { display: flex; align-items: baseline; gap: 8px; }
+.belt-said-head > b { min-width: 0; overflow-wrap: anywhere; }
+.belt-said-head > .btn { flex: none; margin-left: auto; }
+.belt-file { overflow-wrap: anywhere; color: var(--text-dim); font: var(--text-xs) var(--font-mono); }
+.belt-code { margin: 0; padding: 6px 8px; overflow-x: auto; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 6%, transparent); font: var(--text-xs) / 1.5 var(--font-mono); }
+.belt-code span { display: block; width: max-content; min-width: 100%; }
+.belt-code .on { background: color-mix(in srgb, var(--tone-amber) 16%, transparent); }
+.plan-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
+.plan-rows > b { font-family: var(--font-mono); }
+
+/* ---- Who notifies you (#308) -------------------------------------------- */
+
+.who-open { margin-left: auto; flex: none; }
+.who-row { display: flex; align-items: center; gap: 8px; }
+.who-row > .box-face { width: 22px; height: 22px; }
+.who-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.who-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-words small { color: var(--text-dim); font-size: var(--text-xs); }
+.who-tells { flex: none; }
+.who-tells .convs-view { padding: 3px 8px; font-size: var(--text-xs); }
+.who-menu { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rev-quiet { opacity: .8; }

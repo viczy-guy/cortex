@@ -1,5 +1,5 @@
 /**
- * Settings → About → Send a suggestion (#250): an idea or a problem, as an
+ * Settings → Suggestions (#250): an idea or a problem, as an
  * issue in Ferlo's repository. With a GitHub account connected it is sent
  * from here, and only on the click: Rust checks it and writes it (ADR 0007).
  * Without one: the browser's form filled in, or the text to copy.
@@ -8,7 +8,7 @@
 import { button, copy, el } from "../../shared/dom";
 import { fromRust, t } from "../../shared/i18n";
 import { api, type SuggestionKind } from "../../shared/ipc";
-import { errorLine, group, row, section, sectionFoot, segmented, setText, stackRow, textArea } from "../../shared/ui/kit";
+import { errorLine, group, pageTitle, row, section, sectionFoot, segmented, setText, stackRow, textArea } from "../../shared/ui/kit";
 import { momentMascot } from "../../shared/mascot-moments";
 import { onChange, S } from "../state";
 
@@ -22,15 +22,33 @@ function sender(): string | null {
   return (accounts.find((a) => a.active && a.state === "ok") ?? accounts.find((a) => a.state === "ok"))?.login ?? null;
 }
 
+/** What is being written, for when the page is built again (the island, in another language); not what is on its way. */
+let written: { kind: SuggestionKind; text: string } = { kind: "idea", text: "" };
 let focus: () => void = () => undefined;
 /** The menu bar's "Send a suggestion…" (#250): the box, the cursor in it. */
 export const focusSuggestion = (): void => focus();
-let draft: (kind: SuggestionKind, text: string) => void = () => undefined;
-/** The update screen's "Report the problem" (#265): written for the user to read, never over what they typed. */
-export const draftSuggestion = (kind: SuggestionKind, text: string): void => draft(kind, text);
+/** Something written for the user to read and send, never over what they typed (`false`). */
+let draft: (kind: SuggestionKind, text: string) => boolean = () => false;
+/** The update screen's "Report the problem" (#265): "Something doesn't work", with the failed install written. */
+export async function writeProblem(): Promise<void> {
+  focusSuggestion();
+  const failure = await api.updatesFailure();
+  if (failure) draft("broken", t("suggest.updateFailed", failure.from, failure.to, fromRust(failure.message)));
+}
+/** Home's "Ferlo stopped by itself" (#305): the same, with when and where. */
+export async function writeCrash(): Promise<void> {
+  focusSuggestion();
+  const crash = await api.crashLast();
+  // Not written over what you typed: it is told again at the next launch.
+  if (crash && draft("broken", t("suggest.crashed", new Date(crash.at_ms).toLocaleString(), crash.version, crash.place))) await api.crashSeen();
+}
 
-export function suggestionSection(): HTMLElement {
-  let kind: SuggestionKind = "idea";
+export function suggestionPart(page: HTMLElement): void {
+  page.append(pageTitle(t("nav.suggestion"), t("page.suggestion")), suggestionSection());
+}
+
+function suggestionSection(): HTMLElement {
+  let kind = written.kind;
   /** "Ferlo 0.12.0 · macOS 26.2", from Rust: what goes with it. */
   let about = "";
   let sending = false;
@@ -40,11 +58,13 @@ export function suggestionSection(): HTMLElement {
 
   const kinds = segmented(t("suggest.kind"), KINDS.map((k) => [k, t(`suggest.kind.${k}`)] as const), (k) => {
     kind = k;
+    written.kind = k;
   });
   kinds.set(kind);
   const top = el("div", "sug-top");
   top.append(el("span", "sug-label", t("suggest.kind")), kinds.el);
   const field = textArea(t("suggest.field"), MAX, t("suggest.placeholder"));
+  field.input.value = written.text;
   const as = el("span");
   const line = el("div", "sug-foot");
   line.append(as, field.count);
@@ -79,6 +99,7 @@ export function suggestionSection(): HTMLElement {
   const foot = sectionFoot("");
 
   const draw = (): void => {
+    written = { kind, text: sending ? "" : field.input.value };
     const login = sender();
     const empty = field.input.value.trim() === "";
     as.textContent = login ? [t("suggest.as", login), about].filter(Boolean).join(" · ") : about ? t("suggest.with", about) : "";
@@ -124,13 +145,14 @@ export function suggestionSection(): HTMLElement {
     field.input.focus();
   };
   draft = (k, text) => {
-    if (sending || field.input.value.trim() !== "") return;
+    if (sending || field.input.value.trim() !== "") return false;
     kind = k;
     kinds.set(k);
     field.input.value = text.slice(0, MAX);
     // The count and the buttons: a value set from here fires no input.
     field.input.dispatchEvent(new Event("input"));
     focus();
+    return true;
   };
   field.input.addEventListener("input", draw);
   onChange(draw);
@@ -138,7 +160,8 @@ export function suggestionSection(): HTMLElement {
     about = text;
     draw();
   }, () => undefined);
-  draw();
+  // The count and the buttons: a value set from here fires no input.
+  field.input.dispatchEvent(new Event("input"));
 
   const node = section(t("suggest.title"));
   node.append(form, done, error, foot);

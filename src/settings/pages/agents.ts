@@ -1,7 +1,7 @@
 /**
  * Settings → Agents: Claude Code's hooks (the reviewed installer: the exact
  * diff and a dated backup before writing), the CLIs the box starts (#86),
- * the mini reviewer, the Always rules and, coming later, your own agents.
+ * the Always rules and, coming later, your own agents.
  */
 
 import { button, el } from "../../shared/dom";
@@ -11,8 +11,7 @@ import { type AlwaysRule, api, type HooksPreview, type HooksStatus, type Request
 import { alwaysScope } from "../../shared/rules";
 import { badge, emptyState, errorLine, group, item, pageTitle, row, saved, section, sectionFoot, setBadge, setText, stackRow } from "../../shared/ui/kit";
 import { momentMascot } from "../../shared/mascot-moments";
-import { changed, S } from "../state";
-import { reviewerSection, showReviewer } from "./reviewer";
+import { asking, changed, S } from "../state";
 
 type HookFlow =
   | { phase: "closed" }
@@ -28,7 +27,6 @@ let hooksReading = false;
 let drawHooks: () => void = () => undefined;
 let drawRules: () => void = () => undefined;
 let drawCli: (view: RequestsView | null) => void = () => undefined;
-let reviewerTop: HTMLElement | null = null;
 
 export function hooksLabel({ installed, outdated }: HooksStatus): string {
   return outdated ? t("hooks.outdated") : installed ? t("hooks.connected") : t("hooks.notConnected");
@@ -60,7 +58,9 @@ async function confirmHooks(preview: HooksPreview, removing: boolean): Promise<v
   busy = true;
   drawHooks();
   try {
-    const result = await (removing ? api.hooksUninstall(preview.token) : api.hooksInstall(preview.token));
+    // The system itself asks before they go (#311): `null` is a no, and nothing changed.
+    const result = await (removing ? asking(() => api.hooksUninstall(preview.token)) : api.hooksInstall(preview.token));
+    if (!result) return;
     flow = { phase: "done", backup: result.backup_path };
     S.hooks = await api.hooksStatus();
   } catch (error) {
@@ -211,7 +211,7 @@ function cliSection(): HTMLElement {
       else setBadge(state, agent?.path ? t("cli.found") : t("cli.notFound"), agent?.path ? "ok" : "warn");
     }
   };
-  drawCli(null);
+  drawCli(S.requests);
   return node;
 }
 
@@ -295,7 +295,7 @@ export function rulesFailed(message: string): void {
   changed();
 }
 
-export function agentsPage(page: HTMLElement): void {
+export function agentsPart(page: HTMLElement): void {
   // Agent recipes come later (#92); the maintainer wants the place seen now (#151).
   const create = row(t("create.title"), t("create.note"));
   const createButton = button("", t("create.button"), () => undefined);
@@ -305,18 +305,12 @@ export function agentsPage(page: HTMLElement): void {
   soon.classList.add("soon");
   const yours = section(t("create.section"), badge(t("create.soon"), "plain"));
   yours.append(soon);
-  const reviewer = reviewerSection();
-  reviewerTop = reviewer;
-  page.append(pageTitle(t("nav.agents"), t("page.agents")), hooksSection(), cliSection(), reviewer, rulesSection(), yours);
+  page.append(pageTitle(t("nav.agents"), t("page.agents")), hooksSection(), cliSection(), rulesSection(), yours);
 }
 
-/** The requests' view: the CLIs found, and the reviewer. */
-export function showRequests(view: RequestsView): void {
-  drawCli(view);
-  showReviewer(view.reviewer);
-}
-
-/** The box's "Adjust…" (#86): the reviewer's section, in sight. */
-export function scrollToReviewer(): void {
-  reviewerTop?.scrollIntoView({ block: "start" });
+export const drawAgentsFound = (): void => drawCli(S.requests);
+export function drawAgents(): void {
+  drawHooks();
+  drawRules();
+  drawAgentsFound();
 }

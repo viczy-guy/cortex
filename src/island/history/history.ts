@@ -11,7 +11,8 @@ import { button, copy, el } from "../../shared/dom";
 import { language, t } from "../../shared/i18n";
 import { api, type ConversationHistory, type ConversationListed, type HistoryEntry, type RequestChat } from "../../shared/ipc";
 import type { Mascot } from "../../shared/mascots";
-import { continueInTerminal, newIn, shortFolder } from "../box/ask";
+import { newIn, shortFolder } from "../box/ask";
+import { continueInTerminal } from "../box/shell";
 import { endTerminal } from "../box/terminal";
 import { sticker } from "../helpers/helpers";
 import { agentIcon } from "../notch";
@@ -57,6 +58,9 @@ let focusNext: string | null = null;
 /** And brought into view as it takes them: a row's actions or question, just opened under it. */
 let scrollNext = false;
 
+/** The keys on their way back to this one: drawn twice in a row, the second drawing keeps them too. */
+let returning: string | null = null;
+
 /**
  * A button the island draws anew on every redraw: when the one it replaces
  * had the keyboard's focus, it gets it, so the keys keep their place.
@@ -64,9 +68,12 @@ let scrollNext = false;
 export function keepFocus<T extends HTMLElement>(node: T, key: string): T {
   node.dataset.focus = key;
   const active = document.activeElement;
+  const had = active instanceof HTMLElement && active !== node && active.dataset.focus === key;
   // A place asked for (`focusNext`, given in `historyDrawn`) wins over where the keys were.
-  if (focusNext === null && active instanceof HTMLElement && active !== node && active.dataset.focus === key) {
+  if (focusNext === null && (had || returning === key)) {
+    returning = key;
     queueMicrotask(() => {
+      returning = null;
       if (node.isConnected) node.focus({ preventScroll: true });
     });
   }

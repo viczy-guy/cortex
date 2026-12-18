@@ -1,0 +1,145 @@
+/* ---- The Jira bot (#309): the conversation and the card of a change ----- */
+
+.jira-face { flex: none; }
+.jira-mast { fill: none; stroke: var(--blue-400); stroke-width: 1.6; stroke-linecap: round; }
+.jira-light { fill: var(--amber-400); }
+.jira-ticket { fill: var(--blue-500); }
+.jira-top { fill: var(--blue-400); }
+.jira-screen { fill: var(--ink-950); }
+.jira-eyes { fill: var(--white); }
+.jira-face--thinks .jira-light { animation: jira-light 1.1s ease-in-out infinite; }
+@keyframes jira-light { 50% { opacity: 0.25; } }
+/* It reads: its eyes go along the line and back. */
+.jira-face--thinks .jira-eyes { animation: jira-reads 2.2s ease-in-out infinite; }
+@keyframes jira-reads { 0%, 100% { transform: translateX(-2px); } 55% { transform: translateX(2px); } 70% { transform: translateX(-2px); } }
+.jira-arc { fill: none; stroke: var(--white); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.jira-face--glad .jira-light { fill: var(--tone-green); }
+.jira-face--sad .jira-light { fill: var(--tone-red); }
+
+/* Outside its section (#313): its face and what it does on the closed island... */
+.btn.bot-sign { display: inline-flex; flex: none; align-items: center; gap: 7px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: var(--text-md) var(--font); }
+.bot-sign--says { max-width: 300px; }
+.bot-sign > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notch > .bot-sign:not(.bot-sign--says) { margin-left: 2px; }
+.bot-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--tone-blue) 12%, transparent); }
+.btn.bot-row-go { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.bot-row-go > span { display: flex; flex-direction: column; min-width: 0; font-size: var(--text-sm); }
+.bot-row-go small { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+
+/* ...and, once it ends, its balloon: its face out of the island, what it says in a bubble of its own. */
+.bot-balloon { display: flex; align-items: flex-start; gap: 14px; padding: 6px 2px 2px; --bot: var(--tone-blue); }
+.bot-balloon--sad { --bot: var(--tone-red); }
+.bot-balloon > .jira-face { margin-top: 4px; }
+.bot-bubble {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--bot) 45%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bot) 14%, var(--notch));
+}
+/* Its tail, toward the face. */
+.bot-bubble::before {
+  position: absolute;
+  top: 20px;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  border: inherit;
+  border-width: 0 0 1px 1px;
+  background: inherit;
+  content: "";
+  rotate: 45deg;
+}
+.bot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bot-head > b { font-size: var(--text-md); }
+.bot-ask { overflow: hidden; color: var(--text-dim); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.bot-said { display: -webkit-box; margin: 0; overflow: hidden; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.bot-bubble .btn.jira-tool { align-self: center; opacity: 1; }
+.bot-bubble > .actions { margin-top: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .bot-balloon--new > .jira-face { animation: bot-up 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+  .bot-balloon--new.bot-balloon--sad > .jira-face { animation: bot-up 0.4s ease-out both, shake 0.35s 0.4s 3; }
+  .bot-balloon--new > .bot-bubble { animation: bot-says 0.35s 0.25s cubic-bezier(0.3, 1.4, 0.5, 1) both; transform-origin: 0 26px; }
+}
+@keyframes bot-up { from { opacity: 0; transform: translateY(26px) scale(0.6) rotate(-14deg); } 60% { transform: translateY(-4px) scale(1.06) rotate(5deg); } }
+@keyframes bot-says { from { opacity: 0; transform: scale(0.7); } }
+@media (prefers-reduced-motion: reduce) { .jira-face--thinks :is(.jira-light, .jira-eyes) { animation: none; } }
+/* Nobody looking (#51): still. */
+.island--away :is(.jira-light, .jira-eyes) { animation: none; }
+
+/* The conversation fills what its section has; where you ask stays under it. */
+.main--jira { padding-bottom: 0; }
+.jira-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.jira-head > div { flex: 1; min-width: 120px; }
+.jira-head h2 { margin: 0; font-size: 17px; font-weight: 750; letter-spacing: -0.01em; }
+.jira-head p { margin: 1px 0 0; color: var(--text-dim); font-size: var(--text-sm); }
+.jira-lock { padding: 3px 10px; border: 1px solid var(--surface-border); border-radius: 999px; color: var(--text-dim); font-size: var(--text-xs); white-space: nowrap; }
+.btn.jira-new { width: 26px; height: 26px; padding: 0; font-size: var(--text-lg); line-height: 1; }
+
+.main > .jira-thread { display: flex; flex: 1 0 auto; flex-direction: column; gap: 16px; padding: 6px 2px; }
+.jira-item { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 4px; }
+.jira-you { font-size: var(--text-md); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+/* Your message and, under it, what to do with it: in sight with the pointer, or the keyboard, on it. */
+.jira-mine { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.jira-mine--fix { align-items: stretch; gap: 6px; }
+.jira-mine--fix > .box-field { min-height: 0; line-height: 1.45; }
+.jira-mine--fix > .box-field:focus { border-color: var(--blue-400); }
+.jira-tools { display: flex; justify-content: flex-end; gap: 4px; }
+.jira-said > .jira-tools { justify-content: flex-start; margin: -5px 0 0 -5px; }
+.btn.jira-tool { display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-dim); font-size: var(--text-sm); opacity: 0; transition: opacity 0.12s; }
+:is(.jira-mine, .jira-bot):hover .jira-tool, .jira-tools:focus-within .jira-tool { opacity: 1; }
+.btn.jira-tool:hover { background: var(--fill-hover); color: var(--text); filter: none; }
+.jira-tool-icon { width: 13px; height: 13px; fill: none; stroke: currentcolor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+
+.jira-bot { display: flex; align-items: flex-start; gap: 9px; }
+.jira-said { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; font-size: var(--text-md); line-height: 1.55; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.jira-said :is(p, ul) { margin: 0; }
+.jira-said ul { display: flex; flex-direction: column; gap: 3px; padding-left: 18px; }
+.jira-said code { padding: 1px 4px; border-radius: 4px; background: var(--fill-hover); font: var(--text-sm) var(--font-mono); }
+.btn.jira-link { display: inline; padding: 0; border: 0; background: none; color: var(--blue-300); font: inherit; text-align: left; white-space: normal; }
+.btn.jira-link:hover { text-decoration: underline; filter: none; }
+.btn.jira-strong { font-weight: 600; }
+.btn.jira-again { align-self: flex-start; }
+.jira-note { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
+
+.jira-did { display: flex; flex-direction: column; gap: 3px; color: var(--text-dim); font-size: var(--text-sm); }
+.jira-did > span { display: flex; align-items: baseline; gap: 6px; }
+.jira-did i { flex: none; color: var(--tone-green); font-style: normal; }
+.jira-did .no i { color: var(--tone-red); }
+.jira-did .hist-spin { align-self: center; border-color: var(--blue-400); border-right-color: transparent; }
+
+.jira-hello { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px 0; text-align: center; }
+.jira-hi { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: var(--text-lg); }
+.jira-hi b { color: var(--blue-300); }
+.jira-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.btn.jira-chip { padding: 5px 11px; border: 1px solid var(--surface-border); border-radius: 999px; background: var(--fill-faint); color: var(--text); font-weight: 500; white-space: normal; }
+.btn.jira-chip:hover { background: var(--fill-hover); }
+
+.jira-compose { --ask-color: var(--blue-400); position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 0 4px; background: var(--notch); }
+.jira-field { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-inset); }
+.jira-field:focus-within { border-color: var(--blue-400); }
+.jira-field > .box-field { min-height: 0; padding: 0; border: 0; line-height: 1.45; }
+.jira-compose-row { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); }
+.jira-compose-row > .ask-hint { flex: 1; min-width: 0; }
+
+/* The card: every change whole, what it was beside what it would be. */
+/* Clear of where you ask, which stays over the conversation's end. */
+.jira-card { font-size: var(--text-md); scroll-margin-bottom: 110px; }
+.jira-card .card-head .title { flex: 1; white-space: normal; }
+.jira-changes { display: flex; flex-direction: column; gap: 10px; }
+.jira-changes--cut { max-height: 150px; overflow: hidden; mask-image: linear-gradient(var(--ink-950) 65%, transparent); }
+.jira-change { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.jira-change-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.jira-change-head > :is(span, small) { color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.jira-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; font-size: var(--text-sm); }
+.jira-row > small { min-width: 76px; color: var(--text-dim); font-size: var(--text-xs); }
+.jira-row > i { color: var(--text-dim); font-style: normal; }
+.jira-row > span { padding: 2px 8px; border-radius: 6px; background: var(--fill-hover); overflow-wrap: anywhere; white-space: pre-wrap; }
+.jira-row > .jira-was { color: var(--text-dim); }
+.jira-row > .jira-will { background: color-mix(in srgb, var(--blue-400) 18%, transparent); color: var(--blue-300); font-weight: 600; }
+.jira-text { padding: 7px 10px; border-left: 2px solid var(--tone-green); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--tone-green) 8%, transparent); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }

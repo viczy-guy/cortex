@@ -1,9 +1,13 @@
 //! Ferlo's Tauri app: the windows, the socket server and the commands the
 //! UI calls. `main.rs` only runs it, as in Tauri 2's template.
 
+mod analysis;
 mod atlantis;
 mod autostart;
 mod away;
+mod cleanup;
+mod crash;
+mod day;
 mod displays;
 mod explain;
 mod extensions;
@@ -12,9 +16,12 @@ mod gaze;
 mod github;
 mod hooks;
 mod island;
+mod jira;
 mod language;
+mod people;
 mod photos;
 mod prefs;
+mod question;
 mod reply;
 mod requests;
 mod review;
@@ -22,12 +29,14 @@ mod rules;
 mod server;
 mod state;
 mod suggestion;
+mod tasks;
 mod terminal;
 mod transcripts;
 mod updates;
 
 #[cfg(target_os = "macos")]
 mod macos;
+mod music;
 mod windows;
 
 use std::sync::Mutex;
@@ -36,6 +45,7 @@ use cortex_core::autostart::OpeningScreen;
 use cortex_core::placement::CENTER;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use question::Question;
 use state::{AppState, Snapshot};
 
 use island::*;
@@ -138,12 +148,19 @@ fn hooks_uninstall_preview() -> Result<hooks::Preview, String> {
     hooks::preview_uninstall()
 }
 
-/// Remove the hooks the user just reviewed (`token` from `hooks_uninstall_preview`).
+/// Remove the hooks the user just reviewed (`token` from
+/// `hooks_uninstall_preview`), once the system asked too (#311): none on a no.
 #[tauri::command]
-fn hooks_uninstall(app: AppHandle, token: String) -> Result<hooks::Installed, String> {
+async fn hooks_uninstall(
+    app: AppHandle,
+    token: String,
+) -> Result<Option<hooks::Installed>, String> {
+    if !question::ask(&app, Question::Unhook).await {
+        return Ok(None);
+    }
     let result = hooks::uninstall(&token)?;
     emit_hooks(&app);
-    Ok(result)
+    Ok(Some(result))
 }
 
 fn emit_hooks(app: &AppHandle) {
@@ -152,12 +169,18 @@ fn emit_hooks(app: &AppHandle) {
     }
 }
 
+/// Settings' Quit, once the system asked (#311). The menu bar's quits at once.
 #[tauri::command]
-fn quit(app: AppHandle) {
-    app.exit(0);
+async fn quit(app: AppHandle) {
+    if question::ask(&app, Question::Quit).await {
+        app.exit(0);
+    }
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    // The app's version, which a local build sets over the crate's.
+    crash::watch(context.package_info().version.to_string());
     if server::already_served() {
         eprintln!("cortex: another copy is already running; this one quits");
         return;
@@ -192,10 +215,15 @@ pub fn run() {
         .manage(AppState::with_rules(rules::load()))
         .manage(requests::RequestsState::load())
         .manage(explain::ExplainState::default())
+        .manage(jira::JiraState::default())
+        .manage(music::MusicState::default())
+        .manage(music::site::SiteState::default())
+        .manage(cleanup::CleanupState::default())
+        .manage(analysis::AnalysisState::load())
         .manage(terminal::TerminalState::default())
         .manage(transcripts::TranscriptsState::default())
         .manage(updates::UpdateState::new(prefs.updates))
-        .manage(github::GithubState::new(prefs))
+        .manage(github::GithubState::new(prefs, people::load()))
         .manage(Mutex::new(IslandPlacement {
             position: island.position,
             screen: island.screen,
@@ -222,15 +250,22 @@ pub fn run() {
             github::github_cancel_task,
             github::open_url,
             photos::github_photos,
+            people::github_tell,
+            people::github_tell_new,
+            people::github_find_people,
+            people::github_robot_comments,
             snapshot,
             island::island_fit,
             island::island_pin,
             island::island_cutout,
             prefs::island_prefs,
+            crash::crash_last,
+            crash::crash_seen,
             autostart::autostart_status,
             autostart::autostart_set,
             prefs::island_set_mascot,
             prefs::island_set_size,
+            prefs::island_set_side,
             island::island_screens,
             island::island_set_position,
             island::island_center,
@@ -248,13 +283,20 @@ pub fn run() {
             prefs::look_set_box_layout,
             prefs::look_set_working,
             prefs::island_set_mascot_size,
-            prefs::island_set_tabs,
             extensions::agents_extensions,
             transcripts::conversations_all,
             transcripts::conversation_history,
             transcripts::conversation_folder,
             transcripts::tidy::conversations_hide,
             transcripts::tidy::conversations_trash,
+            day::day_load,
+            day::day_save,
+            tasks::tasks_view,
+            tasks::tasks_change,
+            tasks::tasks_show_file,
+            prefs::tasks_set_lead,
+            prefs::tasks_set_again,
+            prefs::tasks_set_quiet,
             prefs::language_set,
             gaze::island_gaze_origin,
             windows::splash_done,
@@ -294,8 +336,41 @@ pub fn run() {
             requests::requests_reviewer_on,
             requests::requests_dismiss_review,
             explain::explain_plan,
+            cleanup::cleanup_view,
+            cleanup::cleanup_look,
+            cleanup::cleanup_clean,
+            cleanup::cleanup_stop,
+            cleanup::cleanup_quit,
+            cleanup::cleanup_show,
+            cleanup::cleanup_downloads,
+            cleanup::watch::cleanup_warned,
+            cleanup::watch::cleanup_warn,
+            cleanup::watch::cleanup_warn_under,
+            cleanup::folders::cleanup_folders,
+            cleanup::folders::cleanup_folder_pick,
+            cleanup::folders::cleanup_folder_drop,
+            jira::jira_view,
+            jira::jira_ask,
+            jira::jira_answer,
+            jira::jira_stop,
+            jira::jira_clear,
+            jira::jira_open,
+            music::music_view,
+            music::music_look,
+            music::music_do,
+            music::music_covers,
+            music::music_app,
+            music::music_set,
+            music::site::music_site,
+            music::site::music_enter,
+            music::site::music_leave,
+            music::site::music_list,
+            analysis::analysis_view,
+            analysis::analysis_again,
+            analysis::analysis_turn,
             terminal::terminal_open,
             terminal::terminal_write,
+            terminal::terminal_drawn,
             terminal::terminal_resize,
             terminal::terminal_close,
             terminal::terminal_reset,
@@ -308,6 +383,8 @@ pub fn run() {
             if let Err(err) = macos::make_island_panel(&handle) {
                 eprintln!("cortex: panel setup failed, plain window fallback: {err}");
             }
+            #[cfg(target_os = "macos")]
+            macos::island_at_screen_rate(&handle);
             #[cfg(target_os = "macos")]
             if let Err(err) = macos::add_menu_bar_item(&handle, &island.language) {
                 eprintln!("cortex: menu-bar item failed: {err}");
@@ -422,13 +499,15 @@ pub fn run() {
             tauri::async_runtime::spawn(updates::checker(handle.clone()));
             gaze::spawn(handle.clone());
             away::spawn(handle.clone());
+            cleanup::watch::spawn(handle.clone());
+            music::spawn(&handle);
 
             // The janitor (sleeps whenever the board is empty).
             tauri::async_runtime::spawn(server::janitor(handle));
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Cortex")
         .run(|app, event| {
             // Requests asked from the island, and the terminal, end with

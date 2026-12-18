@@ -24,15 +24,15 @@ export function setPhotos(urls: Record<string, string>): void {
 /** Changes with `login`'s photo: a line drawn with it redraws when it comes or is renewed. */
 export const photoKey = (login: string): number => versions.get(login.toLowerCase()) ?? 0;
 
-/** Someone's photo, or their initial, named on hover. */
-export function face(login: string, className: string): HTMLElement {
+/** Someone's photo, or their initial, named on hover. `name`: how they are called, a robot's login being "cursor[bot]". */
+export function face(login: string, className: string, name = login): HTMLElement {
   const url = photos.get(login.toLowerCase());
-  if (!url) return initial(login, className);
+  if (!url) return initial(name, className);
   const img = el("img", className);
   img.alt = "";
-  img.title = login;
+  img.title = name;
   // A photo that does not draw (a damaged file) gives way to the initial.
-  img.addEventListener("error", () => img.replaceWith(initial(login, className)), { once: true });
+  img.addEventListener("error", () => img.replaceWith(initial(name, className)), { once: true });
   img.src = url;
   return img;
 }

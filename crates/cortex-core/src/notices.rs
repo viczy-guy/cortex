@@ -605,7 +605,9 @@ pub fn remember<'a>(
     answers: impl IntoIterator<Item = (&'a str, &'a GithubSummary)>,
 ) {
     for (login, summary) in answers {
-        let keys = summary.notices.iter().map(|n| n.key.clone()).collect();
+        // The quiet ones too (#308): told again after a restart, they are no news.
+        let told = summary.notices.iter().map(|n| &n.key);
+        let keys = told.chain(&summary.hushed).cloned().collect();
         known.insert(login.to_ascii_lowercase(), keys);
     }
 }
@@ -1056,6 +1058,7 @@ pub(crate) mod tests {
             updated_at: String::new(),
             plan: None,
             head: format!("feat/{number}"),
+            head_oid: String::new(),
             requested_at: None,
             requested_by: None,
             node_id: String::new(),
@@ -1069,7 +1072,7 @@ pub(crate) mod tests {
             merged_at: None,
             merged_by: None,
             base: None,
-            you_approved: false,
+            ..PullRequest::default()
         }
     }
 
@@ -1131,7 +1134,7 @@ pub(crate) mod tests {
             failed_runs: vec![],
             notices: vec![],
             atlantis: vec![],
-            off: vec![],
+            ..GithubSummary::default()
         }
     }
 
@@ -1640,7 +1643,7 @@ pub(crate) mod tests {
             failed_runs: Vec::new(),
             notices: keys.iter().map(|k| keyed(k)).collect(),
             atlantis: Vec::new(),
-            off: Vec::new(),
+            ..GithubSummary::default()
         }
     }
 
@@ -1665,6 +1668,17 @@ pub(crate) mod tests {
         assert!(run.news("ana", true, &now).is_empty());
         assert!(LastRun::new(None).news("ana", true, &now).is_empty());
         assert_eq!(known_from_json(&known_to_json(&known)), Some((known, true)));
+    }
+
+    #[test]
+    fn a_quiet_one_that_tells_again_after_a_restart_is_no_news() {
+        let mut s = answered(&["review:a"]);
+        s.hushed = vec!["review:b".into()];
+        let mut known = Known::new();
+        remember(&mut known, [("ana", &s)]);
+        let mut run = LastRun::new(Some((known, true)));
+        let now = [keyed("review:a"), keyed("review:b"), keyed("review:c")];
+        assert_eq!(run.news("ana", true, &now), ["review:c"]);
     }
 
     #[test]

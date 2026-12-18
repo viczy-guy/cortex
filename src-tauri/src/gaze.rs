@@ -128,6 +128,12 @@ fn watch(app: &AppHandle) {
                 continue;
             }
         }
+        // Nobody at the mouse (#157): nothing to follow, once the island knows
+        // it may repaint (a screen just unlocked).
+        if crate::away::away_now() && last.is_some_and(|(_, awake)| awake) {
+            std::thread::sleep(IDLE);
+            continue;
+        }
         if RESHAPED.swap(false, Ordering::Relaxed) || framed_at.elapsed() >= FRAME_EVERY {
             island = None;
         }

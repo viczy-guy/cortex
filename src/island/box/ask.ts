@@ -15,13 +15,13 @@
 
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
-import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestMode, type RequestsView, type Reviewer, type TerminalResume } from "../../shared/ipc";
+import { api, type BoxLayout, type ModelInfo, type RequestAgent, type RequestMode, type RequestsView, type Reviewer } from "../../shared/ipc";
 import { agentGlyph, agentName } from "../notch";
-import { blurTerminal, endTerminal, startTerminal, terminalDrawn, terminalError, terminalFocused, terminalHost, terminalResuming, terminalState } from "./terminal";
+import { openShell } from "./shell";
+import { settingsAt } from "../settings/settings";
 
-type Who = RequestAgent | "terminal";
-/** What a click in the fan asks for: one of them, or your own agents' notice. */
-export type FanPick = Who | "yours";
+/** What a click in the fan asks for: one of them, the Terminal's section (#305), or your own agents' notice. */
+export type FanPick = RequestAgent | "terminal" | "yours";
 
 /** A request as you sent it: what "Trust and send" sends, exactly. */
 interface Pending {
@@ -41,7 +41,7 @@ const MAX_FIELD_HEIGHT = 96;
 
 const state = {
   open: false,
-  who: "claude-code" as Who,
+  who: "claude-code" as RequestAgent,
   models: { "claude-code": "", codex: "" } as Record<RequestAgent, string>,
   modes: { "claude-code": "manual", codex: "edits" } as Record<RequestAgent, RequestMode>,
   /** "" is the agent's own effort. */
@@ -64,14 +64,12 @@ const state = {
   sending: false,
   /** The last choices, taken once from the log. */
   seeded: false,
-  /** The terminal drawn taller (its ⤢). */
-  bigTerminal: false,
   layout: "row" as BoxLayout,
   /** One field: the row shows while you pick (its icon, or Tab). */
   rowShown: false,
   /** The keys go to the row's icon once it is drawn (Tab in one field). */
   focusPuck: false,
-  /** A pick: the keys go where the one picked takes them (its field, its shell), not back to the icon clicked. */
+  /** A pick: the keys go where the one picked takes them (its field), not back to the icon clicked. */
   focusField: false,
   /** The fan is out of the closed island. */
   fan: false,
@@ -86,8 +84,6 @@ const asItCame = (r: Reviewer): boolean =>
 /** The requests' view as the box last drew it: Enter sends what it showed. */
 let lastView: RequestsView | null = null;
 
-/** The terminal had the keys when the island redrew: they go back to it. */
-let terminalHadFocus = false;
 /** One of the row's icons had the keys when the island redrew: they go back to it. */
 let puckHadFocus: string | null = null;
 /** Something out of the box had the keys when the island redrew (the list below it): a redraw never moves them into the box. */
@@ -165,7 +161,7 @@ export const askPicking = (): boolean => state.picking;
 export const askComposing = (): boolean => state.composing;
 
 /** Opened by your click: the island may take the keyboard until it closes. `picked` is the fan's icon you clicked. */
-export function openAsk(picked?: FanPick): void {
+export function openAsk(picked?: Exclude<FanPick, "terminal">): void {
   state.open = true;
   state.fan = false;
   state.menu = null;
@@ -174,8 +170,6 @@ export function openAsk(picked?: FanPick): void {
   state.rowShown = false;
   if (picked === "yours") state.menu = "yours";
   else if (picked) {
-    // The click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
-    if (picked === "terminal" && terminalState() === "off") startTerminal(rerender);
     state.who = picked;
     state.chosen = true;
   }
@@ -200,22 +194,6 @@ export function retryInBox(agent: RequestAgent, folder: string, prompt: string, 
   state.error = why;
 }
 
-/**
- * "Continue" in a conversation's history (#262): the box opens on the
- * terminal, the agent going on with the conversation there. `false` while a
- * shell runs in it: ending it is yours to say.
- */
-export function continueInTerminal(resume: TerminalResume): boolean {
-  const now = terminalState();
-  if (now === "on" || now === "starting") return false;
-  // Started first: opening on the terminal starts your shell only when none is.
-  startTerminal(rerender, resume);
-  openAsk("terminal");
-  // The box is drawn over the list, not over the history the click came from.
-  opened();
-  return true;
-}
-
 /** Closed (Esc, Close, a click elsewhere): what you wrote waits for the next time. */
 export function closeAsk(): void {
   if (!state.open) return;
@@ -225,7 +203,6 @@ export function closeAsk(): void {
   state.wantKeys = false;
   focus = null;
   area?.blur();
-  blurTerminal();
   holdKeys("box", false);
 }
 
@@ -242,8 +219,8 @@ function seed(view: RequestsView | null, folders: string[]): void {
   state.efforts = { "claude-code": last.claude_effort, codex: last.codex_effort };
 }
 
-/** The box at the top of the Agents tab, drawn again on every redraw (the text field is kept): one line closed, all of it open. */
-export function askBox(view: RequestsView | null, sessionFolders: string[]): HTMLElement {
+/** The box at the top of the Agents tab, drawn again on every redraw (the text field is kept): one line closed, all of it open. `bots`, after the terminal: each leads to its own section. */
+export function askBox(view: RequestsView | null, sessionFolders: string[], bots: HTMLElement[]): HTMLElement {
   const folders = [...new Set([...(state.folder ? [state.folder] : []), ...(view?.folders ?? []), ...sessionFolders])];
   lastView = view;
   seed(view, folders);
@@ -259,31 +236,23 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
   box.addEventListener("pointerdown", (event) => {
     if (event.target instanceof Element && event.target.closest("button")) pressedButton = true;
   }, true);
-  // Esc closes the box from anywhere in it, unless a character is being
-  // composed, or it is the shell's (vim, a pager).
-  terminalHadFocus = terminalFocused();
+  // Esc closes the box from anywhere in it, unless a character is being composed.
   const active = document.activeElement;
   keysElsewhere = active instanceof HTMLElement && active !== document.body && active.closest(".ask") === null;
   const focused = active instanceof HTMLElement ? active.closest<HTMLElement>(".ask .ask-puck") : null;
   puckHadFocus = focused?.dataset.who ?? null;
   box.addEventListener("keydown", (event) => {
-    const live = terminalState() === "on" || terminalState() === "starting";
-    const inShell = live && event.target instanceof Element && event.target.closest(".ask-term") !== null;
-    if (event.key === "Escape" && !event.isComposing && !inShell) {
+    if (event.key === "Escape" && !event.isComposing) {
       event.preventDefault();
       shut();
     }
   });
   box.append(head());
-  // One field shows the row while you pick, and with the terminal, which has no field.
-  if (!oneField || state.rowShown || state.who === "terminal") box.append(whoRow(view));
+  // One field shows the row while you pick.
+  if (!oneField || state.rowShown) box.append(whoRow(view, bots));
   if (state.menu === "yours") box.append(yoursNotice());
   if (state.trust) {
     box.append(trustPrompt(state.trust));
-    return box;
-  }
-  if (state.who === "terminal") {
-    box.append(terminalBlock());
     return box;
   }
   // With the reviewer on, the box says what it is, and what it misses, before you send (ADR 0006, 12).
@@ -301,7 +270,7 @@ export function askBox(view: RequestsView | null, sessionFolders: string[]): HTM
 /** Closed: one line, what you wrote kept ("Draft: …"), who answers and where; a click opens it. */
 function closedLine(): HTMLElement {
   const folder = state.folder;
-  const where = state.who === "terminal" ? t("ask.terminal") : [agentName(state.who), ...(folder ? [shortFolder(folder)] : [])].join(" · ");
+  const where = [agentName(state.who), ...(folder ? [shortFolder(folder)] : [])].join(" · ");
   const draft = state.draft.trim().replace(/\s+/g, " ");
   const line = button("ask-closed", "", () => {
     openAsk();
@@ -329,7 +298,7 @@ function head(): HTMLElement {
   return node;
 }
 
-/** Called once the island drew: the keyboard is taken (only now, the box in sight), and the text field gets back its focus and caret; with none (the trust question, the terminal), the box takes the focus, so Esc reaches it. */
+/** Called once the island drew: the keyboard is taken (only now, the box in sight), and the text field gets back its focus and caret; with none (the trust question), the box takes the focus, so Esc reaches it. */
 export function askDrawn(): void {
   const box = document.querySelector<HTMLElement>(".ask");
   const pressed = pressedButton;
@@ -355,17 +324,6 @@ export function askDrawn(): void {
   const puck = keysOn ? box.querySelector<HTMLElement>(`.ask-puck[data-who="${keysOn}"]`) : null;
   if (puck) {
     puck.focus({ preventScroll: true });
-    return;
-  }
-  if (state.who === "terminal" && !state.trust) {
-    if (terminalState() === "on" || terminalState() === "starting") {
-      // The keys go to the shell, unless you are on one of the box's own buttons.
-      terminalDrawn(terminalHadFocus || free);
-      return;
-    }
-    // No shell running: its last words stay in sight, and the box keeps the focus, so Esc closes it.
-    terminalDrawn(false);
-    if (free) box.focus({ preventScroll: true });
     return;
   }
   if (area?.isConnected) {
@@ -454,13 +412,13 @@ function keepCaret(): void {
 }
 
 /** "With" the programs, each by name; your own agents on the right (a notice, for now). */
-function whoRow(view: RequestsView | null): HTMLElement {
+function whoRow(view: RequestsView | null, bots: HTMLElement[]): HTMLElement {
   const row = el("div", "ask-who");
   row.setAttribute("role", "group");
   row.setAttribute("aria-label", t("ask.fan"));
   row.append(el("span", "ask-with", t("ask.with")));
   for (const who of WHO) row.append(puck(who, view, () => pick(who), true));
-  row.append(el("span", "ask-sep"));
+  row.append(...bots, el("span", "ask-sep"));
   const yours = button(`ask-yours${state.menu === "yours" ? " on" : ""}`, `+ ${t("ask.yours")}`, () => {
     state.menu = state.menu === "yours" ? null : "yours";
     rerender();
@@ -473,8 +431,8 @@ function whoRow(view: RequestsView | null): HTMLElement {
 
 const WHO = ["claude-code", "codex", "terminal"] as const;
 
-/** One who answers, in its color: a round icon (the fan), or its icon and name (the box); the one answering now has its ring. */
-function puck(who: Who, view: RequestsView | null, act: () => void, named = false): HTMLButtonElement {
+/** One who answers, in its color: a round icon (the fan), or its icon and name (the box); the one answering now has its ring. The terminal's leads to its section. */
+function puck(who: (typeof WHO)[number], view: RequestsView | null, act: () => void, named = false): HTMLButtonElement {
   const found = who === "terminal" || !view || view.agents.some((a) => a.id === who && a.path !== null);
   const node = button(`ask-puck${named ? " ask-puck--named" : ""}${state.who === who ? " on" : ""}${found ? "" : " missing"}`, "", act);
   node.dataset.who = who;
@@ -513,7 +471,7 @@ const FAN_DROP = 12;
 /** The field: its icon (a click there, in one field, shows who can answer), what you write, Enter. */
 function field(oneField: boolean): HTMLElement {
   const node = el("div", "ask-field");
-  const who = state.who === "terminal" ? "claude-code" : state.who;
+  const who = state.who;
   let lead: HTMLElement;
   if (oneField) {
     lead = button(`ask-lead${state.rowShown ? " on" : ""}`, "", () => {
@@ -549,13 +507,15 @@ export function reviewerBadge(view: RequestsView): HTMLElement {
   } else {
     badge.append(el("span", "ask-reviewer-missing", t("ask.reviewer.noClaude")));
   }
-  badge.append(button("ask-reviewer-adjust", t("ask.reviewer.adjust"), () => void api.openSettings("reviewer").catch(() => { /* Settings stays where it was. */ })));
+  badge.append(button("ask-reviewer-adjust", t("ask.reviewer.adjust"), () => void settingsAt("reviewer")));
   return badge;
 }
 
-function pick(who: Who): void {
-  // A click on the terminal's icon is the click that starts your shell (ADR 0006, 13).
-  if (who === "terminal" && terminalState() === "off") startTerminal(rerender);
+function pick(who: (typeof WHO)[number]): void {
+  if (who === "terminal") {
+    openShell();
+    return;
+  }
   state.who = who;
   state.chosen = true;
   state.menu = null;
@@ -564,64 +524,9 @@ function pick(who: Who): void {
   state.trust = null;
   state.focusField = true;
   // Picked: the caret is back in the field, where it was; in one field, the row goes.
-  if (who !== "terminal") {
-    state.rowShown = false;
-    focus = area ? { start: area.selectionStart, end: area.selectionEnd } : { start: state.draft.length, end: state.draft.length };
-  }
+  state.rowShown = false;
+  focus = area ? { start: area.selectionStart, end: area.selectionEnd } : { start: state.draft.length, end: state.draft.length };
   rerender();
-}
-
-/** The terminal: your shell, or what starts it; its size and its end. */
-function terminalBlock(): HTMLElement {
-  const node = el("div", `ask-term-block${state.bigTerminal ? " big" : ""}`);
-  const now = terminalState();
-  if (now === "off" || now === "failed") {
-    node.append(el("p", "ask-soon", t("ask.term.what")));
-    if (now === "failed") node.append(el("div", "ask-error", terminalFailure(terminalError())));
-    node.append(button("btn-allow ask-term-open", t("ask.term.open"), () => {
-      startTerminal(rerender);
-      rerender();
-    }));
-    return node;
-  }
-  const bar = el("div", "ask-term-bar");
-  const resumed = terminalResuming();
-  const running = resumed ? t("ask.term.resumed", agentName(resumed.agent === "claude" ? "claude-code" : "codex")) : t("ask.term.shell");
-  bar.append(el("span", "ask-term-state", now === "ended" ? t("ask.term.ended") : running));
-  const size = button("btn-icon", state.bigTerminal ? "⤡" : "⤢", () => {
-    state.bigTerminal = !state.bigTerminal;
-    rerender();
-  });
-  size.title = t(state.bigTerminal ? "ask.term.smaller" : "ask.term.bigger");
-  size.setAttribute("aria-label", size.title);
-  const next = now === "ended"
-    ? button("btn-neutral", t("ask.term.again"), () => {
-      startTerminal(rerender);
-      rerender();
-    })
-    : button("btn-neutral", t("ask.term.end"), () => {
-      endTerminal();
-      rerender();
-    });
-  bar.append(size, next);
-  node.append(bar, terminalHost());
-  return node;
-}
-
-/** Why the terminal did not start, in words. */
-function terminalFailure(code: string): string {
-  switch (code) {
-    case "closing":
-      return t("ask.err.closing");
-    case "gone":
-      return t("ask.term.gone");
-    case "no-folder":
-      return t("ask.term.noFolder");
-    case "no-agent":
-      return t("ask.term.noAgent");
-    default:
-      return t("ask.term.failed");
-  }
 }
 
 /** A terminal's mark: a window, its bar, and a cursor in the brand's color. */
@@ -651,7 +556,7 @@ function yoursNotice(): HTMLElement {
   box.append(head, el("p", undefined, t("ask.yours.text")));
   const actions = el("div", "actions");
   actions.append(
-    button("btn-neutral", t("ask.yours.reviewer"), () => void api.openSettings()),
+    button("btn-neutral", t("ask.yours.reviewer"), () => void settingsAt("reviewer")),
     button("btn-neutral", t("ask.yours.ok"), () => {
       state.menu = null;
       rerender();
@@ -707,7 +612,7 @@ function quietLine(view: RequestsView | null): HTMLElement {
   const folder = option("folder", t("ask.folderWord"), where ? shortFolder(where) : t("ask.folderPick"), state.menu, toggleMenu);
   folder.title = where ?? t("ask.folderPick");
   line.append(folder);
-  if (state.who !== "terminal") line.append(...agentOptions(view, state.who, state.menu, toggleMenu));
+  line.append(...agentOptions(view, state.who, state.menu, toggleMenu));
   return line;
 }
 
@@ -802,9 +707,8 @@ function modesOf(view: RequestsView | null, agent: RequestAgent): RequestMode[] 
 }
 
 /** The mode menu: each of the agent's modes, what it does, the one picked. */
-function modeMenu(view: RequestsView | null, who: Who, done: () => void): HTMLElement {
+function modeMenu(view: RequestsView | null, agent: RequestAgent, done: () => void): HTMLElement {
   const menu = el("div", "ask-menu ask-menu--modes");
-  const agent = who === "terminal" ? "claude-code" : who;
   menu.append(el("div", "ask-menu-title", t("ask.mode.title")));
   for (const mode of modesOf(view, agent)) {
     const on = mode === state.modes[agent];
@@ -892,9 +796,8 @@ const ultracodeOn = (view: RequestsView | null, agent: RequestAgent): boolean =>
   agent === "claude-code" && state.ultracode && view?.agents.some((a) => a.id === agent && a.ultracode) === true;
 
 /** The model menu: each model with what it is for; under them the effort, and Ultracode for Claude Code. */
-function modelMenu(view: RequestsView | null, who: Who, done: () => void): HTMLElement {
+function modelMenu(view: RequestsView | null, agent: RequestAgent, done: () => void): HTMLElement {
   const menu = el("div", "ask-menu ask-menu--models");
-  const agent = who === "terminal" ? "claude-code" : who;
   menu.append(el("div", "ask-menu-title", t("ask.model.title")));
   const list = el("div", "ask-menu-list");
   const chosen = chosenModel(view, agent);
@@ -966,10 +869,10 @@ export function shortFolder(path: string): string {
 }
 
 /** What Rust answers when a request does not start, worded for you (the box's, or a reply's to `who`, #263); anything else is the CLI's own. */
-export function errorText(code: string, who: Who = state.who): string {
+export function errorText(code: string, who: RequestAgent = state.who): string {
   switch (code) {
     case "missing-agent":
-      return t("ask.err.missing", agentName(who === "terminal" ? "claude-code" : who));
+      return t("ask.err.missing", agentName(who));
     case "busy":
       return t("ask.err.busy");
     case "invalid":
@@ -991,7 +894,7 @@ export function errorText(code: string, who: Who = state.who): string {
 
 /** Your Enter: the request goes, or the box says why not. */
 async function submit(): Promise<void> {
-  if (state.sending || state.who === "terminal") return;
+  if (state.sending) return;
   const prompt = state.draft.trim();
   if (!prompt) return;
   if (!state.folder) {

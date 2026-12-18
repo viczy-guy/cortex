@@ -67,7 +67,12 @@ picture, with drawings, is in [docs/visao](visao/README.md) (in Portuguese).
       reactions; sounds to pick; a new Settings with a light look; a 3D
       opening, first steps, and updating as a drive at night (the v0.12.0
       milestone).
-- [ ] **A5 · v0.13.0 — More agents.** Codex CLI and Gemini CLI started anywhere
+- [ ] **A4c · v0.13.0 — The new island.** One island in place of today's:
+      closed, only what waits for you, with a peek; open, a sidebar with Home,
+      Agents, PRs (and the analysis of a pull request, off until you turn it
+      on), Atlantis and the Terminal; notices that stay until they are over
+      (#305).
+- [ ] **A5 — More agents,** after the new island. Codex CLI and Gemini CLI started anywhere
       (their own hooks, not only from the island's box); showing when one
       agent calls another (#87); Always rules per agent and per folder; a red
       card with no Always for destructive actions.

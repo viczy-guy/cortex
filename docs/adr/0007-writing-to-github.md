@@ -18,7 +18,8 @@ writes come later (approving a pull request, #91; replying, #261; Atlantis,
    agent's word: each write is one command, which the page calls only from
    its button. Rust cannot tell a click from a call, so the window that
    may call it is trusted as it is for the hooks it installs: only Settings
-   is granted the suggestion's command, only the island a review's (#91),
+   (its window, and since #311 its pages in the island) is granted the
+   suggestion's command, only the island a review's (#91),
    a reply's (#261) and Atlantis's (#163), and each runs only Ferlo's own
    code and draws data
    with `textContent` (the island already answers the agents' permission

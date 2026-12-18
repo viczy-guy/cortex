@@ -1,6 +1,5 @@
 /* The grip (#221): two strokes in the open island's corner away from its
-   edge. Dragged, the island grows; while it is dragged the list takes all
-   the height asked, so the island follows the pointer. */
+   edge. Dragged, the island grows. */
 .island:has(> .island-grip) { position: relative; }
 .island-grip {
   position: absolute;
@@ -18,4 +17,3 @@
 .island[data-position="right"] > .island-grip { right: auto; left: 6px; transform: scaleX(-1); cursor: nesw-resize; }
 .island[data-position="bottom-left"] > .island-grip { bottom: auto; top: 6px; transform: scaleY(-1); cursor: nesw-resize; }
 .island[data-position="bottom-right"] > .island-grip { right: auto; bottom: auto; left: 6px; top: 6px; transform: scale(-1); }
-.island[data-resizing] .panel { min-height: calc(330px + var(--grow-h, 0px)); }

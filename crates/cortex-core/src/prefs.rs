@@ -1,8 +1,10 @@
 //! Versioned, opt-in application preferences.
+use crate::cleanup::warn::DISK_UNDER;
 use crate::github::{is_valid_login, MAX_ACCOUNTS};
 use crate::look::is_color;
 use crate::notices::is_notice_switch;
-use crate::placement::{is_offset, is_position, open_size, CENTER};
+use crate::placement::{is_offset, is_position, open_size, side_width, CENTER};
+use crate::tasks::{MEETING_LEADS, URGENT_AGAIN};
 use serde_json::Value;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Prefs {
@@ -46,14 +48,16 @@ pub struct Prefs {
     /// The open island's size dragged by its grip (#221), width and height;
     /// `None` is the size as it comes.
     pub island_size: Option<[f64; 2]>,
+    /// The open island's sidebar, as its line dragged it; `None` is as it comes.
+    pub island_side: Option<u16>,
     /// How the closed island shows an agent at work (#226), one of
     /// [`WORKING_LOOKS`]; `None` is the ring.
     pub working: Option<String>,
     /// The mascot's size on the island (#254), one of [`MASCOT_SIZES`];
     /// `None` is small.
     pub mascot_size: Option<String>,
-    /// The open island's tabs in the order the user dragged them (#255),
-    /// each of [`ISLAND_TABS`] once; `None` is the factory order.
+    /// The order of the tabs the open island had until its sidebar (#255):
+    /// nothing reads it now, only kept for a version before that.
     pub island_tabs: Option<Vec<String>>,
     /// Notices alike join until you look (#258); `None` means on.
     pub join_notices: Option<bool>,
@@ -65,6 +69,35 @@ pub struct Prefs {
     pub sound_volume: Option<u8>,
     pub sound_for: Option<String>,
     pub quiet_hours: Option<bool>,
+    /// Tasks (#307): how long before a meeting to tell, one of
+    /// [`MEETING_LEADS`] (`None` is 10 minutes); every how many minutes an
+    /// urgent reminder sounds again, one of [`URGENT_AGAIN`] (`None` is 5);
+    /// and whether it sounds in the quiet hours (`None` means yes).
+    pub task_lead: Option<u16>,
+    pub task_again: Option<u8>,
+    pub task_quiet: Option<bool>,
+    /// Cleanup's warnings (#312): memory short, disk almost full (`None` is
+    /// on) and what an agent left running (`None` is off); under how many GB
+    /// free, one of [`DISK_UNDER`]; and when the disk was last told of.
+    pub warn_memory: Option<bool>,
+    pub warn_disk: Option<bool>,
+    pub warn_left: Option<bool>,
+    pub warn_disk_under: Option<u8>,
+    pub disk_told: Option<u64>,
+    /// The music (#314): on the island, and its bars on the closed one (`None`
+    /// is on for both); Spotify opened with its window, and closed after ten
+    /// minutes paused (`None` is off for both).
+    pub music: Option<bool>,
+    pub music_bars: Option<bool>,
+    pub music_window: Option<bool>,
+    pub music_closes: Option<bool>,
+    /// The version of Ferlo the Mac last let ask things of Spotify: another
+    /// one would be asked about again, and only a click of yours may do that.
+    pub music_allowed: Option<String>,
+    /// Your app at Spotify's site (#315), and whether you are signed in there:
+    /// the key itself is in the Mac's Keychain, never here.
+    pub music_client: Option<String>,
+    pub music_signed: Option<bool>,
 }
 
 /// The row of icons over the box, one field alone, or a fan out of the island.
@@ -303,6 +336,33 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
             .filter(|s| is_sound_scope(s))
             .map(str::to_owned),
         quiet_hours: v.get("quiet_hours").and_then(Value::as_bool),
+        task_lead: MEETING_LEADS
+            .into_iter()
+            .find(|&n| v["task_lead"].as_u64() == Some(n.into())),
+        task_again: URGENT_AGAIN
+            .into_iter()
+            .find(|&n| v["task_again"].as_u64() == Some(n.into())),
+        task_quiet: v.get("task_quiet").and_then(Value::as_bool),
+        warn_memory: v.get("warn_memory").and_then(Value::as_bool),
+        warn_disk: v.get("warn_disk").and_then(Value::as_bool),
+        warn_left: v.get("warn_left").and_then(Value::as_bool),
+        warn_disk_under: DISK_UNDER
+            .into_iter()
+            .find(|&n| v["warn_disk_under"].as_u64() == Some(n.into())),
+        disk_told: v["disk_told"].as_u64(),
+        music: v.get("music").and_then(Value::as_bool),
+        music_bars: v.get("music_bars").and_then(Value::as_bool),
+        music_window: v.get("music_window").and_then(Value::as_bool),
+        music_closes: v.get("music_closes").and_then(Value::as_bool),
+        music_allowed: v["music_allowed"]
+            .as_str()
+            .filter(|s| s.len() <= 40)
+            .map(str::to_owned),
+        music_client: v["music_client"]
+            .as_str()
+            .filter(|id| crate::music::site::is_client_id(id))
+            .map(str::to_owned),
+        music_signed: v.get("music_signed").and_then(Value::as_bool),
         island_tabs: v["island_tabs"].as_array().and_then(|tabs| {
             let mut order: Vec<&str> = tabs.iter().map(Value::as_str).collect::<Option<_>>()?;
             // The Conversations tab went in 0.12.0 (#263): an order dragged before keeps the rest.
@@ -319,16 +379,45 @@ pub fn checked_prefs_from_json(json: &str) -> Option<Prefs> {
                 .and_then(|(w, h)| open_size(w, h)),
             _ => None,
         },
+        island_side: v["island_side"].as_f64().and_then(side_width),
     })
 }
 
 pub fn prefs_to_json(prefs: &Prefs) -> String {
-    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours})
+    serde_json::json!({"version":1,"github":prefs.github,"github_hidden":prefs.github_hidden,"github_notices_off":prefs.github_notices_off,"updates":prefs.updates,"mascot":prefs.mascot,"sound":prefs.sound,"lively":prefs.lively,"launch_at_login":prefs.launch_at_login,"island_position":prefs.island_position,"island_offset":prefs.island_offset,"island_screen":prefs.island_screen,"last_version":prefs.last_version,"language":prefs.language,"color_main":prefs.color_main,"color_body":prefs.color_body,"color_bandana":prefs.color_bandana,"opening":prefs.opening,"opening_sound":prefs.opening_sound,"box_layout":prefs.box_layout,"island_size":prefs.island_size,"island_side":prefs.island_side,"working":prefs.working,"mascot_size":prefs.mascot_size,"island_tabs":prefs.island_tabs,"join_notices":prefs.join_notices,"sound_family":prefs.sound_family,"sound_volume":prefs.sound_volume,"sound_for":prefs.sound_for,"quiet_hours":prefs.quiet_hours,"task_lead":prefs.task_lead,"task_again":prefs.task_again,"task_quiet":prefs.task_quiet,"warn_memory":prefs.warn_memory,"warn_disk":prefs.warn_disk,"warn_left":prefs.warn_left,"warn_disk_under":prefs.warn_disk_under,"disk_told":prefs.disk_told,"music":prefs.music,"music_bars":prefs.music_bars,"music_window":prefs.music_window,"music_closes":prefs.music_closes,"music_allowed":prefs.music_allowed,"music_client":prefs.music_client,"music_signed":prefs.music_signed})
         .to_string()
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tasks_choices_round_trip_and_unknown_ones_are_the_factorys() {
+        let p = Prefs {
+            task_lead: Some(0),
+            task_again: Some(15),
+            task_quiet: Some(false),
+            ..Prefs::default()
+        };
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        let odd = prefs_from_json(r#"{"version":1,"task_lead":7,"task_again":-5,"task_quiet":1}"#);
+        assert_eq!(odd, Prefs::default());
+    }
+
+    #[test]
+    fn the_warnings_choices_round_trip_and_unknown_ones_are_the_factorys() {
+        let p = Prefs {
+            warn_memory: Some(false),
+            warn_disk: Some(true),
+            warn_left: Some(true),
+            warn_disk_under: Some(50),
+            disk_told: Some(1_800_000_000_000),
+            ..Prefs::default()
+        };
+        assert_eq!(prefs_from_json(&prefs_to_json(&p)), p);
+        let odd = r#"{"version":1,"warn_memory":1,"warn_disk_under":7,"disk_told":"x"}"#;
+        assert_eq!(prefs_from_json(odd), Prefs::default());
+    }
 
     #[test]
     fn a_dragged_island_offset_round_trips_and_a_broken_one_is_the_middle() {

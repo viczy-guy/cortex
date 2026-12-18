@@ -12,6 +12,7 @@ fn the_reviewer_is_kept_as_it_may_be() {
         strictness: Strictness::Strict,
         model: ReviewModel::Fast,
         instruction: format!("Line one\nline two {}", "x".repeat(400)),
+        ..Reviewer::default()
     }
     .clean();
     assert_eq!(messy.name.chars().count(), 24);

@@ -1,5 +1,5 @@
 /**
- * Settings → General: opening at login, the update check (#127) and the
+ * Settings → General → The app: opening at login, the update check (#127) and the
  * language (#154).
  */
 
@@ -39,7 +39,7 @@ export function updatesBadge({ state }: UpdateStatus): [string, Tone] {
   return ["", ""];
 }
 
-export function generalPage(page: HTMLElement): void {
+export function generalPart(page: HTMLElement): void {
   const startupError = errorLine();
   const startup = switchRow(t("block.startup"), t("startup.note"), (on) => void setStartup(on, startupError));
 
@@ -101,6 +101,18 @@ export function generalPage(page: HTMLElement): void {
     languages.disable(languageBusy || !S.island);
   };
   draw();
+}
+
+/** Nothing tells when it changes in the other place Settings is in, or in the system's own: read when shown. */
+export async function refreshStartup(): Promise<void> {
+  if (startupBusy || !S.startup) return;
+  const before = S.startup;
+  const now = await api.autostartStatus().catch(() => before);
+  // Changed here meanwhile: that is newer.
+  if (startupBusy || S.startup !== before) return;
+  S.startup = now;
+  draw();
+  changed();
 }
 
 async function setStartup(enabled: boolean, error: HTMLElement): Promise<void> {

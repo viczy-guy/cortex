@@ -19,6 +19,8 @@ export interface FieldOptions {
   onEscape: () => void;
   /** One line, for a search (#262): ↩ is `onSubmit` too. */
   line?: true;
+  /** What is in it at first. */
+  value?: string;
   /** ↩ is `onSubmit` and ⇧↩ breaks the line, as in the box: a conversation's reply (#263). */
   enterSends?: true;
 }
@@ -62,6 +64,7 @@ export function textField(key: string, options: FieldOptions, focus = false): HT
       node.className = "box-field";
       node.rows = 3;
     }
+    node.value = options.value ?? "";
     // Either one, to its events: an element.
     const events: HTMLElement = node;
     const made: Field = { node, options, caret: null };

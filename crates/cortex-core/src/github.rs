@@ -155,7 +155,7 @@ pub fn overall_state(accounts: impl Iterator<Item = &'static str>) -> &'static s
 pub const MAX_PULLS: usize = 20;
 /// A pull request's checks shown by name, and its approvers named (#255).
 const MAX_CHECK_RUNS: usize = 8;
-const MAX_CHECK_NAME_CHARS: usize = 60;
+pub(crate) const MAX_CHECK_NAME_CHARS: usize = 60;
 const MAX_APPROVERS: usize = 3;
 /// The reviewers' latest opinions read, `latestOpinionatedReviews(last: 10)`:
 /// every change asked among them is told (#260).
@@ -172,42 +172,44 @@ pub const QUERY: &str = r#"query {
     issueCount
     nodes { ... on PullRequest { id number title url isDraft reviewDecision updatedAt headRefName repository { nameWithOwner } author { login } additions deletions changedFiles
       latestOpinionatedReviews(last: 10) { nodes { state submittedAt fullDatabaseId author { __typename login } } }
-      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt checkSuite { app { slug name logoUrl } } } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
   reviews: search(query: "is:open is:pr review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 20) {
     issueCount
-    nodes { ... on PullRequest { id number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login } additions deletions changedFiles
+    nodes { ... on PullRequest { id number title url isDraft reviewDecision updatedAt headRefOid repository { nameWithOwner } author { __typename login avatarUrl ... on User { name } } additions deletions changedFiles
       timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 10) { nodes { ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } } } } }
-      commits(last: 1) { nodes { commit { statusCheckRollup { state } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt checkSuite { app { slug name logoUrl } } } ... on StatusContext { context state } } } } status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
   merged: search(query: "is:pr is:merged author:@me archived:false sort:updated-desc", type: ISSUE, first: 5) {
-    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt repository { nameWithOwner } author { login }
+    nodes { ... on PullRequest { number title url isDraft reviewDecision updatedAt mergedAt repository { nameWithOwner } author { login }
       commits(last: 1) { nodes { commit { status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
   approved: search(query: "is:pr is:merged reviewed-by:@me review:approved archived:false sort:updated-desc", type: ISSUE, first: 10) {
-    nodes { ... on PullRequest { number title url isDraft updatedAt mergedAt mergedBy { login } baseRefName repository { nameWithOwner } author { login } additions deletions changedFiles
+    nodes { ... on PullRequest { number title url isDraft updatedAt mergedAt mergedBy { login } baseRefName repository { nameWithOwner } author { __typename login avatarUrl ... on User { name } } additions deletions changedFiles
       latestOpinionatedReviews(last: 10) { nodes { state author { login } } }
       commits(last: 1) { nodes { commit { status { contexts { context state description createdAt targetUrl creator { login } } } } } } } }
   }
 }"#;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Checks {
     Passing,
     Failing,
     Pending,
+    #[default]
     None,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Review {
     Approved,
     ChangesRequested,
     Required,
+    #[default]
     None,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct PullRequest {
     pub repo: String,
     pub number: u64,
@@ -215,10 +217,19 @@ pub struct PullRequest {
     pub url: String,
     pub draft: bool,
     pub author: Option<String>,
+    /// Another's: their name, whether GitHub says it is a robot, and where a
+    /// robot's image is (#308).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author_name: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub author_bot: bool,
+    #[serde(skip)]
+    pub author_logo: Option<String>,
+    /// Whether it tells the user, by what they chose of its author (#308).
+    pub tell: crate::people::Tell,
     pub checks: Checks,
     pub review: Review,
     /// Changes with every push and comment: when unchanged, its plan is too.
-    #[serde(skip)]
     pub updated_at: String,
     /// Its latest Atlantis run, from the statuses; the shell adds the
     /// detail of the plan comment (#161).
@@ -226,6 +237,9 @@ pub struct PullRequest {
     /// Its branch: a failed run there is this pull request failing.
     #[serde(skip)]
     pub head: String,
+    /// On a review request: the commit it is at, so each is analysed once (#305).
+    #[serde(skip)]
+    pub head_oid: String,
     /// On a review request: when the user's review was asked for, as GitHub
     /// writes it (ISO 8601), for how long it waits; and who asked (#179).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -254,9 +268,9 @@ pub struct PullRequest {
     /// the newest first; never a bot's (#260).
     #[serde(skip)]
     pub changes: Vec<Change>,
-    /// One merged that the user reviewed: when, by whom, into which branch,
-    /// and whether the user's latest review approved it (#260).
-    #[serde(skip)]
+    /// One merged: when; and one the user reviewed, by whom, into which
+    /// branch, and whether the user's latest review approved it (#260).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub merged_at: Option<String>,
     #[serde(skip)]
     pub merged_by: Option<String>,
@@ -264,6 +278,9 @@ pub struct PullRequest {
     pub base: Option<String>,
     #[serde(skip)]
     pub you_approved: bool,
+    /// The robots at work on it, and the ones that wrote (#308).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub robots: Vec<crate::robots::Robot>,
 }
 
 /// A change request standing on the user's pull request (#260): who, when,
@@ -282,6 +299,41 @@ pub struct CheckRun {
     pub state: Checks,
 }
 
+pub(crate) fn urgency(c: &Checks) -> u8 {
+    match c {
+        Checks::Failing => 0,
+        Checks::Pending => 1,
+        _ => 2,
+    }
+}
+
+/// One check of a rollup: its whole name and its state; none for one that
+/// says neither.
+pub(crate) fn check_state(node: &Value) -> Option<(String, Checks)> {
+    let (name, state) = if node["__typename"] == "CheckRun" {
+        let state = match (node["status"].as_str(), node["conclusion"].as_str()) {
+            (Some("COMPLETED"), Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) => Checks::Passing,
+            (
+                Some("COMPLETED"),
+                Some("FAILURE" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE"),
+            ) => Checks::Failing,
+            (Some("COMPLETED"), _) | (None, _) => return None,
+            _ => Checks::Pending,
+        };
+        (node["name"].as_str(), state)
+    } else {
+        let state = match node["state"].as_str() {
+            Some("SUCCESS") => Checks::Passing,
+            Some("FAILURE" | "ERROR") => Checks::Failing,
+            Some("PENDING" | "EXPECTED") => Checks::Pending,
+            _ => return None,
+        };
+        (node["context"].as_str(), state)
+    };
+    let name = name.map(clean_line).filter(|n| !n.is_empty())?;
+    Some((name, state))
+}
+
 /// Its checks by name, each once in its most urgent state, the failing first.
 /// None when the rollup failed and its failing check was not among those read:
 /// the rest alone would look green.
@@ -293,38 +345,10 @@ fn check_runs(n: &Value) -> Vec<CheckRun> {
     else {
         return Vec::new();
     };
-    let urgency = |c: &Checks| match c {
-        Checks::Failing => 0,
-        Checks::Pending => 1,
-        _ => 2,
-    };
     // By the whole name: two long names alike in their first characters stay two.
     let mut runs: Vec<(String, CheckRun)> = Vec::new();
     for node in nodes {
-        let (name, state) = if node["__typename"] == "CheckRun" {
-            let state = match (node["status"].as_str(), node["conclusion"].as_str()) {
-                (Some("COMPLETED"), Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) => Checks::Passing,
-                (
-                    Some("COMPLETED"),
-                    Some(
-                        "FAILURE" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED"
-                        | "STARTUP_FAILURE",
-                    ),
-                ) => Checks::Failing,
-                (Some("COMPLETED"), _) | (None, _) => continue,
-                _ => Checks::Pending,
-            };
-            (node["name"].as_str(), state)
-        } else {
-            let state = match node["state"].as_str() {
-                Some("SUCCESS") => Checks::Passing,
-                Some("FAILURE" | "ERROR") => Checks::Failing,
-                Some("PENDING" | "EXPECTED") => Checks::Pending,
-                _ => continue,
-            };
-            (node["context"].as_str(), state)
-        };
-        let Some(name) = name.map(clean_line).filter(|n| !n.is_empty()) else {
+        let Some((name, state)) = check_state(node) else {
             continue;
         };
         match runs.iter_mut().find(|(whole, _)| *whole == name) {
@@ -389,7 +413,7 @@ fn clean_line(text: &str) -> String {
         .collect();
     clean.trim().to_owned()
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct GithubSummary {
     pub login: String,
     pub mine: Vec<PullRequest>,
@@ -403,6 +427,16 @@ pub struct GithubSummary {
     pub merged: Vec<PullRequest>,
     /// Others' pull requests the user approved, lately merged (#260).
     pub approved_merged: Vec<PullRequest>,
+    /// The ones of whoever the user hid (#308): the open ones are only
+    /// counted, behind a click; the merged ones are kept for a change of mind.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<PullRequest>,
+    #[serde(skip)]
+    pub hidden_merged: Vec<PullRequest>,
+    /// The keys of the notices their choice keeps quiet: told again, they
+    /// are no news.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hushed: Vec<String>,
     /// What GitHub's notifications mark for the user, and the words of the
     /// comments and reviews behind them; filled in by the shell (#260).
     #[serde(skip)]
@@ -432,7 +466,8 @@ impl GithubSummary {
             .count()
     }
     /// Whether the URL is one of the links in this summary, a plan
-    /// comment's and an Atlantis live log's included (#173).
+    /// comment's and an Atlantis live log's included (#173), and a comment
+    /// on one of its pull requests (#308).
     pub fn has_url(&self, url: &str) -> bool {
         let in_plan = |plan: Option<&crate::atlantis::Plan>| plan.is_some_and(|p| p.has_link(url));
         self.mine
@@ -440,7 +475,12 @@ impl GithubSummary {
             .chain(&self.review_requests)
             .chain(&self.merged)
             .chain(&self.approved_merged)
-            .any(|p| p.url == url || in_plan(p.plan.as_ref()))
+            .chain(&self.hidden)
+            .any(|p| {
+                p.url == url
+                    || in_plan(p.plan.as_ref())
+                    || crate::robots::is_comment_of(url, &p.url)
+            })
             || self
                 .notices
                 .iter()
@@ -559,6 +599,12 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                 url: url.into(),
                 draft: n["isDraft"].as_bool().unwrap_or(false),
                 author: login("author"),
+                author_name: n["author"]["name"]
+                    .as_str()
+                    .and_then(crate::people::person_name),
+                author_bot: n["author"]["__typename"] == "Bot",
+                author_logo: n["author"]["avatarUrl"].as_str().map(str::to_owned),
+                tell: Default::default(),
                 checks,
                 review,
                 updated_at: updated_at.into(),
@@ -583,6 +629,13 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                 head: n["headRefName"]
                     .as_str()
                     .filter(|h| h.chars().count() <= 255)
+                    .unwrap_or_default()
+                    .into(),
+                head_oid: n["headRefOid"]
+                    .as_str()
+                    .filter(|o| {
+                        (40..=64).contains(&o.len()) && o.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
                     .unwrap_or_default()
                     .into(),
                 requested_at,
@@ -617,6 +670,7 @@ fn pulls(v: &Value, viewer: &str) -> Vec<PullRequest> {
                 you_approved: approvals
                     .iter()
                     .any(|(by, ..)| by.eq_ignore_ascii_case(viewer)),
+                robots: crate::robots::robots(n),
             })
         })
         .take(MAX_PULLS)
@@ -653,12 +707,7 @@ pub fn parse_summary(json: &str, now_ms: u64) -> Option<GithubSummary> {
             .into_iter()
             .filter(|p| p.you_approved && p.merged_at.is_some())
             .collect(),
-        marks: Vec::new(),
-        quotes: std::collections::BTreeMap::new(),
-        failed_runs: Vec::new(),
-        notices: Vec::new(),
-        atlantis: Vec::new(),
-        off: Vec::new(),
+        ..GithubSummary::default()
     })
 }
 #[cfg(test)]
@@ -1230,6 +1279,9 @@ mod tests {
         let p = &s.approved_merged[0];
         assert_eq!(p.number, 1);
         assert_eq!(p.merged_at.as_deref(), Some("2026-12-05T10:00:00Z"));
+        // The screen says the hour.
+        let sent = serde_json::to_value(p).unwrap();
+        assert_eq!(sent["merged_at"], "2026-12-05T10:00:00Z");
         assert_eq!(p.merged_by.as_deref(), Some("ana"));
         assert_eq!(p.base.as_deref(), Some("main"));
         assert!(s.has_url(&p.url));

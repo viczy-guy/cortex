@@ -102,14 +102,16 @@ export function arrive(state: Arrivals, notice: Arrival, now: number, standing: 
   const [said] = state.saying ? rest(state.saying.entry) : [];
   const left: Arrivals = { saying: state.saying && said ? { ...state.saying, entry: said } : null, waiting: state.waiting.flatMap(rest), groups };
   if (open) {
-    const group = { ...open, keys: open.keys.includes(notice.key) ? open.keys : [...open.keys, notice.key] };
+    // One already in it came again (the same agent finished once more): that is news, it rings.
+    const joined = !open.keys.includes(notice.key);
+    const group = joined ? { ...open, keys: [...open.keys, notice.key] } : open;
     const next = { ...left, groups: groups.map((g) => (g === open ? group : g)) };
     const shown = next.saying;
     if (shown?.entry.id === group.id) {
       const ms = next.waiting.length > 0 ? shown.ms : Math.max(shown.ms, shownFor(shown, now) + SAY_SHORT_MS);
-      return { state: { ...next, saying: { ...shown, ms } }, joined: true };
+      return { state: { ...next, saying: { ...shown, ms } }, joined };
     }
-    return { state: line(next, { id: group.id, tone: notice.tone }, now), joined: true };
+    return { state: line(next, { id: group.id, tone: notice.tone }, now), joined };
   }
   if (kind !== null) {
     const group: Group = { id: `group:${kind}:${now}:${notice.key}`, kind, keys: [notice.key], at: now };

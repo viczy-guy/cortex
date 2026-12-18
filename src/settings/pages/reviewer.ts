@@ -1,5 +1,5 @@
 /**
- * Settings → Agents → Mini reviewer (#86, ADR 0006): experimental, off by
+ * Settings → Reviewer (#86, ADR 0006): experimental, off by
  * default, it only reads. The controls are built once and kept: a request's
  * event redraws them while you type a name or an instruction.
  */
@@ -7,7 +7,8 @@
 import { button, el } from "../../shared/dom";
 import { t } from "../../shared/i18n";
 import { api, type Reviewer, type ReviewLook } from "../../shared/ipc";
-import { badge, errorLine, group, type Picker, row, saved, section, segmented, setText, stackRow, switchRow, type SwitchRow, swatches, textArea } from "../../shared/ui/kit";
+import { badge, errorLine, group, type Picker, pageTitle, row, saved, section, segmented, setText, stackRow, switchRow, type SwitchRow, swatches, textArea } from "../../shared/ui/kit";
+import { S } from "../state";
 
 const LOOKS: ReviewLook[] = ["logic", "security", "tests", "clarity", "performance"];
 /** The colors to pick from: data for the user, not the app's own colors. */
@@ -18,6 +19,8 @@ const MAX_INSTRUCTION = 300;
 interface Controls {
   root: HTMLElement;
   on: SwitchRow;
+  pulls: SwitchRow;
+  pullsModel: Picker<Reviewer["pulls_model"]>;
   name: HTMLInputElement;
   color: Picker<string>;
   looks: Map<ReviewLook, HTMLButtonElement>;
@@ -32,6 +35,9 @@ interface Controls {
 let controls: Controls | null = null;
 let current: Reviewer | null = null;
 let typing: number | undefined;
+/** Leaving the window saves what is being written; built again (another language), only the fields in sight. */
+let leave: () => void = () => undefined;
+window.addEventListener("pagehide", () => leave());
 /** The last save: an older one's reply arrives late and is not shown. */
 let saving = 0;
 /** Saves go one after the other: Rust runs them on any thread, and an older one applied last would undo a newer click. */
@@ -43,8 +49,8 @@ function save(change: Partial<Reviewer>): void {
   const next = { ...current, ...change };
   current = next;
   if (controls) show(controls, next);
-  // The switch has its own call: an older copy here never turns it back on.
-  const call = queue.then(() => ("on" in change ? api.requestsReviewerOn(next.on) : api.requestsSetReviewer(next)));
+  // The switches have their own calls: an older copy here never turns one back on.
+  const call = queue.then(() => ("on" in change ? api.requestsReviewerOn(next.on) : "pulls" in change ? api.analysisTurn(next.pulls === true) : api.requestsSetReviewer(next)));
   pendingSaves++;
   queue = call.catch(() => undefined).finally(() => { pendingSaves--; });
   const mine = ++saving;
@@ -75,8 +81,13 @@ function explained(line: HTMLElement, title: HTMLElement, help: string): void {
   line.append(text);
 }
 
+export function reviewerPart(page: HTMLElement): void {
+  page.append(pageTitle(t("nav.reviewer"), t("page.reviewer")), reviewerSection());
+  showReviewer();
+}
+
 /** The section, built once; `showReviewer` fills it. */
-export function reviewerSection(): HTMLElement {
+function reviewerSection(): HTMLElement {
   const node = section(t("block.reviewer"), badge(t("ask.reviewer.experimental"), "exp"), badge(t("ask.reviewer.local"), "plain"));
   const waiting = el("p", "row-desc", t("cli.looking"));
   const root = group();
@@ -84,6 +95,8 @@ export function reviewerSection(): HTMLElement {
   node.append(waiting, root);
 
   const on = switchRow(t("reviewer.switch"), t("reviewer.note"), (value) => save({ on: value }));
+  const pulls = switchRow(t("reviewer.pulls"), t("reviewer.pullsNote"), (value) => save({ pulls: value }));
+  const pullsModel = segmented(t("reviewer.pullsModel"), (["fast", "same"] as const).map((choice) => [choice, t(`reviewer.pullsModel.${choice}`)] as const), (choice) => save({ pulls_model: choice }));
 
   const name = el("input", "text-input");
   name.type = "text";
@@ -141,10 +154,12 @@ export function reviewerSection(): HTMLElement {
     typing = window.setTimeout(saveInstruction, 600);
   });
   instruction.addEventListener("blur", saveInstruction);
-  window.addEventListener("pagehide", () => {
+  // Built again: what was being written in the fields before these goes first.
+  leave();
+  leave = () => {
     saveInstruction();
     commitName();
-  });
+  };
   const instructionTitle = el("div", "row-title", t("reviewer.instruction"));
   const instructionLine = stackRow(instructionTitle, field.root);
   explained(instructionLine, instructionTitle, t("reviewer.instructionHelp"));
@@ -165,6 +180,8 @@ export function reviewerSection(): HTMLElement {
   const error = errorLine();
   root.append(
     on.root,
+    pulls.root,
+    row(t("reviewer.pullsModel"), "", pullsModel.el).root,
     row(t("reviewer.name"), "", name).root,
     row(t("reviewer.color"), "", color.el).root,
     looksLine,
@@ -174,12 +191,13 @@ export function reviewerSection(): HTMLElement {
     stackRow(el("div", "row-title", t("reviewer.can")), can),
     error,
   );
-  controls = { root, on, name, color, looks, strictness, model, instruction, count: field.count, error, waiting };
+  controls = { root, on, pulls, pullsModel, name, color, looks, strictness, model, instruction, count: field.count, error, waiting };
   return node;
 }
 
-/** The reviewer as Rust has it; `null` while the view is not read yet. */
-export function showReviewer(reviewer: Reviewer | null): void {
+/** The reviewer as Rust has it; nothing while the view is not read yet. */
+export function showReviewer(): void {
+  const reviewer = S.requests?.reviewer ?? null;
   if (!controls || !reviewer) return;
   // A save on its way knows better: an event sent before it would undo a click.
   if (pendingSaves === 0) current = reviewer;
@@ -191,6 +209,8 @@ export function showReviewer(reviewer: Reviewer | null): void {
 function show(c: Controls, reviewer: Reviewer): void {
   c.root.style.setProperty("--chip", reviewer.color);
   c.on.control.set(reviewer.on);
+  c.pulls.control.set(reviewer.pulls === true);
+  c.pullsModel.set(reviewer.pulls_model);
   if (document.activeElement !== c.name) c.name.value = reviewer.name;
   c.color.set(reviewer.color);
   // The state in words too, for a screen reader: the class only colors it.

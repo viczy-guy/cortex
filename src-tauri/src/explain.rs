@@ -102,25 +102,42 @@ fn explain(
     let nonce = format!("{:032x}", requests::random_u128());
     let text = core::plan_text(plan, &pull.repo, pull.number, &pull.title);
     let prompt = core::explain_prompt(&text, portuguese, &nonce);
-    // A folder of its own, empty and yours only: nothing in it for Claude
-    // Code to load.
-    let folder = std::env::temp_dir().join(format!("ferlo-explain-{nonce}"));
+    let (output, said) = run_in_empty_folder(
+        app,
+        &format!("explain:{nonce}"),
+        &claude,
+        &core::explain_args(),
+        &prompt,
+        WAIT,
+    )?;
+    core::read_explanation(&output).map_err(|error| requests::or_said(error, &said))
+}
+
+/// Claude Code on a text from GitHub ("Explain", an analysis), in a folder
+/// of its own, empty and yours only, removed after: nothing in it for it to
+/// load.
+pub(crate) fn run_in_empty_folder(
+    app: &AppHandle,
+    key: &str,
+    claude: &std::path::Path,
+    args: &[String],
+    prompt: &str,
+    wait: Duration,
+) -> Result<(String, String), String> {
+    let folder = empty_folder()?;
+    let ran = requests::run_once(app, key, claude, &folder, args, prompt, wait);
+    let _ = std::fs::remove_dir_all(&folder);
+    ran
+}
+
+/// A new one, yours only; whoever asked for it removes it.
+pub(crate) fn empty_folder() -> Result<std::path::PathBuf, String> {
+    let folder = std::env::temp_dir().join(format!("ferlo-read-{:032x}", requests::random_u128()));
     // Only Unix sets a mode: elsewhere the builder is never changed.
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut make = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
     make.create(&folder).map_err(|e| e.to_string())?;
-    let ran = requests::run_once(
-        app,
-        &format!("explain:{nonce}"),
-        &claude,
-        &folder,
-        &core::explain_args(),
-        &prompt,
-        WAIT,
-    );
-    let _ = std::fs::remove_dir_all(&folder);
-    let (output, said) = ran?;
-    core::read_explanation(&output).map_err(|error| requests::or_said(error, &said))
+    Ok(folder)
 }

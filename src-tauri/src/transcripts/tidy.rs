@@ -185,7 +185,7 @@ fn trashed(
 
 /// Finder's Trash, with "Put Back".
 #[cfg(target_os = "macos")]
-fn move_to_trash(path: &Path) -> Result<(), String> {
+pub(crate) fn move_to_trash(path: &Path) -> Result<(), String> {
     use tauri_nspanel::objc2::rc::autoreleasepool;
     use tauri_nspanel::objc2_foundation::{NSFileManager, NSString, NSURL};
     let path = path.to_str().ok_or("not UTF-8")?;
@@ -201,11 +201,11 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
 #[cfg(windows)]
 mod recycle_bin;
 #[cfg(windows)]
-use recycle_bin::move_to_trash;
+pub(crate) use recycle_bin::move_to_trash;
 
 /// The desktop's Trash, through GLib's `gio`, which never deletes.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn move_to_trash(path: &Path) -> Result<(), String> {
+pub(crate) fn move_to_trash(path: &Path) -> Result<(), String> {
     use std::process::Stdio;
     // An absolute path (checked before): never taken for an option.
     let status = std::process::Command::new("gio")

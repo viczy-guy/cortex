@@ -1,6 +1,6 @@
 /**
- * A ready update on the island (#265): a small "↑ 0.12.1" at the end of the
- * tabs' row, not a notice (no sound, no number). With the island's own
+ * A ready update on the island (#265): a small "↑ 0.12.1" on Home and in
+ * the peek, not a notice (no sound, no number). With the island's own
  * conversations running, a click asks first: a restart stops them, and the
  * island's Terminal with them. "When they finish" (the default) waits for
  * the last one, and Rust then starts the update by itself. The Terminal

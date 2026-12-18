@@ -23,8 +23,6 @@
   color: var(--text);
   font-size: var(--text-xs);
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .plan-env--prod { background: var(--plan-destroy-bg); color: var(--plan-destroy); }
 .plan-sum { color: var(--text); font-size: var(--text-md); font-weight: 600; line-height: 1.4; }
@@ -36,6 +34,7 @@
   font-size: var(--text-sm);
   line-height: 1.4;
 }
+.plan-alert--calm { padding: 0; background: none; color: var(--text-dim); font-size: var(--text-xs); }
 .plan-alert--hot { background: var(--plan-destroy-bg); color: var(--plan-destroy); }
 .plan-groups {
   display: flex;
@@ -92,7 +91,7 @@
   position: absolute;
   inset: 0;
   border: 1.5px solid var(--ring-track);
-  border-top-color: var(--ring-head);
+  border-top-color: var(--tone-atlantis);
   border-radius: 50%;
   animation: atl-spin var(--spin) linear infinite;
 }
@@ -111,7 +110,7 @@
   height: 9px;
   box-sizing: border-box;
   border: 1.4px solid var(--ring-track);
-  border-top-color: var(--ring-head);
+  border-top-color: var(--tone-atlantis);
   border-radius: 50%;
   vertical-align: middle;
   animation: atl-spin var(--spin) linear infinite;
@@ -119,7 +118,7 @@
 @keyframes atl-spin { to { transform: rotate(360deg); } }
 
 /* The Reviews tab (#179): every pull request waiting for your review. */
-.rev-rows { display: flex; flex-direction: column; gap: 4px; min-width: 330px; }
+.rev-rows { display: flex; flex-direction: column; gap: 6px; min-width: 330px; }
 .rev-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -130,7 +129,7 @@
   border: none;
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-raised);
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
@@ -139,29 +138,16 @@
 }
 .rev-row:hover { background: var(--btn-neutral-bg); }
 .rev-row--new { box-shadow: inset 0 0 0 1.5px var(--tone-blue), inset 0 0 12px -6px var(--tone-blue); }
-.rev-num { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-dim); }
 .rev-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .rev-age { color: var(--text-dim); font-size: var(--text-xs); white-space: nowrap; }
 .rev-sub { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-dim); font-size: var(--text-xs); }
 .rev-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A pull request's row and its Atlantis line under it (#163): one card, as a conversation's with its helpers (the ring is in tabs.css). */
-.pr-group { display: flex; flex-direction: column; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-card); }
-.pr-group > .rev-row { background: transparent; box-shadow: none; }
-.pr-group.rev-row--new { box-shadow: inset 0 0 0 1.5px var(--tone-blue), inset 0 0 12px -6px var(--tone-blue); }
-.pr-group > .rev-row:hover { background: var(--btn-neutral-bg); }
-.pr-group > :not(.rev-row) { margin: 0 12px 8px; }
-.pr-group > .atl-line { margin-top: -2px; }
 
-/* A pull request's Atlantis line (#163), under its checks: the state, the numbers, its buttons in text. */
+/* A plan's numbers on a line, in Apply…'s question (#163). */
 .atl-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 4px; color: var(--text-dim); font-size: var(--text-xs); }
-.atl-line > .atl-icon { flex: none; color: var(--tone-atlantis); }
 .atl-line-hot { color: var(--plan-destroy); font-weight: 700; }
 .atl-line .plan-env { padding: 0 6px; }
-.atl-line .btn.btn-text { padding: 0 2px; font-size: var(--text-xs); text-decoration: underline; }
 /* An Atlantis notice's Resumo: the button says the plan in a sentence. */
-.btn.btn-text.box-sum { display: flex; align-items: baseline; gap: 4px; width: 100%; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--fill-hover); color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; }
-.box-sum-says { min-width: 0; margin-left: 4px; overflow: hidden; color: var(--text-dim); font-weight: 400; text-overflow: ellipsis; }
-.atl-arrow { margin-left: 3px; }
 /* Run plan and Apply… (#163): what was asked, Atlantis's refusal, Apply…'s question, "apply only this one". */
 .atl-asked { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--text-dim); font-size: var(--text-xs); }
 .atl-asked code, .atl-ask-what code { color: var(--text); font: var(--text-xs) var(--font-mono); }
@@ -179,11 +165,11 @@
 .atl-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 12px 12px;
+  gap: 10px;
+  padding: 10px 12px 12px;
   border-radius: var(--radius-md);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-raised);
   font-size: var(--text-sm);
 }
 .atl-head {
@@ -226,45 +212,46 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   color: var(--text-dim);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.25;
   text-align: center;
 }
 .atl-steps li::before {
   content: "";
   position: absolute;
-  top: 6px;
+  top: 8px;
   left: -50%;
   right: 50%;
-  height: 1.5px;
+  height: 2px;
   background: var(--ring-track);
 }
 .atl-steps li:first-child::before { display: none; }
 .atl-steps li:not(.atl-todo)::before { background: var(--text-faint); }
+.atl-steps li.atl-run::before { background: var(--tone-atlantis); }
 .atl-node {
   position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 13px;
-  height: 13px;
+  width: 18px;
+  height: 18px;
   box-sizing: border-box;
-  border: 1.5px solid var(--ring-track);
+  border: 2px solid var(--ring-track);
   border-radius: 50%;
-  background: var(--surface-raised-solid);
-  color: var(--surface-raised-solid);
-  font-size: 8.5px;
+  background: var(--notch);
+  color: var(--notch);
+  font-size: 10px;
   font-style: normal;
   font-weight: 700;
   line-height: 1;
 }
 .atl-done .atl-node { border-color: transparent; background: var(--text); }
 .atl-done .atl-node::after { content: "✓"; }
-.atl-run .atl-node { border-top-color: var(--ring-head); animation: atl-spin var(--spin) linear infinite; }
+.atl-run .atl-node { border-top-color: var(--tone-atlantis); animation: atl-spin var(--spin) linear infinite; }
 .atl-wait .atl-node { border-color: var(--text); }
 .atl-lock .atl-node { border-color: transparent; background: var(--state-idle); color: var(--text); }
 .atl-lock .atl-node::after { content: "‖"; }
@@ -283,7 +270,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: var(--tone-blue);
+  color: var(--brand);
   font: inherit;
   font-size: var(--text-xs);
   font-weight: 600;

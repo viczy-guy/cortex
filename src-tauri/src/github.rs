@@ -8,12 +8,14 @@ use cortex_core::{
         CLI_URL, DEVICE_URL, MAX_ACCOUNTS, POLL_SECS, POLL_SLOW_SECS, QUERY,
     },
     notices::{
-        is_notice_switch, keep_switched_on, known_from_json, known_to_json, notices,
-        notifications_path, parse_failed_runs, parse_marks, parse_plans, parse_quote, plan_query,
-        read_answer, remember, review_path, watched, FailedRun, Known, LastRun, Mark, PlanCache,
-        QuoteCache, MAX_KNOWN_BYTES, MAX_MARKS, MAX_QUOTE_FETCH,
+        is_notice_switch, keep_switched_on, known_from_json, known_to_json, notifications_path,
+        parse_failed_runs, parse_marks, parse_plans, parse_quote, plan_query, read_answer,
+        remember, review_path, FailedRun, Known, LastRun, Mark, PlanCache, QuoteCache,
+        MAX_KNOWN_BYTES, MAX_MARKS, MAX_QUOTE_FETCH,
     },
-    photos::people,
+    people::{self, People},
+    photos::{faces, Face},
+    robots::{belt, parse_said, said_query, SaidCache},
     GithubSummary,
 };
 use serde::Serialize;
@@ -82,6 +84,8 @@ pub struct GithubStatus {
     pub task: Task,
     /// The notices turned off in Settings (#260).
     pub notices_off: Vec<String>,
+    /// Who may tell the user (#308).
+    pub people: People,
 }
 
 struct Inner {
@@ -117,8 +121,16 @@ pub struct GithubState {
     answered_ms: AtomicU64,
 }
 
+/// What asks for your review ([`GithubState::asked`]).
+#[derive(Default)]
+pub struct Asked {
+    pub pulls: Vec<(String, cortex_core::github::PullRequest)>,
+    /// The accounts shown that did not answer.
+    pub silent: Vec<String>,
+}
+
 impl GithubState {
-    pub fn new(prefs: Prefs) -> Self {
+    pub fn new(prefs: Prefs, people: People) -> Self {
         Self {
             inner: Mutex::new(Inner {
                 status: GithubStatus {
@@ -129,6 +141,7 @@ impl GithubState {
                     installer: None,
                     task: Task::Idle,
                     notices_off: prefs.github_notices_off.clone(),
+                    people,
                 },
                 prefs,
                 revision: 0,
@@ -188,6 +201,34 @@ impl GithubState {
         })
     }
 
+    /// Every pull request asking for a review of the accounts Ferlo reads,
+    /// each once, with the account it asks first; and the ones that did not
+    /// answer the last time: what is missing of theirs may still be there
+    /// (#305). `None` while no account is known.
+    pub fn asked(&self) -> Option<Asked> {
+        let inner = self.lock();
+        if !inner.status.enabled || inner.status.accounts.is_empty() {
+            return None;
+        }
+        let mut asked = Asked::default();
+        for account in inner.status.accounts.iter().filter(|a| a.shown) {
+            if account.state != "ok" {
+                asked.silent.push(account.login.clone());
+                continue;
+            }
+            // A hidden one too: it keeps the analysis it has, in case it comes back.
+            let asking = |s: &'_ GithubSummary| -> Vec<_> {
+                s.review_requests.iter().chain(&s.hidden).cloned().collect()
+            };
+            for pull in account.summary.iter().flat_map(asking) {
+                if !asked.pulls.iter().any(|(_, p)| p.url == pull.url) {
+                    asked.pulls.push((account.login.clone(), pull));
+                }
+            }
+        }
+        Some(asked)
+    }
+
     /// Where a reply from the box with this notice (`key`) goes, as `login`,
     /// while Ferlo reads that account: only beside the comment the box
     /// showed (`url`) (#261).
@@ -216,6 +257,53 @@ impl GithubState {
         self.read_now(login, |summary| {
             cortex_core::atlantis::ask::place(summary, url, planned_at, ask, project)
         })
+    }
+
+    /// A choice of who may tell (#308): kept first, then applied at once to
+    /// what GitHub last said.
+    pub fn choose_people(
+        &self,
+        app: &AppHandle,
+        change: impl FnOnce(&mut People) -> bool,
+        save: impl FnOnce(&People) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut inner = self.lock();
+        let mut people = inner.status.people.clone();
+        if !change(&mut people) {
+            return Err("Ferlo could not keep that choice.".into());
+        }
+        save(&people)?;
+        let status = &mut inner.status;
+        for summary in status
+            .accounts
+            .iter_mut()
+            .filter_map(|a| a.summary.as_mut())
+        {
+            people::apply(summary, &people);
+        }
+        status.people = people;
+        inner.emit(app);
+        Ok(())
+    }
+
+    /// What `read` makes of each account Ferlo reads now.
+    pub fn read_each<T>(&self, read: impl Fn(&GithubSummary) -> T) -> Vec<(String, T)> {
+        let inner = self.lock();
+        let accounts = inner.status.accounts.iter();
+        accounts
+            .filter(|a| inner.status.enabled && a.state == "ok")
+            .filter_map(|a| Some((a.login.clone(), read(a.summary.as_ref()?))))
+            .collect()
+    }
+
+    /// Whether the pull request at `url` shows `robot` to `login` (#308).
+    pub fn has_robot(&self, login: &str, url: &str, robot: &str) -> bool {
+        self.read_now(login, |summary| {
+            let pulls = summary.mine.iter().chain(&summary.review_requests);
+            let pull = pulls.chain(&summary.hidden).find(|pull| pull.url == url)?;
+            pull.robots.iter().any(|r| r.id == robot).then_some(())
+        })
+        .is_some()
     }
 
     /// What `read` finds in the last answer for `login`, while Ferlo reads
@@ -555,7 +643,7 @@ fn check_token(gh: &Path, login: &str) -> Result<String, GhError> {
 }
 
 /// The account's token from `gh`, for the environment of the calls that
-/// need it: [`check_token`] keeps it a few minutes for the checks; any other
+/// need it: [`check_token`] keeps it a few minutes for the reads; any other
 /// caller uses it once.
 pub(crate) fn account_token(gh: &Path, login: &str) -> Result<String, GhError> {
     if !is_valid_login(login) {
@@ -574,6 +662,27 @@ pub(crate) fn account_token(gh: &Path, login: &str) -> Result<String, GhError> {
     Ok(token.to_owned())
 }
 
+/// One GraphQL read as `login`, each of `fields` ("name=value") as plain
+/// text: `-f`, never `-F`, which reads files.
+pub(crate) fn graphql(
+    gh: &Path,
+    login: &str,
+    query: &str,
+    fields: &[String],
+) -> Result<String, GhError> {
+    let token = check_token(gh, login)?;
+    graphql_with(gh, &token, query, fields)
+}
+
+fn graphql_with(gh: &Path, token: &str, query: &str, fields: &[String]) -> Result<String, GhError> {
+    let query = format!("query={query}");
+    let mut args = vec!["api", "graphql", "--hostname", "github.com", "-f", &query];
+    for field in fields {
+        args.extend(["-f", field]);
+    }
+    run_gh(gh, &args, Some(token))
+}
+
 /// `first`: the island's first answer from this account, which is not
 /// news; every word it waits for is read before it (#260).
 fn fetch_summary(
@@ -584,18 +693,7 @@ fn fetch_summary(
 ) -> Result<GithubSummary, GhError> {
     let token = check_token(gh, login)?;
     let token = token.as_str();
-    let response = run_gh(
-        gh,
-        &[
-            "api",
-            "graphql",
-            "--hostname",
-            "github.com",
-            "-f",
-            &format!("query={QUERY}"),
-        ],
-        Some(token),
-    )?;
+    let response = graphql_with(gh, token, QUERY, &[])?;
     let mut summary = parse_summary(&response, crate::state::now_ms())
         .filter(|s| s.login.eq_ignore_ascii_case(login))
         .ok_or_else(|| GhError("unexpected response from gh".into()))?;
@@ -622,6 +720,8 @@ struct Memory {
     waits: BTreeMap<String, u64>,
     /// The words of the comments and reviews behind the notices (#260).
     quotes: QuoteCache,
+    /// Which robots wrote on each pull request (#308).
+    said: SaidCache,
 }
 
 static MEMORY: Mutex<Memory> = Mutex::new(Memory {
@@ -632,10 +732,12 @@ static MEMORY: Mutex<Memory> = Mutex::new(Memory {
     etags: BTreeMap::new(),
     waits: BTreeMap::new(),
     quotes: QuoteCache::new(),
+    said: SaidCache::new(),
 });
 
 /// The failed actions, marks and plans behind the island's notices (#131,
-/// #260). A request that fails costs only its own notices, never the summary.
+/// #260), which `people::apply` makes of them (#308). A request that fails
+/// costs only its own notices, never the summary.
 fn add_notices(gh: &Path, token: &str, summary: &mut GithubSummary, first: bool) {
     let now = crate::state::now_ms();
     let login = summary.login.to_ascii_lowercase();
@@ -768,20 +870,13 @@ fn add_notices(gh: &Path, token: &str, summary: &mut GithubSummary, first: bool)
             .chain(applied),
     );
     if !due.is_empty() {
-        let mut args = vec![
-            "api".to_owned(),
-            "graphql".into(),
-            "--hostname".into(),
-            "github.com".into(),
-            "-f".into(),
-            format!("query={}", plan_query(due.len())),
-        ];
-        for (i, entry) in due.iter().enumerate() {
-            args.extend(["-f".to_owned(), format!("u{i}={}", entry.url)]);
-        }
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let urls: Vec<String> = due
+            .iter()
+            .enumerate()
+            .map(|(i, entry)| format!("u{i}={}", entry.url))
+            .collect();
         let authors: Vec<&str> = due.iter().map(|entry| entry.author.as_str()).collect();
-        let read = run_gh(gh, &args, Some(token))
+        let read = graphql_with(gh, token, &plan_query(due.len()), &urls)
             .ok()
             .and_then(|text| parse_plans(&text, &authors));
         if read.is_none() {
@@ -812,9 +907,39 @@ fn add_notices(gh: &Path, token: &str, summary: &mut GithubSummary, first: bool)
             pull.plan = Some(with_detail(plan, detail));
         }
     }
-    drop(memory);
-    summary.notices = notices(summary);
-    summary.atlantis = watched(summary);
+    // The robots that wrote on the open ones (#308): those changed since they
+    // were read, a few a check.
+    let open = summary.mine.iter().chain(&summary.review_requests);
+    let due = memory.said.due(&login, open, now);
+    if !due.is_empty() {
+        let urls: Vec<String> = due
+            .iter()
+            .enumerate()
+            .map(|(i, (url, _))| format!("u{i}={url}"))
+            .collect();
+        // The other accounts' checks do not wait for this one.
+        drop(memory);
+        let read = graphql_with(gh, token, &said_query(due.len()), &urls)
+            .ok()
+            .and_then(|text| parse_said(&text, due.len()));
+        if read.is_none() {
+            eprintln!("cortex: robots' comments not read");
+        }
+        memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+        for (i, (url, updated_at)) in due.iter().enumerate() {
+            let said = read.as_ref().and_then(|read| read[i].clone());
+            memory.said.record(&login, url, updated_at, said, now);
+        }
+    }
+    for pull in summary
+        .mine
+        .iter_mut()
+        .chain(summary.review_requests.iter_mut())
+    {
+        let atlantis = pull.plan.as_ref().map(|plan| plan.author.as_str());
+        let robots = std::mem::take(&mut pull.robots);
+        pull.robots = belt(robots, memory.said.said(&login, &pull.url), atlantis);
+    }
 }
 
 /// `answered`: the accounts the island has an answer from already.
@@ -1470,6 +1595,11 @@ pub async fn poller(app: AppHandle) {
                                 .find(|old| old.login.eq_ignore_ascii_case(&account.login))
                                 .and_then(|old| old.summary.take());
                         }
+                        for account in &mut accounts {
+                            if let Some(summary) = &mut account.summary {
+                                people::apply(summary, &status.people);
+                            }
+                        }
                         if revision != launch_revision {
                             last_run.forget();
                         }
@@ -1532,17 +1662,19 @@ pub async fn poller(app: AppHandle) {
                 Err(_) => eprintln!("cortex: GitHub notices not kept for the next launch"),
             }
         }
-        // The photos of the people in sight (#90), beside the checks.
-        let people: Vec<String> = state
+        // The photos of the people and the robots in sight (#90, #308),
+        // beside the checks.
+        let faces: Vec<Face> = state
             .lock()
             .status
             .accounts
             .iter()
             .filter(|a| a.shown)
             .filter_map(|a| a.summary.as_ref())
-            .flat_map(people)
+            .flat_map(faces)
             .collect();
-        crate::photos::fetch_soon(&app, people);
+        crate::photos::fetch_soon(&app, faces);
+        crate::analysis::look(&app);
         // Woken every POLL_SECS to look whether anybody is (#157): somebody
         // coming back is seen within 5 s.
         let failing = state.lock().status.state == "error";
@@ -1626,7 +1758,7 @@ mod tests {
             failed_runs: vec![],
             notices: vec![],
             atlantis: vec![],
-            off: vec![],
+            ..GithubSummary::default()
         };
         let account = |login: &str, state: &'static str| AccountStatus {
             login: login.into(),
@@ -1637,10 +1769,13 @@ mod tests {
             summary: Some(summary.clone()),
             new_since_last_run: vec![],
         };
-        let s = GithubState::new(Prefs {
-            github: true,
-            ..Prefs::default()
-        });
+        let s = GithubState::new(
+            Prefs {
+                github: true,
+                ..Prefs::default()
+            },
+            People::default(),
+        );
         s.lock().status.enabled = true;
         s.lock().status.accounts = vec![account("Voce", "ok"), account("outra", "hidden")];
         let id = asked.node_id.as_str();
@@ -1679,7 +1814,7 @@ mod tests {
             failed_runs: vec![],
             notices: vec![],
             atlantis: vec![],
-            off: vec![],
+            ..GithubSummary::default()
         };
         summary.marks = parse_marks(
             &serde_json::json!([{
@@ -1708,10 +1843,13 @@ mod tests {
             summary: Some(summary.clone()),
             new_since_last_run: vec![],
         };
-        let s = GithubState::new(Prefs {
-            github: true,
-            ..Prefs::default()
-        });
+        let s = GithubState::new(
+            Prefs {
+                github: true,
+                ..Prefs::default()
+            },
+            People::default(),
+        );
         s.lock().status.enabled = true;
         s.lock().status.accounts = vec![account("Voce", "ok"), account("outra", "hidden")];
         let key = "comment:3:78";
@@ -1738,7 +1876,7 @@ mod tests {
 
     #[test]
     fn initial_state_has_no_accounts() {
-        let s = GithubState::new(Prefs::default());
+        let s = GithubState::new(Prefs::default(), People::default());
         let s = s.inner.lock().unwrap();
         assert!(!s.status.enabled);
         assert_eq!(s.status.state, "off");

@@ -2,8 +2,7 @@
 pub use cortex_core::prefs::Prefs;
 use cortex_core::prefs::{
     checked_prefs_from_json, is_box_layout, is_language, is_mascot, is_mascot_size,
-    is_sound_family, is_sound_scope, is_tab_order, is_working_look, kept_tab_order, prefs_to_json,
-    DEFAULT_MASCOT, ISLAND_TABS, MAX_VOLUME,
+    is_sound_family, is_sound_scope, is_working_look, prefs_to_json, DEFAULT_MASCOT, MAX_VOLUME,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -43,13 +42,13 @@ pub struct IslandPrefs {
     pub box_layout: String,
     /// The open island's size dragged by its grip (#221); `None` is as it comes.
     pub size: Option<[f64; 2]>,
+    /// The open island's sidebar, in points.
+    pub side: u16,
     /// How the closed island shows an agent at work (#226): "ring", "mascot",
     /// "light" or "quiet".
     pub working: String,
     /// The mascot's size on the island (#254): "small", "medium" or "large".
     pub mascot_size: String,
-    /// The open island's tabs, in the order they are shown (#255).
-    pub tabs: Vec<String>,
     /// Notices alike join until you look (#258).
     pub join_notices: bool,
     /// The notices' sounds (#259): the family ("glass", "wood" or "once"),
@@ -59,6 +58,22 @@ pub struct IslandPrefs {
     pub sound_volume: u8,
     pub sound_for: String,
     pub quiet_hours: bool,
+    /// Tasks (#307): minutes before a meeting, minutes between an urgent
+    /// reminder's sounds, and whether it sounds in the quiet hours.
+    pub task_lead: u16,
+    pub task_again: u8,
+    pub task_quiet: bool,
+    /// Cleanup's warnings (#312), and under how many GB free the disk is told.
+    pub warn_memory: bool,
+    pub warn_disk: bool,
+    pub warn_left: bool,
+    pub warn_disk_under: u8,
+    /// The music (#314): on the island, its bars on the closed one, Spotify
+    /// opened with its window, and closed after ten minutes paused.
+    pub music: bool,
+    pub music_bars: bool,
+    pub music_window: bool,
+    pub music_closes: bool,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -75,6 +90,7 @@ impl From<&Prefs> for IslandPrefs {
             prefs.color_body.as_deref(),
             prefs.color_bandana.as_deref(),
         );
+        let warn = cortex_core::cleanup::warn::Choices::from(prefs);
         Self {
             mascot: prefs.mascot.as_deref().unwrap_or(DEFAULT_MASCOT).to_owned(),
             position: prefs.island_position.as_deref().unwrap_or("top").to_owned(),
@@ -100,17 +116,27 @@ impl From<&Prefs> for IslandPrefs {
             opening_sound: prefs.opening_sound.unwrap_or(true),
             box_layout: prefs.box_layout.as_deref().unwrap_or("row").to_owned(),
             size: prefs.island_size,
+            side: prefs
+                .island_side
+                .unwrap_or(cortex_core::placement::SIDE_WIDTH),
             working: prefs.working.as_deref().unwrap_or("ring").to_owned(),
             mascot_size: prefs.mascot_size.as_deref().unwrap_or("small").to_owned(),
-            tabs: prefs
-                .island_tabs
-                .clone()
-                .unwrap_or_else(|| ISLAND_TABS.map(str::to_owned).to_vec()),
             join_notices: prefs.join_notices.unwrap_or(true),
             sound_family: prefs.sound_family.as_deref().unwrap_or("once").to_owned(),
             sound_volume: prefs.sound_volume.unwrap_or(MAX_VOLUME),
             sound_for: prefs.sound_for.as_deref().unwrap_or("all").to_owned(),
             quiet_hours: prefs.quiet_hours.unwrap_or(false),
+            task_lead: prefs.task_lead.unwrap_or(crate::tasks::MEETING_LEAD),
+            task_again: prefs.task_again.unwrap_or(5),
+            task_quiet: prefs.task_quiet.unwrap_or(true),
+            warn_memory: warn.memory,
+            warn_disk: warn.disk,
+            warn_left: warn.left,
+            warn_disk_under: warn.disk_under,
+            music: prefs.music.unwrap_or(true),
+            music_bars: prefs.music_bars.unwrap_or(true),
+            music_window: prefs.music_window.unwrap_or(false),
+            music_closes: prefs.music_closes.unwrap_or(false),
         }
     }
 }
@@ -126,6 +152,14 @@ pub fn island_prefs() -> IslandPrefs {
 pub fn island_set_size(app: AppHandle, size: Option<[f64; 2]>) -> Result<(), String> {
     let size = size.and_then(|[width, height]| cortex_core::placement::open_size(width, height));
     let prefs = update(|p| p.island_size = size)?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+/// The sidebar's line let go: its width, kept within its bounds.
+#[tauri::command]
+pub fn island_set_side(app: AppHandle, width: f64) -> Result<(), String> {
+    let prefs = update(|p| p.island_side = cortex_core::placement::side_width(width))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }
@@ -214,6 +248,34 @@ pub fn island_set_quiet_hours(app: AppHandle, enabled: bool) -> Result<(), Strin
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }
+
+/// Settings → Tasks and agenda (#307).
+#[tauri::command]
+pub fn tasks_set_lead(app: AppHandle, minutes: u16) -> Result<(), String> {
+    if !cortex_core::tasks::MEETING_LEADS.contains(&minutes) {
+        return Err("Unknown choice.".into());
+    }
+    let prefs = update(|p| p.task_lead = Some(minutes))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tasks_set_again(app: AppHandle, minutes: u8) -> Result<(), String> {
+    if !cortex_core::tasks::URGENT_AGAIN.contains(&minutes) {
+        return Err("Unknown choice.".into());
+    }
+    let prefs = update(|p| p.task_again = Some(minutes))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tasks_set_quiet(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let prefs = update(|p| p.task_quiet = Some(enabled))?;
+    emit(&app, IslandPrefs::from(&prefs));
+    Ok(())
+}
 /// Personalization (#194): one of the three colors, or `None` for the app's own.
 #[tauri::command]
 pub fn look_set_color(app: AppHandle, which: String, color: Option<String>) -> Result<(), String> {
@@ -284,19 +346,6 @@ pub fn island_set_mascot_size(app: AppHandle, size: String) -> Result<(), String
         return Err("Unknown size.".into());
     }
     let prefs = update(|p| p.mascot_size = Some(size))?;
-    emit(&app, IslandPrefs::from(&prefs));
-    Ok(())
-}
-
-/// A tab dragged on the island, or Settings → Island's arrows (#255): every
-/// tab, in its new order; the factory order puts them back.
-#[tauri::command]
-pub fn island_set_tabs(app: AppHandle, tabs: Vec<String>) -> Result<(), String> {
-    let order: Vec<&str> = tabs.iter().map(String::as_str).collect();
-    if !is_tab_order(&order) {
-        return Err("Unknown tab order.".into());
-    }
-    let prefs = update(|p| p.island_tabs = kept_tab_order(&order))?;
     emit(&app, IslandPrefs::from(&prefs));
     Ok(())
 }
