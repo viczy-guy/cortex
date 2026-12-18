@@ -173,8 +173,21 @@ fn now_in(notice: &NSNotification) {
     }
 }
 
+/// Shown only to be hidden again: until when, at most, it is waited for.
+static SHOWN_TO_HIDE: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn shown_to_hide() -> MutexGuard<'static, Option<Instant>> {
+    SHOWN_TO_HIDE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn send_back(app: &NSRunningApplication) {
     let now = Instant::now();
+    let hidden = app.isHidden();
+    // However late it comes, and even when the song was not played.
+    if !hidden && shown_to_hide().take().is_some_and(|until| now < until) {
+        app.hide();
+        return;
+    }
     let held = before().as_mut().filter(|b| now < b.until).map(|before| {
         // It comes once; a moment later, it is you who opens it.
         if !before.came {
@@ -186,7 +199,15 @@ fn send_back(app: &NSRunningApplication) {
     let Some(before) = held else {
         return;
     };
-    if before.hidden {
+    if before.hidden && hidden {
+        // Hidden already, it shows its window all the same, and the Mac
+        // hides no app twice: shown first, it is hidden once it says so (#316).
+        // Once: a second request could come after the hide.
+        let mut shown = shown_to_hide();
+        if shown.is_none_or(|until| now >= until) && app.unhide() {
+            *shown = Some(now + WAIT);
+        }
+    } else if before.hidden {
         app.hide();
     }
     if before.front == app.processIdentifier() {
@@ -300,6 +321,7 @@ pub fn tell(script: &str, wait: Duration) -> Option<String> {
 /// `window`: in front, as a click in the Dock; else with nothing shown.
 pub fn open(window: bool) -> bool {
     *before() = None;
+    *shown_to_hide() = None;
     let args: &[&str] = if window {
         &["-b", app_id()]
     } else {
@@ -311,6 +333,7 @@ pub fn open(window: bool) -> bool {
 /// One of its own addresses, in its window.
 pub fn show(uri: &str) {
     *before() = None;
+    *shown_to_hide() = None;
     crate::cleanup::output(Path::new("/usr/bin/open"), &["-b", app_id(), uri], WAIT);
 }
 
