@@ -3,6 +3,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -104,12 +105,19 @@ fn before() -> MutexGuard<'static, Option<Before>> {
 /// From now and for `long`, Spotify stays where it is; but in it, you stay in it.
 pub fn hold(long: Duration) {
     let now = autoreleasepool(|_| {
+        let it = open_one()?;
+        // Open with no window in sight (closed, or on another desktop), it comes with one: it goes away again (#316).
+        let unseen = shows_a_window(it.processIdentifier()) == Some(false);
+        // In front with its window closed, it is not you who is in it; and
+        // in front, it tells nothing when it comes: hidden first, it does.
+        if it.isActive() && !it.isHidden() && unseen {
+            it.hide();
+        }
         // Just opened, it may be hidden and the one in front.
-        let it = open_one().filter(|it| it.isHidden() || !it.isActive())?;
+        let it = Some(it).filter(|it| it.isHidden() || !it.isActive() || unseen)?;
         let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         Some(Before {
-            // Open with no window in sight (closed, or on another desktop), it comes with one: it goes away again (#316).
-            hidden: it.isHidden() || shows_a_window(it.processIdentifier()) == Some(false),
+            hidden: it.isHidden() || unseen,
             front: front.processIdentifier(),
             until: Instant::now() + long,
             came: false,
@@ -200,13 +208,7 @@ fn send_back(app: &NSRunningApplication) {
         return;
     };
     if before.hidden && hidden {
-        // Hidden already, it shows its window all the same, and the Mac
-        // hides no app twice: shown first, it is hidden once it says so (#316).
-        // Once: a second request could come after the hide.
-        let mut shown = shown_to_hide();
-        if shown.is_none_or(|until| now >= until) && app.unhide() {
-            *shown = Some(now + WAIT);
-        }
+        hide_again_if_shown(app.processIdentifier());
     } else if before.hidden {
         app.hide();
     }
@@ -218,6 +220,44 @@ fn send_back(app: &NSRunningApplication) {
         // At once: the Mac does not even change to the space Spotify is in.
         front.activateWithOptions(NSApplicationActivationOptions::empty());
     }
+}
+
+/// Whether one is already looking: Spotify comes twice for one song.
+static LOOKING: AtomicBool = AtomicBool::new(false);
+
+/// Hidden already, it may show its window all the same, and the Mac hides
+/// no app twice: shown first, it is hidden once it says so (#316). Only
+/// when its window does come: showing it would bring it.
+fn hide_again_if_shown(pid: i32) {
+    if LOOKING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(move || {
+        // As long as it is held, for a song it had to stay out of sight
+        // for: after, it is you who opens it.
+        let held = |b: &Option<Before>| b.is_some_and(|b| b.hidden && Instant::now() < b.until);
+        while held(&before()) {
+            if shows_a_window(pid) == Some(true) {
+                autoreleasepool(|_| {
+                    // Kept until it is asked: the hold cannot end in between.
+                    let before = before();
+                    if !held(&before) {
+                        return;
+                    }
+                    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid);
+                    let mut shown = shown_to_hide();
+                    let now = Instant::now();
+                    let unheard = shown.is_none_or(|until| now >= until);
+                    if unheard && app.is_some_and(|app| app.isHidden() && app.unhide()) {
+                        *shown = Some(now + WAIT);
+                    }
+                });
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        LOOKING.store(false, Ordering::Release);
+    });
 }
 
 fn value(notice: &NSNotification, key: &NSString) -> Option<Retained<AnyObject>> {
